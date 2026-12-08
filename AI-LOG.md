@@ -208,3 +208,12 @@ Kept: all six fixes — (1) fixing `memberMap` when a run starts (`agent_runs.me
 Changed: kept the earlier S3 commit untouched rather than rewriting pushed history, and recorded the rationale ("why") in the follow-up commit message per `AGENTS.md`.
 Rejected: recomputing `memberMap` dynamically from current group members on read/Save, and letting `PUT /v1/plans/{planId}` accept arbitrary `m<n>` labels not in `memberMap`.
 By hand: reviewing the six findings together across both tracks and aligning S3 with S2's upcoming `agent_runs.member_map` migration.
+
+## 2026-12-08 — Gitleaks false positive on example `inviteToken` in `groups.md`
+
+Tool: Antigravity.
+Asked for: diagnosing why CI's `Gitleaks` job failed on `feat/pa3-s2-migration` and `docs/pa3-s3-contracts`, and fixing it without rewriting git history or disabling secret-scanning rules.
+Kept: adding `.gitleaksignore` scoped strictly to the two false-positive fingerprints from commit `b19e3db` (`docs/contract/groups.md` lines 24 and 105, where the 32-hex placeholder `"9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"` had entropy `3.91` and tripped `generic-api-key`), and replacing the example in `docs/contract/groups.md` with `"00000000000000000000000000000000"` (entropy `0`, same 32-hex shape as S2's Postgres default).
+Changed: because `actions/checkout@v7` (`fetch-depth: 0`) fetches all remote refs and `gitleaks git /repo` scans all of them, the unmerged S3 commit blocked S2's CI as well; merging S3 with `.gitleaksignore` first unblocks S2 cleanly once S2 merges `main`.
+Rejected: rewriting/force-pushing branch history or turning off Gitleaks's `generic-api-key` rule globally.
+By hand: confirming the false positive from the CI log and approving the `.gitleaksignore` and contract example update.

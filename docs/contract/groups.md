@@ -27,7 +27,7 @@ An individual budget is modelled as a group with one member (decision D4).
   "id": "0b6c3a2e-5d1f-4c8a-9e7b-2f4d6a8c0e13",
   "totalVnd": 4000000,
   "createdBy": "7d2f9c41-8a3b-4e6d-b5c0-1e9f2a7d4c68",
-  "inviteToken": "9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c",
+  "inviteToken": "00000000000000000000000000000000",
   "createdAt": "2026-12-08T08:00:00.000Z",
   "members": [
     {
@@ -108,7 +108,7 @@ Joins the group identified by an invite token.
 Request body (`application/json`, at most 16 KB):
 
 ```json
-{ "inviteToken": "9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c" }
+{ "inviteToken": "00000000000000000000000000000000" }
 ```
 
 | Field         | Rule                           |
