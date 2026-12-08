@@ -70,3 +70,36 @@ describe('API harness', () => {
     expect(count).toBe(0);
   });
 });
+
+describe('API CORS', () => {
+  let harness: TestAppHarness;
+
+  beforeAll(async () => {
+    harness = await createTestApp({ corsOrigin: 'https://web.example' });
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+  });
+
+  it('allows only the configured web origin and supports Authorization preflight', async () => {
+    const allowed = await request(harness.app.getHttpServer())
+      .get('/health')
+      .set('Origin', 'https://web.example');
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://web.example');
+
+    const preflight = await request(harness.app.getHttpServer())
+      .options('/health')
+      .set('Origin', 'https://web.example')
+      .set('Access-Control-Request-Method', 'PUT')
+      .set('Access-Control-Request-Headers', 'authorization,content-type');
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe('https://web.example');
+
+    const blocked = await request(harness.app.getHttpServer())
+      .get('/health')
+      .set('Origin', 'https://evil.example');
+    expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
