@@ -1,0 +1,282 @@
+[
+  {
+    "item_id": "p001-m1",
+    "place_id": "p001",
+    "name": "Vé thông thường (người lớn)",
+    "kind": "ticket",
+    "price_vnd": 60000
+  },
+  {
+    "item_id": "p001-m2",
+    "place_id": "p001",
+    "name": "Vé giảm 50% (người cao tuổi, đối tượng chính sách)",
+    "kind": "ticket",
+    "price_vnd": 30000
+  },
+  {
+    "item_id": "p001-m3",
+    "place_id": "p001",
+    "name": "Vé trẻ em, học sinh, sinh viên (miễn phí, xuất trình giấy tờ)",
+    "kind": "ticket",
+    "price_vnd": 0
+  },
+  {
+    "item_id": "p002-m1",
+    "place_id": "p002",
+    "name": "Vé tham quan (người lớn)",
+    "kind": "ticket",
+    "price_vnd": 60000
+  },
+  {
+    "item_id": "p002-m2",
+    "place_id": "p002",
+    "name": "Vé giảm 50% (người từ 60 tuổi, đối tượng chính sách)",
+    "kind": "ticket",
+    "price_vnd": 30000
+  },
+  {
+    "item_id": "p002-m3",
+    "place_id": "p002",
+    "name": "Vé trẻ em 6–16 tuổi, học sinh, sinh viên (miễn phí)",
+    "kind": "ticket",
+    "price_vnd": 0
+  },
+  {
+    "item_id": "p016-m1",
+    "place_id": "p016",
+    "name": "Ngắm/chụp ảnh mặt ngoài (miễn phí)",
+    "kind": "ticket",
+    "price_vnd": 0
+  },
+  {
+    "item_id": "p023-m1",
+    "place_id": "p023",
+    "name": "Vé vào cổng người lớn (khách Việt Nam)",
+    "kind": "ticket",
+    "price_vnd": 35000
+  },
+  {
+    "item_id": "p023-m2",
+    "place_id": "p023",
+    "name": "Vé vào cổng khách nước ngoài",
+    "kind": "ticket",
+    "price_vnd": 85000
+  },
+  {
+    "item_id": "p023-m3",
+    "place_id": "p023",
+    "name": "Chui hầm",
+    "kind": "service",
+    "price_vnd": 20000
+  },
+  {
+    "item_id": "p023-m4",
+    "place_id": "p023",
+    "name": "Bắn súng thể thao quốc phòng (mỗi viên, từ)",
+    "kind": "service",
+    "price_vnd": 40000
+  },
+  {
+    "item_id": "p023-m5",
+    "place_id": "p023",
+    "name": "Khu tái hiện vùng giải phóng Củ Chi",
+    "kind": "ticket",
+    "price_vnd": 85000
+  },
+  {
+    "item_id": "p023-m6",
+    "place_id": "p023",
+    "name": "Tour đêm Trăng chiến khu",
+    "kind": "service",
+    "price_vnd": 399000
+  },
+  {
+    "item_id": "p037-m1",
+    "place_id": "p037",
+    "name": "Vé người lớn (cao từ 1,3m)",
+    "kind": "ticket",
+    "price_vnd": 60000
+  },
+  {
+    "item_id": "p037-m2",
+    "place_id": "p037",
+    "name": "Vé trẻ em (1m – dưới 1,3m)",
+    "kind": "ticket",
+    "price_vnd": 40000
+  },
+  {
+    "item_id": "p037-m3",
+    "place_id": "p037",
+    "name": "Tour đêm thứ Bảy",
+    "kind": "ticket",
+    "price_vnd": 200000
+  },
+  {
+    "item_id": "p037-m4",
+    "place_id": "p037",
+    "name": "Tham quan khu capybara",
+    "kind": "service",
+    "price_vnd": 50000
+  },
+  {
+    "item_id": "p037-m5",
+    "place_id": "p037",
+    "name": "Gửi xe máy (xe tay ga)",
+    "kind": "service",
+    "price_vnd": 4000
+  },
+  {
+    "item_id": "p037-m6",
+    "place_id": "p037",
+    "name": "Gửi xe máy (xe số)",
+    "kind": "service",
+    "price_vnd": 3000
+  },
+  {
+    "item_id": "p037-m7",
+    "place_id": "p037",
+    "name": "Gửi ô tô 4–7 chỗ",
+    "kind": "service",
+    "price_vnd": 30000
+  },
+  {
+    "item_id": "p053-m1",
+    "place_id": "p053",
+    "name": "Vé 2D người lớn – T2/T4/T6 trước 17h",
+    "kind": "ticket",
+    "price_vnd": 70000
+  },
+  {
+    "item_id": "p053-m2",
+    "place_id": "p053",
+    "name": "Vé 2D người lớn – T2/T4/T6 sau 17h",
+    "kind": "ticket",
+    "price_vnd": 75000
+  },
+  {
+    "item_id": "p053-m3",
+    "place_id": "p053",
+    "name": "Vé 2D người lớn – cuối tuần sau 17h",
+    "kind": "ticket",
+    "price_vnd": 90000
+  },
+  {
+    "item_id": "p053-m4",
+    "place_id": "p053",
+    "name": "Vé 2D người lớn – ngày lễ",
+    "kind": "ticket",
+    "price_vnd": 95000
+  },
+  {
+    "item_id": "p053-m5",
+    "place_id": "p053",
+    "name": "Vé U22 – ngày thường trước 17h",
+    "kind": "ticket",
+    "price_vnd": 45000
+  },
+  {
+    "item_id": "p098-m1",
+    "place_id": "p098",
+    "name": "Ốc hương rang muối (phần nhỏ)",
+    "kind": "food",
+    "price_vnd": 200000
+  },
+  {
+    "item_id": "p098-m2",
+    "place_id": "p098",
+    "name": "Càng ghẹ rang muối (phần nhỏ)",
+    "kind": "food",
+    "price_vnd": 200000
+  },
+  {
+    "item_id": "p098-m3",
+    "place_id": "p098",
+    "name": "Ốc len xào dừa",
+    "kind": "food",
+    "price_vnd": 120000
+  },
+  {
+    "item_id": "p098-m4",
+    "place_id": "p098",
+    "name": "Ốc mỡ xào bơ",
+    "kind": "food",
+    "price_vnd": 120000
+  },
+  {
+    "item_id": "p098-m5",
+    "place_id": "p098",
+    "name": "Móng tay xào rau muống",
+    "kind": "food",
+    "price_vnd": 150000
+  },
+  {
+    "item_id": "p098-m6",
+    "place_id": "p098",
+    "name": "Ốc tỏi nướng mỡ hành (1 con)",
+    "kind": "food",
+    "price_vnd": 60000
+  },
+  {
+    "item_id": "p099-m1",
+    "place_id": "p099",
+    "name": "Vào phố (miễn phí)",
+    "kind": "ticket",
+    "price_vnd": 0
+  },
+  {
+    "item_id": "p099-m2",
+    "place_id": "p099",
+    "name": "Dĩa ốc (giá khởi điểm)",
+    "kind": "food",
+    "price_vnd": 100000
+  },
+  {
+    "item_id": "p099-m3",
+    "place_id": "p099",
+    "name": "Càng cua nướng (giá thấp nhất)",
+    "kind": "food",
+    "price_vnd": 200000
+  },
+  {
+    "item_id": "p128-m1",
+    "place_id": "p128",
+    "name": "Cà phê nâu đá (8oz)",
+    "kind": "drink",
+    "price_vnd": 35000
+  },
+  {
+    "item_id": "p128-m2",
+    "place_id": "p128",
+    "name": "Cà phê nâu đá (12oz)",
+    "kind": "drink",
+    "price_vnd": 39000
+  },
+  {
+    "item_id": "p128-m3",
+    "place_id": "p128",
+    "name": "Bạc xỉu đá (12oz)",
+    "kind": "drink",
+    "price_vnd": 45000
+  },
+  {
+    "item_id": "p128-m4",
+    "place_id": "p128",
+    "name": "Bạc xỉu nóng",
+    "kind": "drink",
+    "price_vnd": 49000
+  },
+  {
+    "item_id": "p128-m5",
+    "place_id": "p128",
+    "name": "Cốt dừa cà phê",
+    "kind": "drink",
+    "price_vnd": 59000
+  },
+  {
+    "item_id": "p901-m1",
+    "place_id": "p901",
+    "name": "Fixture drink",
+    "kind": "drink",
+    "price_vnd": 30000
+  }
+]
