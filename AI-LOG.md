@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1 (opening hours) and its review |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3                                           |
+| Tool                          | Used for                                                                                                                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1 (opening hours) and its review, the `missing-ticket` rule (contract) |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3                                                                                 |
 
 ## The LLM feature in our product
 
@@ -280,3 +280,12 @@ Kept: (1) the bug fix. `plan-runs.md` allows `dayEnd` up to `47:59`, so a stop a
 Changed: the reviewer suggested two ways to fix (1): also check the next day in code, or make the schema reject a `start` past `24:00`. We fixed it in code, because rejecting it would mean a contract change on Track B's side, and the contract's wording allows such a stop. Before the fix, the test commit failed only on the two new assertions, with typecheck and lint clean, unlike the first A1 commit. We also ran the spec against five wrong versions of the module (the same day or the next day in place of the previous one, no Sunday→Monday wrap, no next-day lookup, the weekday from the server's zone): each fails at least two tests.
 Rejected: finding 7, giving both functions the same input. `isOpenDuring` takes a `Place` for A3's stops and `isOpenAt` takes `WeeklyHours` for B6's filter; both fit their callers.
 By hand: choosing the fix for (1), which findings go into this PR, the commits and the push. For Minh (B6): `parseClock` accepts up to `47:59`, so the `openAt` parser must enforce the contract's `00:00`–`23:59` itself.
+
+## 2026-12-08 — PA#3 `missing-ticket`: a sixth validator rule (contract)
+
+Tool: Claude Code.
+Asked for: before writing the A2 (`compute_cost`) spec, the assistant's view on whether the planned cost rules are how the app should work.
+Kept: the gap it found. Spending is the sum of the menu items chosen, and `ticket_price_vnd` is never added (`data/README.md`), so a member with no ticket at a ticketed place costs `0` there and the plan looks cheaper than the day really is. Nothing in the brief's five rules catches it. The fix is a sixth rule, `missing-ticket`, written into `plan-runs.md` §1 before any test (contract-first), with the "five rules" wording changed to six in §1, §6 and §7. The A3 task in both versions of the plan gains it as rule 6, and the A9 stage 2 prompt tells the model to choose a ticket for every member at a ticketed place.
+Changed: the first idea, "every member needs an item at a ticketed place", was checked against `data/` before it was written down. Of the 32 ticketed places, 28 sell `ticket` items but also extras such as p037's 4,000 VND parking, which would have passed as an entry; p059–p062 sell only `service` items. So the rule asks for a `ticket` item, or any item where the place sells no `ticket` item, and a free ticket (p001's student ticket) counts. The assistant also caught that Save checks the group's current members: had the rule used them, any plan with a ticketed stop would fail Save once someone joined. It checks only the labels in the run's `memberMap`.
+Rejected: adding `ticket_price_vnd` in `compute_cost` when no ticket is chosen, which brings back the double count the data warns about and ignores free tickets. A prompt rule alone (A9), which relies on the model. Leaving the gap as a known limit. Folding it into `unknown-item`, which is about items that do not exist.
+By hand: choosing the validator rule over a prompt-only fix, since Track B has no plan screens yet and a new rule code costs least now; doing the docs PR before A2 so Minh's review runs in parallel; the branch, the commits and the PR. Minh reviews the contract change.
