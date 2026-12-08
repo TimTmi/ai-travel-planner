@@ -1,0 +1,997 @@
+[
+  {
+    "id": "p001",
+    "name": "Bảo tàng Chứng tích Chiến tranh",
+    "name_en": "War Remnants Museum",
+    "category": "museum",
+    "category_vi": "Bảo tàng",
+    "district": "Quận 3",
+    "address": "28 Võ Văn Tần, phường Xuân Hòa, Quận 3, TP.HCM",
+    "lat": 10.7795,
+    "lon": 106.692,
+    "coord_precision": "poi",
+    "description": "Bảo tàng trưng bày hình ảnh, hiện vật về hậu quả các cuộc chiến tranh tại Việt Nam, gồm khu trưng bày ngoài trời với máy bay, xe tăng. Là một trong những bảo tàng đông khách nhất TP.HCM.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 60000,
+    "price_level": 2,
+    "typical_duration_min": 120,
+    "opening_hours": {
+      "mon": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "tue": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "wed": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "thu": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "fri": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "sat": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ],
+      "sun": [
+        [
+          "07:30",
+          "17:30"
+        ]
+      ]
+    },
+    "opening_hours_note": "Mở cửa hằng ngày; quầy vé đóng lúc 17:00.",
+    "interests": [
+      "history",
+      "culture"
+    ],
+    "sources": [
+      {
+        "url": "https://ticket.baotangchungtichchientranh.vn/",
+        "covers": [
+          "prices",
+          "menu"
+        ]
+      },
+      {
+        "url": "https://tuoitre.vn/tphcm-mien-ve-tham-quan-bao-tang-cho-hoc-sinh-sinh-vien-tu-1-10-10026092923520327.htm",
+        "covers": [
+          "prices",
+          "menu",
+          "status"
+        ]
+      },
+      {
+        "url": "https://www.sggp.org.vn/bao-tang-chung-tich-chien-tranh-van-hanh-he-thong-ban-ve-truc-tuyen-post838106.html",
+        "covers": [
+          "hours",
+          "address",
+          "status"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p002",
+    "name": "Bảo tàng Lịch sử Thành phố Hồ Chí Minh",
+    "name_en": "Museum of Vietnamese History - Ho Chi Minh City",
+    "category": "museum",
+    "category_vi": "Bảo tàng",
+    "district": "Quận 1",
+    "address": "2 Nguyễn Bỉnh Khiêm, phường Sài Gòn (Bến Nghé cũ), Quận 1, TP.HCM",
+    "lat": 10.78484,
+    "lon": 106.70759,
+    "coord_precision": "poi",
+    "description": "Bảo tàng lịch sử Việt Nam đặt trong tòa nhà kiến trúc Đông Dương cạnh Thảo Cầm Viên, trưng bày hiện vật từ thời tiền sử đến triều Nguyễn và văn hóa phương Nam.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 60000,
+    "price_level": 2,
+    "typical_duration_min": 90,
+    "opening_hours": {
+      "mon": [],
+      "tue": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ],
+      "wed": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ],
+      "thu": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ],
+      "fri": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ],
+      "sat": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ],
+      "sun": [
+        [
+          "08:00",
+          "11:30"
+        ],
+        [
+          "13:00",
+          "17:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "Thứ Hai đóng cửa; nghỉ trưa 11:30–13:00.",
+    "interests": [
+      "history",
+      "culture",
+      "architecture"
+    ],
+    "sources": [
+      {
+        "url": "https://baotanglichsutphcm.com.vn/",
+        "covers": [
+          "hours",
+          "address",
+          "status"
+        ]
+      },
+      {
+        "url": "https://www.baotanglichsutphcm.com.vn/tham-quan/chinh-sach",
+        "covers": [
+          "prices",
+          "menu",
+          "hours"
+        ]
+      },
+      {
+        "url": "https://tuoitre.vn/tphcm-mien-ve-tham-quan-bao-tang-cho-hoc-sinh-sinh-vien-tu-1-10-10026092923520327.htm",
+        "covers": [
+          "prices",
+          "status"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p016",
+    "name": "Nhà hát Thành phố Hồ Chí Minh",
+    "name_en": "Saigon Opera House (Municipal Theatre)",
+    "category": "landmark",
+    "category_vi": "Địa danh & công trình",
+    "district": "Quận 1",
+    "address": "7 Công trường Lam Sơn, phường Sài Gòn (Bến Nghé cũ), Quận 1, TP.HCM",
+    "lat": 10.77639,
+    "lon": 106.70278,
+    "coord_precision": "poi",
+    "description": "Nhà hát kiến trúc Pháp xây năm 1900 trên đường Đồng Khởi, biểu tượng của trung tâm Sài Gòn; bên trong chỉ vào được khi mua vé xem biểu diễn như À Ố Show.",
+    "indoor_outdoor": "outdoor",
+    "ticket_price_vnd": 0,
+    "price_level": 1,
+    "typical_duration_min": 30,
+    "opening_hours": {
+      "mon": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "tue": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "wed": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "thu": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "fri": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "sat": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ],
+      "sun": [
+        [
+          "00:00",
+          "24:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "Mặt ngoài miễn phí 24/24. Bên trong chỉ vào bằng vé biểu diễn hoặc tour có tổ chức; phòng vé mở 9:00–16:30 (cuối tuần có thể ngắn hơn).",
+    "interests": [
+      "architecture",
+      "history",
+      "photography",
+      "art"
+    ],
+    "sources": [
+      {
+        "url": "https://www.vietnamtourism.com/vi/nha-hat-lon-sai-gon-lich-su-cac-buoi-dien-ve-va-cach-tham",
+        "covers": [
+          "hours",
+          "prices",
+          "menu",
+          "address",
+          "status"
+        ]
+      },
+      {
+        "url": "https://vinwonders.com/vi/wonderpedia/news/nha-hat-thanh-pho-tphcm/",
+        "covers": [
+          "address"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p023",
+    "name": "Khu di tích Địa đạo Củ Chi - Bến Đình",
+    "name_en": "Cu Chi Tunnels (Ben Dinh)",
+    "category": "landmark",
+    "category_vi": "Địa danh & công trình",
+    "district": "Củ Chi",
+    "address": "Ấp Bến Đình, xã Nhuận Đức (huyện Củ Chi cũ), TP.HCM",
+    "lat": 11.061,
+    "lon": 106.526,
+    "coord_precision": "poi",
+    "description": "Di tích lịch sử quốc gia đặc biệt về hệ thống địa đạo thời kháng chiến; khách được chui hầm, xem hầm chỉ huy, bếp Hoàng Cầm và thử bắn súng thể thao.",
+    "indoor_outdoor": "outdoor",
+    "ticket_price_vnd": 35000,
+    "price_level": 1,
+    "typical_duration_min": 180,
+    "opening_hours": {
+      "mon": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "tue": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "wed": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "thu": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "fri": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "sat": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ],
+      "sun": [
+        [
+          "07:00",
+          "17:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "Mở hằng ngày kể cả Chủ nhật, Lễ, Tết.",
+    "interests": [
+      "history",
+      "nature",
+      "family"
+    ],
+    "sources": [
+      {
+        "url": "https://mia.vn/cam-nang-du-lich/dia-dao-cu-chi-12466",
+        "covers": [
+          "address",
+          "hours",
+          "prices",
+          "menu"
+        ]
+      },
+      {
+        "url": "https://www.greensm.com/vn-vi/news/gia-ve-dia-dao-cu-chi",
+        "covers": [
+          "hours",
+          "prices",
+          "menu"
+        ]
+      },
+      {
+        "url": "https://www.vietnamairlines.com/vn/en/plan-book/travel/travel-guide/cu-chi-tunnels",
+        "covers": [
+          "hours",
+          "prices"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p037",
+    "name": "Thảo Cầm Viên Sài Gòn",
+    "name_en": "Saigon Zoo and Botanical Gardens",
+    "category": "park_nature",
+    "category_vi": "Công viên & thiên nhiên",
+    "district": "Quận 1",
+    "address": "2 Nguyễn Bỉnh Khiêm, phường Bến Nghé (nay phường Sài Gòn), Quận 1, TP.HCM",
+    "lat": 10.788056,
+    "lon": 106.704722,
+    "coord_precision": "poi",
+    "description": "Vườn thú và vườn bách thảo lâu đời nhất Việt Nam (thành lập 1864), có hàng trăm loài động vật, cây cổ thụ và Bảo tàng Lịch sử trong khuôn viên, phù hợp cho gia đình.",
+    "indoor_outdoor": "outdoor",
+    "ticket_price_vnd": 60000,
+    "price_level": 2,
+    "typical_duration_min": 180,
+    "opening_hours": {
+      "mon": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "tue": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "wed": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "thu": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "fri": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "sat": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ],
+      "sun": [
+        [
+          "07:00",
+          "18:30"
+        ]
+      ]
+    },
+    "opening_hours_note": "Giờ theo website chính thức saigonzoo.vn (T2–CN 7:00–18:30). Mia.vn (07/2026) ghi 07:00–17:00 và tour đêm thứ Bảy 19:00–20:00, 20:15–21:15.",
+    "interests": [
+      "nature",
+      "family",
+      "history"
+    ],
+    "sources": [
+      {
+        "url": "https://saigonzoo.vn/ve-tham-quan",
+        "covers": [
+          "prices",
+          "menu",
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://saigonzoo.vn/",
+        "covers": [
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://mia.vn/cam-nang-du-lich/thao-cam-vien-sai-gon-12439",
+        "covers": [
+          "prices",
+          "menu",
+          "hours",
+          "address"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p053",
+    "name": "Galaxy Cinema Nguyễn Du",
+    "name_en": "Galaxy Cinema Nguyen Du",
+    "category": "entertainment",
+    "category_vi": "Vui chơi giải trí",
+    "district": "Quận 1",
+    "address": "116 Nguyễn Du, P. Bến Thành, Quận 1, TP.HCM",
+    "lat": 10.773234,
+    "lon": 106.692971,
+    "coord_precision": "poi",
+    "description": "Rạp chiếu phim Galaxy lâu năm ở trung tâm Quận 1, giá vé mềm, có suất chiếu khuya.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 75000,
+    "price_level": 2,
+    "typical_duration_min": 150,
+    "opening_hours": {
+      "mon": [
+        [
+          "10:00",
+          "25:00"
+        ]
+      ],
+      "tue": [
+        [
+          "10:00",
+          "25:00"
+        ]
+      ],
+      "wed": [
+        [
+          "10:00",
+          "25:00"
+        ]
+      ],
+      "thu": [
+        [
+          "10:00",
+          "25:00"
+        ]
+      ],
+      "fri": [
+        [
+          "10:00",
+          "25:00"
+        ]
+      ],
+      "sat": [
+        [
+          "09:30",
+          "25:00"
+        ]
+      ],
+      "sun": [
+        [
+          "09:30",
+          "25:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "Theo MoMo: khoảng 10:00–01:00 (T2–T6) và 09:30–01:00 (T7–CN); ngày lễ có thể khác. Suất đầu/cuối xem lịch chiếu.",
+    "interests": [
+      "entertainment"
+    ],
+    "sources": [
+      {
+        "url": "https://www.momo.vn/cinema/rap/galaxy-cinema/galaxy-nguyen-du-142",
+        "covers": [
+          "address",
+          "hours",
+          "prices",
+          "menu",
+          "status"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p098",
+    "name": "Ốc Oanh",
+    "name_en": null,
+    "category": "street_food",
+    "category_vi": "Ăn vặt & quán bình dân",
+    "district": "Quận 4",
+    "address": "534 Vĩnh Khánh, Phường 8, Quận 4, TP.HCM",
+    "lat": 10.761715,
+    "lon": 106.702137,
+    "coord_precision": "poi",
+    "description": "Quán ốc nổi tiếng và đông nhất phố Vĩnh Khánh, được Michelin Guide ghi nhận, nổi bật với càng ghẹ rang muối ớt, ốc hương, sò điệp nướng.",
+    "indoor_outdoor": "outdoor",
+    "ticket_price_vnd": 0,
+    "price_level": 2,
+    "typical_duration_min": 90,
+    "opening_hours": {
+      "mon": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "tue": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "wed": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "thu": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "fri": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "sat": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "sun": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "VnExpress (19/1/2026): quán mở từ 14h đến 2–3h hôm sau, đông nhất sau 19h; dùng 02:00 làm giờ đóng. Foody ghi 16:00–23:00.",
+    "interests": [
+      "street_food",
+      "food",
+      "nightlife",
+      "local_life"
+    ],
+    "sources": [
+      {
+        "url": "https://mia.vn/cam-nang-du-lich/pho-am-thuc-vinh-khanh-14606",
+        "covers": [
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://guide.michelin.com/en/ho-chi-minh/ho-chi-minh_2978179/restaurant/oc-oanh",
+        "covers": [
+          "hours",
+          "address",
+          "status"
+        ]
+      },
+      {
+        "url": "https://shopeefood.vn/ho-chi-minh/oc-oanh",
+        "covers": [
+          "menu",
+          "prices",
+          "address"
+        ]
+      },
+      {
+        "url": "https://www.foody.vn/ho-chi-minh/oc-oanh",
+        "covers": [
+          "address",
+          "hours",
+          "prices"
+        ]
+      },
+      {
+        "url": "https://vnexpress.net/pho-oc-dem-vinh-khanh-tap-nap-khach-5004873.html",
+        "covers": [
+          "hours",
+          "prices",
+          "status"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p099",
+    "name": "Phố ẩm thực Vĩnh Khánh",
+    "name_en": "Vinh Khanh Food Street",
+    "category": "street_food",
+    "category_vi": "Ăn vặt & quán bình dân",
+    "district": "Quận 4",
+    "address": "Đường Vĩnh Khánh, Phường 8 và Phường 10, Quận 4 (nay phường Khánh Hội), TP.HCM",
+    "lat": 10.761715,
+    "lon": 106.702137,
+    "coord_precision": "poi",
+    "description": "Con phố ốc và hải sản dài khoảng 1 km ở Quận 4, được công nhận phố ẩm thực từ 2018 và được Time Out xếp thứ 10 trong danh sách những con đường thú vị nhất thế giới 2025.",
+    "indoor_outdoor": "outdoor",
+    "ticket_price_vnd": 0,
+    "price_level": 2,
+    "typical_duration_min": 120,
+    "opening_hours": {
+      "mon": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "tue": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "wed": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "thu": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "fri": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "sat": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ],
+      "sun": [
+        [
+          "14:00",
+          "26:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "Phố không có giờ chính thức; theo VnExpress (19/1/2026) các quán tiêu biểu mở từ 14h–15h đến khoảng 2h hôm sau, đông nhất sau 19h. Từng quán khác nhau.",
+    "interests": [
+      "street_food",
+      "food",
+      "nightlife",
+      "local_life"
+    ],
+    "sources": [
+      {
+        "url": "https://mia.vn/cam-nang-du-lich/pho-am-thuc-vinh-khanh-14606",
+        "covers": [
+          "hours",
+          "address",
+          "status"
+        ]
+      },
+      {
+        "url": "https://localvietnam.com/ho-chi-minh-city/vinh-khanh-food-street/",
+        "covers": [
+          "prices",
+          "menu",
+          "address",
+          "status"
+        ]
+      },
+      {
+        "url": "https://vnexpress.net/pho-oc-dem-vinh-khanh-tap-nap-khach-5004873.html",
+        "covers": [
+          "hours",
+          "prices",
+          "address",
+          "status"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p128",
+    "name": "Cộng Cà Phê - Hai Bà Trưng",
+    "name_en": "Cong Caphe (Hai Ba Trung)",
+    "category": "cafe",
+    "category_vi": "Cà phê & trà",
+    "district": "Quận 1",
+    "address": "274 Hai Bà Trưng, Phường Tân Định, Quận 1, TP.HCM",
+    "lat": 10.788868,
+    "lon": 106.690777,
+    "coord_precision": "poi",
+    "description": "Chi nhánh của chuỗi Cộng Cà Phê với phong cách trang trí hoài niệm thời bao cấp (màu xanh lính, đồ vật xưa). Món nổi tiếng là cà phê cốt dừa và các đồ uống truyền thống như bạc xỉu, cà phê nâu.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 0,
+    "price_level": 1,
+    "typical_duration_min": 60,
+    "opening_hours": {
+      "mon": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "tue": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "wed": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "thu": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "fri": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "sat": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "sun": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "07:00-23:00 theo Foody (trang chi nhánh Hai Bà Trưng); không có lịch theo từng ngày.",
+    "interests": [
+      "cafe",
+      "culture",
+      "photography"
+    ],
+    "sources": [
+      {
+        "url": "https://www.foody.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "address",
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://shopeefood.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "prices",
+          "menu",
+          "address"
+        ]
+      },
+      {
+        "url": "https://vietnamspot.ru/en/blog/vietnam-coffee-deep-dive",
+        "covers": [
+          "prices"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p901",
+    "name": "Fixture: no opening hours",
+    "name_en": null,
+    "category": "cafe",
+    "category_vi": "Cà phê & trà",
+    "district": "Quận 1",
+    "address": "274 Hai Bà Trưng, Phường Tân Định, Quận 1, TP.HCM",
+    "lat": 10.788868,
+    "lon": 106.690777,
+    "coord_precision": "poi",
+    "description": "Chi nhánh của chuỗi Cộng Cà Phê với phong cách trang trí hoài niệm thời bao cấp (màu xanh lính, đồ vật xưa). Món nổi tiếng là cà phê cốt dừa và các đồ uống truyền thống như bạc xỉu, cà phê nâu.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 0,
+    "price_level": 1,
+    "typical_duration_min": 60,
+    "opening_hours": {
+      "mon": [],
+      "tue": [],
+      "wed": [],
+      "thu": [],
+      "fri": [],
+      "sat": [],
+      "sun": []
+    },
+    "opening_hours_note": null,
+    "interests": [
+      "cafe",
+      "culture",
+      "photography"
+    ],
+    "sources": [
+      {
+        "url": "https://www.foody.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "address",
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://shopeefood.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "prices",
+          "menu",
+          "address"
+        ]
+      },
+      {
+        "url": "https://vietnamspot.ru/en/blog/vietnam-coffee-deep-dive",
+        "covers": [
+          "prices"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "p902",
+    "name": "Fixture: no menu",
+    "name_en": null,
+    "category": "cafe",
+    "category_vi": "Cà phê & trà",
+    "district": "Quận 1",
+    "address": "274 Hai Bà Trưng, Phường Tân Định, Quận 1, TP.HCM",
+    "lat": 10.788868,
+    "lon": 106.690777,
+    "coord_precision": "poi",
+    "description": "Chi nhánh của chuỗi Cộng Cà Phê với phong cách trang trí hoài niệm thời bao cấp (màu xanh lính, đồ vật xưa). Món nổi tiếng là cà phê cốt dừa và các đồ uống truyền thống như bạc xỉu, cà phê nâu.",
+    "indoor_outdoor": "indoor",
+    "ticket_price_vnd": 0,
+    "price_level": 1,
+    "typical_duration_min": 60,
+    "opening_hours": {
+      "mon": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "tue": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "wed": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "thu": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "fri": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "sat": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ],
+      "sun": [
+        [
+          "07:00",
+          "23:00"
+        ]
+      ]
+    },
+    "opening_hours_note": "07:00-23:00 theo Foody (trang chi nhánh Hai Bà Trưng); không có lịch theo từng ngày.",
+    "interests": [
+      "cafe",
+      "culture",
+      "photography"
+    ],
+    "sources": [
+      {
+        "url": "https://www.foody.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "address",
+          "hours",
+          "status"
+        ]
+      },
+      {
+        "url": "https://shopeefood.vn/ho-chi-minh/cong-caphe-hai-ba-trung",
+        "covers": [
+          "prices",
+          "menu",
+          "address"
+        ]
+      },
+      {
+        "url": "https://vietnamspot.ru/en/blog/vietnam-coffee-deep-dive",
+        "covers": [
+          "prices"
+        ]
+      }
+    ]
+  }
+]
