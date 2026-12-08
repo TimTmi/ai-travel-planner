@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1 |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3            |
+| Tool                          | Used for                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1, A1 review |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3                       |
 
 ## The LLM feature in our product
 
@@ -253,3 +253,12 @@ Kept: `apps/api/src/domain/opening-hours.ts` with one core check, "a single peri
 Changed: two tests the task list did not name: a visit with `from >= to` is closed (otherwise a zero-length visit inside a period would count as open), and p001 at `sat-17:29` is open next to `sat-17:30` closed, so the closing-minute test proves a boundary and not just a closed place. The spec was also run by hand under `TZ=Pacific/Kiritimati` (UTC+14) and `TZ=Pacific/Pago_Pago` (UTC−11) to check the weekday never moves with the server's zone; CI runs it in its own zone only.
 Rejected: a `vietnamLocalTime(instant)` helper. Nothing calls it yet: B6's `openAt` carries its own weekday and A3 checks calendar dates, so it waits for the code that turns "now" into Vietnam time. A separate implementation for `openAt`, which the plan forbids. A guard against malformed dates: the schedule schema validates `date` before the validator runs, and a bad date fails with an error, not a wrong answer.
 By hand: the p016 decision. A visit from 23:00 to 25:00 at a place open `00:00–24:00` every day is **closed**: the day's period ends at 24:00, and the next day's `00:00` period does not combine with it, because only one single period may cover a visit (same as a midday break). The test name gives the reason. Also by hand: the branch, the two commits, and the push after the red one.
+
+## 2026-12-08 — PA#3 A1 review before the PR
+
+Tool: Claude Code.
+Asked for: a read-only review of `feat/pa3-a1-opening-hours` (`621fddc`, `e448a50`, `3c6aa77`) against `places.md` §3, `data/README.md` and the A1, A3 and B6 tasks, with findings only, no file edits, no database and no network.
+Kept: the review's findings, the fixes still to be made. (1) A bug: a stop written after midnight on the evening's date is checked against the wrong day. At p016 (`00:00–24:00` every day), Saturday `24:30–25:30` is closed but the same visit written as Sunday `00:30–01:30` is open, and the schedule schema accepts both. The suggested fix also checks the next weekday's periods shifted by +1440, which keeps the p016 `23:00–25:00` decision; the other way is a schema that rejects a start at or after `24:00`. (2) Every fixture place open past 24:00 has the same hours every day, so the spec passed 20/20 against three wrong previous-weekday lookups (the same day, the next day, and Monday looking up Monday instead of Sunday). A test with only Sunday `22:00–26:00` open, checked on Monday, Sunday and Tuesday, fails all three. (3) The spec catches a weekday computed in the server's zone only under a negative-offset zone, never under CI's; setting `process.env.TZ` inside the spec makes it fail under UTC. Smaller points: no test for D9 (p053 on 2027-01-01, a holiday), "A1" twice in the Tools table, and "the two commits" in the A1 entry when there are three.
+Changed: the claims about wrong implementations were not taken on trust. The assistant ran the spec against mutated copies of the module in a scratch folder outside the repo, and ran its proposed test against the real code (passes) and each mutant (fails). The four checks (`vitest`, `tsc`, `eslint`, `prettier`) were clean, and the spec passed under `TZ=Pacific/Kiritimati` and `TZ=Pacific/Pago_Pago`.
+Rejected: reopening what was decided before the review: the red first commit stays as pushed, p016 `23:00–25:00` stays closed, and there is no `vietnamLocalTime` helper or malformed-date guard.
+By hand: the scope of the review and the list of settled points, the git commands, and the choice of fix for (1) and which of the other findings go into this PR.
