@@ -42,6 +42,14 @@ describe('computeCost', () => {
         totalVnd: 0,
       });
     });
+
+    it('charges only the extra at p037 when no ticket is chosen, never adding the ticket price', () => {
+      // p037-m5 is 4,000 motorbike parking; the missing ticket is A3 rule 6's to report.
+      expect(cost([stop('p037', { m1: ['p037-m5'] })], ['m1'])).toEqual({
+        perMemberVnd: { m1: 4000 },
+        totalVnd: 4000,
+      });
+    });
   });
 
   it('sums several items for one member at the café p128', () => {
