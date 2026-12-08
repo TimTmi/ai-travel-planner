@@ -7,7 +7,7 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 | Tool                          | Used for                                                                                                                     |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1 |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0                   |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review        |
 
 ## The LLM feature in our product
 
@@ -163,3 +163,12 @@ Kept: times inside the domain as minutes from midnight of the opening day (`26:0
 Changed: two departures from the plan, both made so there is one implementation of each thing. Search is a function over the catalog instead of a `PlaceCatalog` method, so `GET /v1/places` and the `search_places` tool share it. The loader was written in S1 instead of B6, because the fixture-backed stub needed it; B6 keeps the checksum test, the real-data test, the endpoints and the screens. `AgentService` keeps no state between the two stages: `build` receives the stage-1 proposal and its usage, so the 12 tool calls and 90 seconds cover both stages but not the user's think time (D5). `pnpm add` wrote `zod@^4.6.7`; we pinned it to `4.6.7` like the other dependencies. The assistant's first draft placed the agent command (T2.1) under track B in a code comment; it caught that before the commit and fixed it to track A.
 Rejected: writing the fixture as TypeScript objects, which would skip the loader and leave its mapping untested; putting the stub `AgentService` in `src/`, since only tests and the plan-run endpoints before A5 need it (it lives in `test/helpers/`). The assistant found that `.prettierignore`'s `data/` also matches `test/fixtures/data/`; we kept that, because the fixture must stay in the published format.
 By hand: approving the `zod` dependency, and the commits and push.
+
+## 2026-12-08 — PA#3 S1 review #1 (Track B perspective)
+
+Tool: Antigravity.
+Asked for: reviewing `feat/pa3-s1-domain-seams` (`26053af`, `eb5fd3a`) from Track B's side as the consumer of `PlaceCatalog`, `AgentService`, `schedule.schema.ts`, and `StubAgentService`, and running lint, typecheck, and unit tests locally.
+Kept: `types.ts`, strict `scheduleSchema` (rejecting money fields and real names), `loadCatalog`, the 11-place and weather fixture, and `AgentUsage.elapsedMs` excluding human think time; all 37 API and 5 web unit tests passed with zero warnings.
+Changed: flagged two concrete gaps and two seam questions before merge: (1) `StubAgentService.build()` filtered `removals` and took `kept.slice(0, 3)` without prioritizing `input.pins`, which would drop a pinned candidate at index 3+ in B7 tests; (2) `place-catalog.ts` exported no NestJS DI token (`PLACE_CATALOG`) matching `AGENT_SERVICE`; (3) confirmed the persistence boundary (`AgentService` stays Prisma-free for the CLI, A8 owns `RunLogService`, and B7 creates the `AgentRun` row and calls `RunLogService` after each stage); (4) asked to align HTTP JSON times on `"HH:MM"` strings rather than raw domain minutes.
+Rejected: merging S1 with `StubAgentService` ignoring `pins` or without a shared `PLACE_CATALOG` token, which would have forced Track B workarounds in B6 and B7.
+By hand: reviewing the findings with Khoa and agreeing on the A8/B7 logging boundary and `"HH:MM"` HTTP format.
