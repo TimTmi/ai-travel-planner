@@ -35,11 +35,14 @@ export class StubAgentService implements AgentService {
   }
 
   build(_session: AgentSession, input: BuildInput): Promise<Draft> {
-    const kept = input.proposal.candidates
+    // Pins first, then the other candidates the user kept: every pin is in the draft, wherever it
+    // sat in the proposal, and no removed place is.
+    const rest = input.proposal.candidates
       .map((c) => c.placeId)
-      .filter((id) => !input.removals.includes(id));
+      .filter((id) => !input.pins.includes(id) && !input.removals.includes(id));
+    const kept = [...new Set(input.pins)].concat(rest);
     const date = input.request.dates[0] ?? '';
-    const stops: Stop[] = kept.slice(0, 3).map((placeId, i) => ({
+    const stops: Stop[] = kept.slice(0, Math.max(3, input.pins.length)).map((placeId, i) => ({
       placeId,
       date,
       start: 540 + i * 150,

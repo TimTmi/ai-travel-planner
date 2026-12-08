@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isClock, parseClock } from './clock';
+import { formatClock, isClock, parseClock } from './clock';
 import type { MemberLabel, Schedule } from './types';
 
 // The schedule as the model writes it (and as a hand edit sends it). Everything the validator
@@ -27,7 +27,23 @@ export const scheduleSchema = z.strictObject({
   stops: z.array(stopSchema).max(30),
 });
 
-export type ScheduleInput = z.input<typeof scheduleSchema>;
+/** A schedule as JSON: the shape the HTTP API and the agent command read and write. */
+export type ScheduleJson = z.input<typeof scheduleSchema>;
+
+/** The inverse of parseSchedule: minutes back to "HH:MM", so a response can be sent back as is. */
+export function toScheduleJson(schedule: Schedule): ScheduleJson {
+  return {
+    stops: schedule.stops.map((s) => ({
+      placeId: s.placeId,
+      date: s.date,
+      start: formatClock(s.start),
+      end: formatClock(s.end),
+      items: Object.fromEntries(
+        Object.entries(s.items).filter((entry): entry is [string, string[]] => !!entry[1]),
+      ),
+    })),
+  };
+}
 
 /** Parses untrusted schedule JSON into the domain type, or returns the schema's issues. */
 export function parseSchedule(

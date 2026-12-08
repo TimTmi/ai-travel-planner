@@ -16,6 +16,9 @@ export interface PlaceCatalog {
   isCandidate(place: Place): boolean;
 }
 
+/** Nest injection token: the API, the tools and the plan-run endpoints share one catalog. */
+export const PLACE_CATALOG = Symbol('PlaceCatalog');
+
 export interface TravelMatrix {
   placeIds: string[];
   minutes: number[][];

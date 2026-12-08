@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatClock, parseClock } from './clock';
-import { parseSchedule } from './schedule.schema';
+import { parseSchedule, toScheduleJson } from './schedule.schema';
 
 describe('clock', () => {
   it('reads times past midnight as minutes of the opening day', () => {
@@ -39,6 +39,13 @@ describe('parseSchedule', () => {
     expect(parseSchedule({ stops: [stop], totalVnd: 0 }).ok).toBe(false);
     expect(parseSchedule({ stops: [{ ...stop, items: { alice: [] } }] }).ok).toBe(false);
     expect(parseSchedule({ stops: [{ ...stop, end: '21:00' }] }).ok).toBe(false);
+  });
+
+  it('turns a parsed schedule back into the same JSON', () => {
+    const json = { stops: [stop, { ...stop, start: '00:30', end: '01:15' }] };
+    const parsed = parseSchedule(json);
+    if (!parsed.ok) throw new Error(parsed.issues.join('; '));
+    expect(toScheduleJson(parsed.schedule)).toEqual(json);
   });
 
   it('reports issues with their path instead of throwing', () => {
