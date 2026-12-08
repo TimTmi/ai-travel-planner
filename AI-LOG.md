@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3        |
+| Tool                          | Used for                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1 |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3            |
 
 ## The LLM feature in our product
 
@@ -244,3 +244,12 @@ Kept: the finding from the S3 review that `plan-runs.md` numbered members `m1`, 
 Changed: the assistant first suggested a separate PR from `main` after S2 merged, following the plan's "any later schema change is its own small PR" and Minh's review note. Asked why not on the S2 branch, it agreed there was no technical reason: S2 had not merged, the change is a new migration file in its own commit (the already-applied S2 migration is not edited), and one merge unblocks B7 sooner. It went into PR #20, and Minh was told to review the new commit. Before running anything against a database, the assistant checked that `DATABASE_URL` points at `localhost` (the lesson from the S2 incident), but it did so by running `grep` on `.env`, printing only the host; `AGENTS.md` forbids reading `.env` at all, so it owned up, and from now on the user runs that check.
 Rejected: two ways to avoid a migration. Sorting members by join time needs a join date, which `group_members` lacks (`updated_at` changes with every cap), and a member who leaves would still shift the labels. Putting the map inside `AgentRun.request` would put account ids into the `PlanRequest` the agent works from, which the brief forbids and the no-PII check (A8) would have to watch. Also rejected: a default such as `[]` on the new column, which would silently create runs with no members if B7 forgot to set it; with no default, the migration fails loudly if any row exists (none does).
 By hand: choosing to put the change on the S2 branch, applying it and running the contract tests on the local database, and the commit and push.
+
+## 2026-12-08 — PA#3 A1 opening hours
+
+Tool: Claude Code.
+Asked for: A1 of the PA#3 plan, test first: one opening-hours check shared by the validator's "within opening hours" rule (A3) and the `openAt` search filter (B6), from the fixture, with no database and no network.
+Kept: `apps/api/src/domain/opening-hours.ts` with one core check, "a single period covers `[from, to)` on this weekday, or on the previous weekday shifted back by 1440". `isOpenDuring(place, date, from, to)` uses it for a visit; `isOpenAt(hours, weekday, minute)` uses it with `to = minute + 1`, which is the contract's `opens <= time < closes` (`places.md` §3). The weekday comes from the calendar date (`Date.UTC` + `getUTCDay`), never the server's zone. Holidays do not change hours (D9). The spec went in first (red: the module did not exist), then the code.
+Changed: two tests the task list did not name: a visit with `from >= to` is closed (otherwise a zero-length visit inside a period would count as open), and p001 at `sat-17:29` is open next to `sat-17:30` closed, so the closing-minute test proves a boundary and not just a closed place. The spec was also run by hand under `TZ=Pacific/Kiritimati` (UTC+14) and `TZ=Pacific/Pago_Pago` (UTC−11) to check the weekday never moves with the server's zone; CI runs it in its own zone only.
+Rejected: a `vietnamLocalTime(instant)` helper. Nothing calls it yet: B6's `openAt` carries its own weekday and A3 checks calendar dates, so it waits for the code that turns "now" into Vietnam time. A separate implementation for `openAt`, which the plan forbids. A guard against malformed dates: the schedule schema validates `date` before the validator runs, and a bad date fails with an error, not a wrong answer.
+By hand: the p016 decision. A visit from 23:00 to 25:00 at a place open `00:00–24:00` every day is **closed**: the day's period ends at 24:00, and the next day's `00:00` period does not combine with it, because only one single period may cover a visit (same as a midday break). The test name gives the reason. Also by hand: the branch, the two commits, and the push after the red one.
