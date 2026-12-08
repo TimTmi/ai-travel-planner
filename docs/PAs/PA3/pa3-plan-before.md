@@ -42,7 +42,7 @@ Read `data/README.md` (in Vietnamese) once. What changes our code:
 | S3 · Contracts: groups, places, plan runs     | both  | ⬜     |
 | A1 · Opening hours                            | A     | ⬜     |
 | A2 · `compute_cost`                           | A     | ⬜     |
-| A3 · Validator (5 rules)                      | A     | ⬜     |
+| A3 · Validator (6 rules)                      | A     | ⬜     |
 | A4 · Model client + fake model                | A     | ⬜     |
 | A5 · Agent loop + limits                      | A     | ⬜     |
 | A6 · The seven tools                          | A     | ⬜     |
@@ -162,7 +162,7 @@ Contract-first stays our rule (`AGENTS.md`). Keep these short: point to `docs/co
   3. `PUT /v1/plans/{planId}`: the user's hand edits to a draft → recomputed cost and violations (preview only, nothing shared).
   4. `POST /v1/plans/{planId}/save`: schema check, then the validator, **in the backend**. Pass → `SAVED`, visible to the group. Fail → `422` with `errors[]`, one entry per violation, each naming its rule. Saving an already saved plan returns the same plan (`200`, no second plan).
   5. `GET /v1/groups/{groupId}/plans` and `GET /v1/plans/{planId}`: other members see only `SAVED` plans; a draft is `404` to anyone but its creator (not `403`: don't reveal it exists).
-  6. Violation codes, one per rule: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain` (provisional names; align with `eval.mjs` wording later if it has its own).
+  6. Violation codes, one per rule: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket` (provisional names; align with `eval.mjs` wording later if it has its own).
 
 ## Track A · agent and rules
 
@@ -179,7 +179,7 @@ Rule for every A task that is a validator rule or a limit (criterion 6): **the t
 - Plain code, no model. The model never gets to supply a number we use: its schedule names places, times and **item ids**; prices always come from the catalog.
 - The rubric gives the limits: each member within the lowest cap in the group, and the group within its total. Whether `eval.mjs` reads "spending" any differently is the one thing left to check when the kit arrives. Keep the formula in one place.
 
-### A3 · Validator, five rules (Sun–Tue)
+### A3 · Validator, six rules (Sun–Tue)
 
 One PR, one commit per rule (test first or with it):
 
@@ -188,6 +188,7 @@ One PR, one commit per rule (test first or with it):
 3. The motorbike time from the previous stop fits the gap between two stops, looked up by direction (A→B, not B→A). The leg from the start point to the first stop is not checked (D8).
 4. Each member within their amount or the lowest cap in the group; the group within its total (A2). Same reading as `spending-cap.md` section 4: a member with no cap is still held to the lowest cap others set.
 5. No outdoor stop when the rain chance for that hour is above 60%, for dates within the 7-day forecast. Beyond 7 days: no check.
+6. Our own rule, beyond the brief's five (`missing-ticket`, `plan-runs.md` §1): at a stop whose place has `ticketPriceVnd > 0`, every member in the run's `memberMap` has a `ticket` item from that place, or any item when the place sells no `ticket` item (p059–p062). Spending is the sum of the items chosen, so without this a forgotten ticket makes a plan look cheaper than the day costs. Members who joined after the run started are not checked.
 
 - Input is the output of the zod schema, never raw model text. `validate(schedule, ctx) → Violation[]`, each with its rule code, the stop it is about and a one-line detail.
 - Also export the **pin/removal check** used only on agent drafts: every pinned place is in the schedule, no removed place is. A violation here sends the agent into a repair round. It is _not_ a Save rule: the user may remove a place they pinned, by hand.
@@ -226,7 +227,7 @@ Tests first, with `FakeModel` and a fake clock, no network:
 
 ### A9 · Prompts and a real-model smoke run (Thu Dec 3)
 
-- Stage 1 prompt: score each candidate 0–10 per member, one sentence of reasoning based only on tool data, propose 8–12 places and the frame of the day. Stage 2 prompt: build the schedule as JSON, then call `compute_cost` and `validate_plan`.
+- Stage 1 prompt: score each candidate 0–10 per member, one sentence of reasoning based only on tool data, propose 8–12 places and the frame of the day. Stage 2 prompt: build the schedule as JSON, choosing a ticket item for every member at a ticketed place (A3 rule 6), then call `compute_cost` and `validate_plan`.
 - A local script (not a test, not in CI) that runs one group request against the real model on `data/`, to find out early how well `glm-5p3-flash` uses tools. If it is bad, switch to the D1 fallback **now**, before building more on top of it.
 - Note the tokens used per stage: that is the start of the "what one plan costs" arithmetic.
 

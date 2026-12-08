@@ -42,7 +42,7 @@ Mọi việc phụ thuộc vào bộ eval nằm ở `pa3-plan-after-vi.md`. Dữ
 | S3 · Contract: groups, places, plan runs        | cả hai | ⬜         |
 | A1 · Giờ mở cửa                                 | A      | ⬜         |
 | A2 · `compute_cost`                             | A      | ⬜         |
-| A3 · Validator (5 quy tắc)                      | A      | ⬜         |
+| A3 · Validator (6 quy tắc)                      | A      | ⬜         |
 | A4 · Model client + model giả                   | A      | ⬜         |
 | A5 · Vòng lặp agent + giới hạn                  | A      | ⬜         |
 | A6 · Bảy tool                                   | A      | ⬜         |
@@ -162,7 +162,7 @@ Contract-first vẫn là quy tắc của nhóm (`AGENTS.md`). Viết ngắn: tr�
   3. `PUT /v1/plans/{planId}`: người dùng sửa tay bản nháp → tính lại chi phí và vi phạm (chỉ xem trước, không chia sẻ gì).
   4. `POST /v1/plans/{planId}/save`: kiểm tra schema, rồi validator, **ở backend**. Qua → `SAVED`, group thấy được. Không qua → `422` với `errors[]`, mỗi vi phạm một entry, mỗi entry ghi tên quy tắc. Save một plan đã lưu trả lại đúng plan đó (`200`, không có plan thứ hai).
   5. `GET /v1/groups/{groupId}/plans` và `GET /v1/plans/{planId}`: các thành viên khác chỉ thấy plan `SAVED`; bản nháp là `404` với mọi người trừ người tạo (không phải `403`: không để lộ nó tồn tại).
-  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
+  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
 
 ## Track A · agent và quy tắc
 
@@ -179,7 +179,7 @@ Quy tắc cho mọi việc của A là quy tắc validator hoặc giới hạn (
 - Code thuần, không có model. Model không bao giờ được đưa ra con số mà ta dùng: lịch trình của nó ghi địa điểm, giờ và **id món**; giá luôn lấy từ catalog.
 - Rubric cho biết các giới hạn: mỗi thành viên trong cap thấp nhất của group, và group trong tổng tiền. Việc `eval.mjs` có đọc "chi tiêu" theo cách nào khác không là điều duy nhất còn phải kiểm tra khi có bộ eval. Giữ công thức ở đúng một chỗ.
 
-### A3 · Validator, năm quy tắc (Chủ Nhật–Thứ Ba)
+### A3 · Validator, sáu quy tắc (Chủ Nhật–Thứ Ba)
 
 Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 
@@ -188,6 +188,7 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 3. Thời gian đi xe máy từ điểm trước vừa khoảng trống giữa hai điểm dừng, tra theo đúng chiều (A→B, không phải B→A). Chặng từ điểm xuất phát tới điểm dừng đầu tiên không bị kiểm tra (D8).
 4. Mỗi thành viên trong số tiền của họ hoặc cap thấp nhất của group; group trong tổng tiền (A2). Cùng cách đọc với mục 4 của `spending-cap.md`: thành viên không có cap vẫn bị giới hạn bởi cap thấp nhất mà người khác đặt.
 5. Không có điểm ngoài trời khi xác suất mưa giờ đó trên 60%, với những ngày trong dự báo 7 ngày. Xa hơn 7 ngày: không kiểm tra.
+6. Quy tắc riêng của nhóm, ngoài năm quy tắc của brief (`missing-ticket`, `plan-runs.md` mục 1): ở điểm dừng có `ticketPriceVnd > 0`, mọi thành viên trong `memberMap` của run đều có một món `ticket` của địa điểm đó, hoặc một món bất kỳ khi địa điểm không bán món `ticket` nào (p059–p062). Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một vé bị quên làm plan trông rẻ hơn chi phí thật của ngày đó. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
 
 - Đầu vào là kết quả của zod schema, không bao giờ là text thô của model. `validate(schedule, ctx) → Violation[]`, mỗi vi phạm có mã quy tắc, điểm dừng liên quan và một dòng mô tả.
 - Export thêm **kiểm tra pin/removal**, chỉ dùng cho bản nháp của agent: mọi địa điểm được pin đều có trong lịch, không có địa điểm bị loại nào. Vi phạm ở đây đưa agent vào một vòng sửa. Nó _không_ phải quy tắc Save: người dùng được phép tự tay bỏ một chỗ họ đã pin.
@@ -226,7 +227,7 @@ Test trước, dùng `FakeModel` và đồng hồ giả, không mạng:
 
 ### A9 · Prompt và chạy thử với model thật (Thứ Năm 3/12)
 
-- Prompt giai đoạn 1: chấm mỗi ứng viên 0–10 cho từng thành viên, một câu lý do chỉ dựa trên dữ liệu từ tool, đề xuất 8–12 địa điểm và khung ngày. Prompt giai đoạn 2: dựng lịch trình dạng JSON, rồi gọi `compute_cost` và `validate_plan`.
+- Prompt giai đoạn 1: chấm mỗi ứng viên 0–10 cho từng thành viên, một câu lý do chỉ dựa trên dữ liệu từ tool, đề xuất 8–12 địa điểm và khung ngày. Prompt giai đoạn 2: dựng lịch trình dạng JSON, chọn một món vé cho mọi thành viên ở địa điểm có vé (quy tắc 6 của A3), rồi gọi `compute_cost` và `validate_plan`.
 - Một script chạy local (không phải test, không ở CI) chạy một request group với model thật trên `data/`, để sớm biết `glm-5p3-flash` dùng tool tốt đến đâu. Nếu kém, chuyển sang chế độ dự phòng của D1 **ngay**, trước khi xây thêm gì lên trên.
 - Ghi lại số token mỗi giai đoạn: đó là điểm khởi đầu cho phép tính "một plan tốn bao nhiêu".
 
