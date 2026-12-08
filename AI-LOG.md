@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0          |
+| Tool                          | Used for                                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1 |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review        |
 
 ## The LLM feature in our product
 
@@ -154,3 +154,30 @@ Kept: D1 two code-fixed stages with model tool-calling inside each stage (and se
 Changed: moved PostgreSQL hosting in D2 from Supabase Postgres / Neon to Prisma Postgres using a direct `postgres://` URL (required by `@prisma/adapter-pg`, which does not accept `prisma+postgres://`) so no application table ever lives in Supabase (commit `f79507f`). Clarified D5's 90-second limit to sum active stage execution times (`stage1DurationMs + stage2DurationMs`), excluding human think time between Confirm 1 and Confirm 2.
 Rejected: hosting app tables on Supabase Postgres (would add PostgREST/RLS attack surface for PA#4 red-teaming), using a `prisma+postgres://` Accelerate URL with `@prisma/adapter-pg`, running Render Free without a `/health` cron ping (15-minute spin-down risks failing marking checks), and building `apps/web` inside Render's 512 MB API build.
 By hand: choosing Render Free + cron ping over paid Railway, keeping the 25 USD Fireworks limit, and splitting PA#3 into Track A (Khoa) and Track B (Minh).
+
+## 2026-12-08 — PA#3 seams: domain types, schedule schema, catalog, `AgentService`, fixture (S1)
+
+Tool: Claude Code.
+Asked for: the S1 seams of the PA#3 plan, so both tracks can work against them: our own domain types built from `data/README.md`, the schema of the model's schedule output, the `PlaceCatalog` and `AgentService` interfaces with stubs, and a fixture in the published format that hits every validator rule.
+Kept: times inside the domain as minutes from midnight of the opening day (`26:00` is 1560); members only as labels `m1`, `m2`, … so no name or email can reach a prompt through these types; a strict zod schedule schema with no money field (a `costVnd` the model adds is rejected, and prices always come from the catalog); one loader as the only code that knows the published format; a fixture of 9 real entries copied from `data/` (midday break, closed Monday, open until `26:00`, outdoor, ticketed, a place 66–73 minutes from the rest, an asymmetric pair p001→p098 11 min / p098→p001 9 min) plus 2 made-up places with no hours and no menu, which the real data does not have; a weather fixture in Open-Meteo's hourly shape with 80% rain on a public-holiday afternoon. Commits `26053af` (zod) and `eb5fd3a` (S1).
+Changed: two departures from the plan, both made so there is one implementation of each thing. Search is a function over the catalog instead of a `PlaceCatalog` method, so `GET /v1/places` and the `search_places` tool share it. The loader was written in S1 instead of B6, because the fixture-backed stub needed it; B6 keeps the checksum test, the real-data test, the endpoints and the screens. `AgentService` keeps no state between the two stages: `build` receives the stage-1 proposal and its usage, so the 12 tool calls and 90 seconds cover both stages but not the user's think time (D5). `pnpm add` wrote `zod@^4.6.7`; we pinned it to `4.6.7` like the other dependencies. The assistant's first draft placed the agent command (T2.1) under track B in a code comment; it caught that before the commit and fixed it to track A.
+Rejected: writing the fixture as TypeScript objects, which would skip the loader and leave its mapping untested; putting the stub `AgentService` in `src/`, since only tests and the plan-run endpoints before A5 need it (it lives in `test/helpers/`). The assistant found that `.prettierignore`'s `data/` also matches `test/fixtures/data/`; we kept that, because the fixture must stay in the published format.
+By hand: approving the `zod` dependency, and the commits and push.
+
+## 2026-12-08 — PA#3 S1 review #1 (Track B perspective)
+
+Tool: Antigravity.
+Asked for: reviewing `feat/pa3-s1-domain-seams` (`26053af`, `eb5fd3a`) from Track B's side as the consumer of `PlaceCatalog`, `AgentService`, `schedule.schema.ts`, and `StubAgentService`, and running lint, typecheck, and unit tests locally.
+Kept: `types.ts`, strict `scheduleSchema` (rejecting money fields and real names), `loadCatalog`, the 11-place and weather fixture, and `AgentUsage.elapsedMs` excluding human think time; all 37 API and 5 web unit tests passed with zero warnings.
+Changed: flagged two concrete gaps and two seam questions before merge: (1) `StubAgentService.build()` filtered `removals` and took `kept.slice(0, 3)` without prioritizing `input.pins`, which would drop a pinned candidate at index 3+ in B7 tests; (2) `place-catalog.ts` exported no NestJS DI token (`PLACE_CATALOG`) matching `AGENT_SERVICE`; (3) confirmed the persistence boundary (`AgentService` stays Prisma-free for the CLI, A8 owns `RunLogService`, and B7 creates the `AgentRun` row and calls `RunLogService` after each stage); (4) asked to align HTTP JSON times on `"HH:MM"` strings rather than raw domain minutes.
+Rejected: merging S1 with `StubAgentService` ignoring `pins` or without a shared `PLACE_CATALOG` token, which would have forced Track B workarounds in B6 and B7.
+By hand: reviewing the findings with Khoa and agreeing on the A8/B7 logging boundary and `"HH:MM"` HTTP format.
+
+## 2026-12-08 — PA#3 S1 review fixes
+
+Tool: Claude Code.
+Asked for: an assessment of Track B's four review points on S1 (see the entry above), and the code changes for the ones we accept.
+Kept: all four points. The stub's `build()` now puts every pin first, then fills with the candidates the user kept, and builds `max(3, pins.length)` stops, so a pin at any position in the proposal is in the draft and no removed place is. `place-catalog.ts` exports `PLACE_CATALOG` next to `AGENT_SERVICE`. A new `toScheduleJson(schedule)` next to `parseSchedule` turns minutes back into `"HH:MM"`, so the HTTP API and the agent command share one conversion and a response can be sent back as is in a `PUT`; a round-trip test (including a stop just after midnight) proves it. Commit `54e3cef`.
+Changed: on the persistence boundary, the assistant agreed that `AgentService` stays free of Prisma and added the split: A8 owns a `RunLogService` that stores the request, prompts, raw tool calls, repair rounds and duration, with the no-PII test next to it, and B7 creates the `AgentRun` row first (its id is the `runId` in `AgentSession`) and calls `RunLogService` after each stage. It also renamed `ScheduleInput` to `ScheduleJson`, since that type is now the JSON shape both ways, and noted that a place both pinned and removed is a request the B7 endpoint should refuse (the stub lets the pin win).
+Rejected: B7 writing tool calls and prompts to the database itself, which would put the log's layout and the no-PII check away from the code that builds the prompts; a unit test on the stub itself, since it is a test helper and B7's pin and removal contract tests exercise it.
+By hand: switching back to the S1 branch and merging `main` (#17) before the fixes, and the commit and push.
