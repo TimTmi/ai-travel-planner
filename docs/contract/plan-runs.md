@@ -18,7 +18,7 @@ Every endpoint here requires authentication (`401 unauthenticated` with `WWW-Aut
 | ------------------------ | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `run-already-confirmed`  | 409    | Run already confirmed | `POST /v1/plan-runs/{runId}/confirm` is called on a run whose `stage` is not `PROPOSED` (e.g. `PROPOSING`, `BUILDING`, or `BUILT`) |
 | `plan-already-saved`     | 409    | Plan already saved    | `PUT /v1/plans/{planId}` is called on a plan whose `status` is already `SAVED`                                                     |
-| `plan-validation-failed` | 422    | Plan violates rules   | `POST /v1/plans/{planId}/save` fails schema validation or any of the five validator rules                                          |
+| `plan-validation-failed` | 422    | Plan violates rules   | `POST /v1/plans/{planId}/save` fails schema validation or any of the six validator rules                                           |
 
 On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 
@@ -40,7 +40,9 @@ On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 }
 ```
 
-Valid `rule` values for Save (`POST /v1/plans/{planId}/save`) and preview (`PUT /v1/plans/{planId}`) are: `schema`, `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain` (provisional names; aligned with `eval.mjs` if the eval kit names them differently, in a separate contract commit).
+Valid `rule` values for Save (`POST /v1/plans/{planId}/save`) and preview (`PUT /v1/plans/{planId}`) are: `schema`, `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket` (provisional names; aligned with `eval.mjs` if the eval kit names them differently, in a separate contract commit).
+
+**`missing-ticket`** is our own sixth rule, on top of the brief's five. At a stop whose place has a ticket price above `0` (`ticket_price_vnd` in `data/`), every label in the plan's stored `memberMap` must have at least one item of kind `ticket` from that place. When the place sells no `ticket` item (the pottery workshops p059–p062 sell their session as `service`), any item from that place counts. A ticket priced `0`, such as a free student ticket, counts. Each member without one is one violation, with `stopIndex` and `member`. Why: spending is the sum of the items chosen, and the ticket price is never added on top (`data/README.md`, "Lưu ý khi tính tiền"), so a member with no ticket at a ticketed place would make the plan cost less than the day really does. Members who joined after the run started are not in `memberMap` and are not checked: they have no items in the plan (§2).
 
 On the draft returned by `POST /v1/plan-runs/{runId}/confirm`, `plan.violations[]` may additionally contain `pin-missing` (a pinned place is absent from the agent's draft) or `removed-present` (a removed place still appears in the agent's draft) when the agent exhausts its repair rounds or limits. `PUT` and `Save` never check `pin-missing` or `removed-present` because the user may edit or remove a pinned stop by hand.
 
@@ -183,7 +185,7 @@ Check order:
 2. `planId` is a UUID, the plan exists, `plan.createdBy === caller`, and caller is a member of `plan.groupId`, else `404 not-found`.
 3. `plan.status === "DRAFT"`, else `409 plan-already-saved`.
 4. Body is at most 16 KB, valid JSON, and passes `parseSchedule` (strict schema; money fields and invalid labels/times are rejected), else `400 invalid-json` or `400 validation`. In addition, every member label in `stops[i].items` must exist in the plan's stored `memberMap`, else `400 validation` with a JSON pointer such as `/stops/0/items/m9` (so spending can never be assigned to a nonexistent label to escape per-member cap checks).
-5. Store the updated schedule on the draft, recompute `cost` (`compute_cost`) and `violations` (all 5 validator rules, not `pin-missing`/`removed-present`), and return **`200`** with the updated `PlanDetail`.
+5. Store the updated schedule on the draft, recompute `cost` (`compute_cost`) and `violations` (all 6 validator rules, not `pin-missing`/`removed-present`), and return **`200`** with the updated `PlanDetail`.
 
 ## 7. `POST /v1/plans/{planId}/save` (Confirmation 2: validate & share)
 
@@ -194,7 +196,7 @@ Check order:
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `planId` is a UUID, the plan exists, `plan.createdBy === caller`, and caller is a member of `plan.groupId`, else `404 not-found` (another group member calling Save on someone else's draft receives `404`).
 3. **Idempotency:** if `plan.status === "SAVED"` and `plan.needsReview === false`, return **`200`** with the existing `PlanDetail` without creating a second plan.
-4. Run `parseSchedule` (including checking that every label in `stops[i].items` belongs to the plan's stored `memberMap`) and all five validator rules against the catalog, live weather, and the group's **current** `totalVnd` and member `capVnd`s (every member within their cap and within the lowest cap set in the group — including members who joined after the run started; group within `totalVnd`).
+4. Run `parseSchedule` (including checking that every label in `stops[i].items` belongs to the plan's stored `memberMap`) and all six validator rules against the catalog, live weather, and the group's **current** `totalVnd` and member `capVnd`s (every member within their cap and within the lowest cap set in the group — including members who joined after the run started; group within `totalVnd`).
    - If any violation is found: return **`422 plan-validation-failed`** with `errors[]` naming every violated `rule`. Nothing changes; a `DRAFT` stays `DRAFT`.
 5. In one transaction, set `status = "SAVED"`, `highestMemberSpendVnd` = max of `cost.perMemberVnd` (or `0` if empty), and `needsReview = false`: return **`200`** with the saved `PlanDetail`.
 
