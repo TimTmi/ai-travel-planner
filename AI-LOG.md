@@ -7,7 +7,7 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 | Tool                          | Used for                                                                                                            |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI                       |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0          |
 
 ## The LLM feature in our product
 
@@ -145,3 +145,12 @@ Kept: two tracks (A: agent, tools, validator and limits; B: deployment, search, 
 Changed: asked where `travel-eval/` comes from, the assistant searched every course document and found that none says; the plan was then split around the two drops (product owners' data, lecturer's eval kit). When `data/` arrived on Dec 8 the plan was updated from its README: a stop costs the sum of the chosen menu items and `ticket_price_vnd` is never added, a candidate needs hours and at least one menu item, `26:00` belongs to the opening day, and the data has no photos, weather or holidays. The first version of D8 forced the start point to be one of the 150 places, because the matrix only has place-to-place times; we asked whether the app might use GPS, and changed it to a place id or coordinates, with the leg to the first stop left unchecked, since the brief's travel rule only covers the gap between two stops.
 Rejected: the plan's calendar, which assumed work started on Nov 27; we start the "before" part on Dec 8 and the "after" part when the eval kit arrives.
 By hand: choosing the decisions D1–D9, crediting OpenStreetMap, Wikimedia and Open-Meteo even though PA#3 shows no Wikimedia photos yet, and the order of work.
+
+## 2026-12-08 — PA#3 architecture and hosting decisions (S0)
+
+Tool: Claude Code and Antigravity.
+Asked for: comparing hosting and architecture trade-offs and locking in decisions D1–D9 before starting S1 and Track B deployment.
+Kept: D1 two code-fixed stages with model tool-calling inside each stage (and section 5 fixed-order fallback if `glm-5p3-flash` struggles); D2 Vercel for `apps/web`, Render Free (single service + 10-minute cron ping to `/health`) for `apps/api`, Prisma Postgres (`postgres://` direct TCP URL) for PostgreSQL, and Supabase Auth for sign-in only; D3 in-memory `PlaceCatalog` loaded from `data/`; D4 individual budgets modelled as a group of one; D5 synchronous agent requests capped at 90 seconds of active agent execution; D6 `zod` in `apps/api`; D7 keeping the 25 USD Fireworks account usage cap from PA#2; D8 start point as a place id or coordinates; D9 committed Vietnamese holiday list (Dec 2026–Jan 2027) for `get_weather`.
+Changed: moved PostgreSQL hosting in D2 from Supabase Postgres / Neon to Prisma Postgres using a direct `postgres://` URL (required by `@prisma/adapter-pg`, which does not accept `prisma+postgres://`) so no application table ever lives in Supabase (commit `f79507f`). Clarified D5's 90-second limit to sum active stage execution times (`stage1DurationMs + stage2DurationMs`), excluding human think time between Confirm 1 and Confirm 2.
+Rejected: hosting app tables on Supabase Postgres (would add PostgREST/RLS attack surface for PA#4 red-teaming), using a `prisma+postgres://` Accelerate URL with `@prisma/adapter-pg`, running Render Free without a `/health` cron ping (15-minute spin-down risks failing marking checks), and building `apps/web` inside Render's 512 MB API build.
+By hand: choosing Render Free + cron ping over paid Railway, keeping the 25 USD Fireworks limit, and splitting PA#3 into Track A (Khoa) and Track B (Minh).
