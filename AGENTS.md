@@ -46,6 +46,7 @@ Run from the repository root (CI runs the exact same commands):
   - Never skip schema validation before the validator, bypass the backend validator, remove the two user confirmations, or share a plan with a group before Save.
   - Never relax the agent limits (2 repair rounds, 12 tool calls, 90 seconds), turn the product into a free-form chatbot, call a live places API while planning, or let promotional posts influence schedules.
 - **Never game a check:** Never edit a test, contract, eval dataset, or validator rule just to make a failing check pass.
+- **Never edit the shared course data:** Files under `data/` are the product owners' published set, kept byte for byte (`data/SHA256SUMS`); the PA#3–PA#4 rubrics score 0 on the eval criterion if it changes. Never edit, reformat (`data/` is in `.prettierignore`), or regenerate them; map their format in our loader instead. A wrong hour or price is reported under the product owners' post, not fixed here.
 - **Never repeat known repo pitfalls:**
   - Never add a `.swcrc` that emits CommonJS — it breaks Vitest loading (`AI-LOG.md`, 2026-11-20).
   - Never drop `--max-warnings 0` from ESLint (`AI-LOG.md`, 2026-11-20).
