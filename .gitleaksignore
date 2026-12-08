@@ -1,0 +1,3 @@
+# False positives: example placeholder inviteToken in API contract doc (not a real secret).
+b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key:24
+b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key:105

@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                     |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1 |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review        |
+| Tool                          | Used for                                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S3 review |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S3               |
 
 ## The LLM feature in our product
 
@@ -181,3 +181,39 @@ Kept: all four points. The stub's `build()` now puts every pin first, then fills
 Changed: on the persistence boundary, the assistant agreed that `AgentService` stays free of Prisma and added the split: A8 owns a `RunLogService` that stores the request, prompts, raw tool calls, repair rounds and duration, with the no-PII test next to it, and B7 creates the `AgentRun` row first (its id is the `runId` in `AgentSession`) and calls `RunLogService` after each stage. It also renamed `ScheduleInput` to `ScheduleJson`, since that type is now the JSON shape both ways, and noted that a place both pinned and removed is a request the B7 endpoint should refuse (the stub lets the pin win).
 Rejected: B7 writing tool calls and prompts to the database itself, which would put the log's layout and the no-PII check away from the code that builds the prompts; a unit test on the stub itself, since it is a test helper and B7's pin and removal contract tests exercise it.
 By hand: switching back to the S1 branch and merging `main` (#17) before the fixes, and the commit and push.
+
+## 2026-12-08 — PA#3 API contracts: groups, profile, places, plan-runs (S3)
+
+Tool: Antigravity.
+Asked for: concise `/v1` API contracts for PA#3 (`docs/contract/groups.md`, `profile.md`, `places.md`, `plan-runs.md`) referencing `spending-cap.md` sections 1–3 instead of duplicating shared conventions, and aligned with S1's domain types and `ScheduleJson`.
+Kept: `groups.md` (create, list, read with 404 for non-members, creator-only invite rotation, idempotent join); `profile.md` (`GET/PUT /v1/me/profile` over the 17 catalog interest tags); `places.md` (public read-only search with `category`, `district`, `priceLevel`, `openAt` covering midday breaks and overnight `26:00` periods, dynamic `filters` from catalog, and `isCandidate` flag); `plan-runs.md` (two-stage `propose` → `confirm` → `PUT` draft edit → `save`, strict `ScheduleJson` body rejecting money fields, disjoint `pins`/`removals`, `404` draft isolation for other group members, idempotent Save, and `422 plan-validation-failed` listing every violated rule).
+Changed: added `memberMap` (`[{ label, userId }]`) to HTTP responses in `plan-runs.md` so the frontend can display per-member costs without ever exposing real names or emails to the agent; explicitly noted the strict-schema exception for `PUT /v1/plans/{planId}` so it agrees with S1's `z.strictObject` in `schedule.schema.ts`; split `profile.md` out for B5 instead of tucking it inside `groups.md`.
+Rejected: requiring authentication on `GET /v1/places` (the 150 checked places are public with no PII, and public read keeps browsing frictionless), allowing any member to rotate a group's invite token (restricted to `createdBy`), and copying `spending-cap.md` §1–3 boilerplate into every new contract.
+By hand: confirming the `docs/contract/**` ask-first permission, deciding public read for places, creator-only invite rotation, and splitting `profile.md`.
+
+## 2026-12-08 — PA#3 S3 contracts review (Track A perspective)
+
+Tool: Claude Code.
+Asked for: a review of `docs/pa3-s3-contracts` (`b19e3db`: `groups.md`, `profile.md`, `places.md`, `plan-runs.md`) against the PA#3 rubric, S1's domain types, S2's schema and `spending-cap.md`.
+Kept: most of the contracts as written: `ScheduleJson` with `"HH:MM"` times and the strict schema, rule names identical to S1's `VIOLATION_RULES`, `404` for another member's draft, idempotent Save, disjoint pins and removals, `openAt` matching the same rule as A1 (a period past `24:00` belongs to the day it opens, a midday break does not match), and Save re-validating against the group's current caps, which agrees with `spending-cap.md` ("a flagged plan leaves review only by passing the validator again").
+Changed: three fixes asked for before merge. (1) Member labels were defined as `m1`, `m2`, … by sorting `userId`, so they would be recomputed on each request: a member joining between propose and Save would shift every later label and charge one member's items to another. The label→`userId` map must be fixed when the run is created, which also needs a place to store it: a new `agent_runs.member_map` column. We checked the alternatives and rejected them: ordering by join time needs a column too (`group_members.updated_at` changes with every cap update) and still shifts when a member leaves; storing the map inside `AgentRun.request` would put account ids in the agent's input, which the brief forbids. (2) `PUT /v1/plans/{planId}` accepted any `m<number>`, so a hand edit could give items to a member not in the plan and escape every per-member check; the contract should reject labels outside the plan's `memberMap`, and the validator (A3) must flag them too, since the model can invent labels and agent drafts never pass through `PUT`. (3) The candidate rule named hours and menu but not the rubric's "no ticket price"; the loader already refuses a place without `ticket_price_vnd`, so only the wording is missing. Also asked to clarify: Confirm only from stage `PROPOSED` (one conditional update, so two Confirms build once), `pin-missing` / `removed-present` in the Confirm response, and the new meaning of `forbidden` for invite rotation.
+Rejected: writing the `member_map` migration before Minh answers the review: the plan says to announce a migration first, Minh may prefer to keep the map on `Plan`, and it must be made from `main` after S2 is merged. Rewriting the pushed S3 commit to add the "why" `AGENTS.md` asks for; the reason goes in the PR description and the follow-up commit instead.
+By hand: deciding which fixes are Track B's (all contract wording, the `PUT` check, Confirm stages) and which are mine (the `member_map` migration if Minh agrees, the unknown-label and pin/removal checks in A3), and posting the review on the PR.
+
+## 2026-12-08 — PA#3 S3 contract review fixes
+
+Tool: Antigravity.
+Asked for: applying all six findings from Track A's review of the S3 contracts (`plan-runs.md`, `places.md`, `groups.md`).
+Kept: all six fixes — (1) fixing `memberMap` when a run starts (`agent_runs.member_map`) so a member joining later cannot shift existing `m1`/`m2` labels while their cap still counts toward the group's lowest cap on Save; (2) rejecting unknown member labels (e.g. `m9`) in `PUT /v1/plans/{planId}` with `400 validation` and pointer `/stops/0/items/m9` so spending cannot escape per-member cap checks; (3) stating in `places.md` §2 that `ticketPriceVnd` is required at load time (`load-catalog.ts`) so no place without a ticket price is ever served or made a candidate; (4) restricting `Confirm` to `stage === "PROPOSED"` with an atomic `PROPOSED → BUILDING` conditional update (`409 run-already-confirmed` otherwise); (5) documenting `pin-missing` and `removed-present` in Confirm's `plan.violations[]` while keeping them out of `PUT` and `Save`; (6) documenting `groups.md`'s creator-only `403 forbidden` case in an additional-problem table.
+Changed: kept the earlier S3 commit untouched rather than rewriting pushed history, and recorded the rationale ("why") in the follow-up commit message per `AGENTS.md`.
+Rejected: recomputing `memberMap` dynamically from current group members on read/Save, and letting `PUT /v1/plans/{planId}` accept arbitrary `m<n>` labels not in `memberMap`.
+By hand: reviewing the six findings together across both tracks and aligning S3 with S2's upcoming `agent_runs.member_map` migration.
+
+## 2026-12-08 — Gitleaks false positive on example `inviteToken` in `groups.md`
+
+Tool: Antigravity.
+Asked for: diagnosing why CI's `Gitleaks` job failed on `feat/pa3-s2-migration` and `docs/pa3-s3-contracts`, and fixing it without rewriting git history or disabling secret-scanning rules.
+Kept: adding `.gitleaksignore` scoped strictly to the two false-positive fingerprints from commit `b19e3db` (`docs/contract/groups.md` lines 24 and 105, where the 32-hex placeholder `"9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"` had entropy `3.91` and tripped `generic-api-key`), and replacing the example in `docs/contract/groups.md` with `"00000000000000000000000000000000"` (entropy `0`, same 32-hex shape as S2's Postgres default).
+Changed: because `actions/checkout@v7` (`fetch-depth: 0`) fetches all remote refs and `gitleaks git /repo` scans all of them, the unmerged S3 commit blocked S2's CI as well; merging S3 with `.gitleaksignore` first unblocks S2 cleanly once S2 merges `main`.
+Rejected: rewriting/force-pushing branch history or turning off Gitleaks's `generic-api-key` rule globally.
+By hand: confirming the false positive from the CI log and approving the `.gitleaksignore` and contract example update.
