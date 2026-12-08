@@ -98,6 +98,9 @@ model AgentRun {
   stage        AgentRunStage @default(PROPOSING)
   /// PlanRequest as sent to the agent.
   request      Json
+  /// [{ label: "m1", userId }]: fixed when the run starts, read by every plan built from it, never
+  /// recomputed (plan-runs.md §2). Kept out of `request` so account ids never reach a prompt.
+  memberMap    Json          @map("member_map")
   /// Stage 1 result: candidates with scores and reasons, and the frame of the day.
   proposal     Json?
   pins         String[]      @default([])
