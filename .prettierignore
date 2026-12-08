@@ -4,3 +4,4 @@ apps/web/next-env.d.ts
 .next/
 dist/
 coverage/
+data/
