@@ -27,7 +27,7 @@ export async function createTestApp(): Promise<TestAppHarness> {
 
   const resetDatabase = async (): Promise<void> => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE plans, group_members, groups, users RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE model_prompts, tool_calls, plans, agent_runs, group_members, groups, users RESTART IDENTITY CASCADE',
     );
   };
 

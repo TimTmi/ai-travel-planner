@@ -15,20 +15,41 @@ enum PlanStatus {
   SAVED
 }
 
+/// PROPOSING → PROPOSED (stage 1 done, waiting for the first confirmation) → BUILDING → BUILT.
+/// Moving to the next stage is one conditional update, so confirming twice never builds twice.
+enum AgentRunStage {
+  PROPOSING
+  PROPOSED
+  BUILDING
+  BUILT
+}
+
 model User {
-  id        String        @id @db.Uuid
-  createdAt DateTime      @default(now()) @map("created_at")
-  members   GroupMember[]
+  id            String        @id @db.Uuid
+  /// Tags from the data's fixed list of 17 (data/README.md), checked by the API.
+  interests     String[]      @default([])
+  createdAt     DateTime      @default(now()) @map("created_at")
+  members       GroupMember[]
+  groupsCreated Group[]
+  plansCreated  Plan[]
+  runs          AgentRun[]
 
   @@map("users")
 }
 
 model Group {
-  id        String        @id @default(uuid()) @db.Uuid
-  totalVnd  BigInt        @map("total_vnd")
-  createdAt DateTime      @default(now()) @map("created_at")
-  members   GroupMember[]
-  plans     Plan[]
+  id          String        @id @default(uuid()) @db.Uuid
+  totalVnd    BigInt        @map("total_vnd")
+  /// Secret for the invite link. Random from the database; rotating it writes a new random value.
+  inviteToken String        @unique @default(dbgenerated("replace((gen_random_uuid())::text, '-'::text, ''::text)")) @map("invite_token")
+  /// Null only for groups created before PA#3.
+  createdBy   String?       @map("created_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+  members     GroupMember[]
+  plans       Plan[]
+  runs        AgentRun[]
+
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@map("groups")
 }
@@ -46,16 +67,87 @@ model GroupMember {
   @@map("group_members")
 }
 
+/// A DRAFT is visible only to its creator; only SAVED plans reach the group.
 model Plan {
   id                    String     @id @default(uuid()) @db.Uuid
   groupId               String     @map("group_id") @db.Uuid
-  status                PlanStatus @default(SAVED)
+  status                PlanStatus @default(DRAFT)
   highestMemberSpendVnd BigInt     @map("highest_member_spend_vnd")
   needsReview           Boolean    @default(false) @map("needs_review")
+  /// Null only for plans created before PA#3.
+  createdBy             String?    @map("created_by") @db.Uuid
+  /// The schedule as JSON (ScheduleJson: places, HH:MM times, item ids per member; no money).
+  schedule              Json?
+  /// The run that built this plan. Unique, so one run can never produce two plans.
+  runId                 String?    @unique @map("run_id") @db.Uuid
   createdAt             DateTime   @default(now()) @map("created_at")
 
-  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  group   Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  run     AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
 
   @@index([groupId])
   @@map("plans")
+}
+
+/// One agent run (both stages). Holds no names or emails: members are m1, m2, … in `request`.
+model AgentRun {
+  id           String        @id @default(uuid()) @db.Uuid
+  groupId      String        @map("group_id") @db.Uuid
+  createdBy    String        @map("created_by") @db.Uuid
+  stage        AgentRunStage @default(PROPOSING)
+  /// PlanRequest as sent to the agent.
+  request      Json
+  /// Stage 1 result: candidates with scores and reasons, and the frame of the day.
+  proposal     Json?
+  pins         String[]      @default([])
+  removals     String[]      @default([])
+  /// AgentWarning ({ limit, message }) when a limit was reached.
+  warning      Json?
+  /// Usage over both stages: the limits (12 tool calls, 90 s) cover the whole run.
+  toolCalls    Int           @default(0) @map("tool_calls")
+  repairRounds Int           @default(0) @map("repair_rounds")
+  /// Time spent inside the agent, not the time the user took to confirm.
+  durationMs   Int           @default(0) @map("duration_ms")
+  startedAt    DateTime      @default(now()) @map("started_at")
+
+  group   Group         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator User          @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  toolLog ToolCall[]
+  prompts ModelPrompt[]
+  plan    Plan?
+
+  @@index([groupId])
+  @@map("agent_runs")
+}
+
+/// One tool call exactly as the model made it, rejected calls included.
+model ToolCall {
+  runId      String   @map("run_id") @db.Uuid
+  /// Order within the run, across both stages.
+  seq        Int
+  tool       String
+  args       Json
+  ok         Boolean
+  error      String?
+  durationMs Int      @map("duration_ms")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, seq])
+  @@map("tool_calls")
+}
+
+/// Every prompt sent to the model, so the run log can be checked for names and emails.
+model ModelPrompt {
+  runId     String   @map("run_id") @db.Uuid
+  seq       Int
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, seq])
+  @@map("model_prompts")
 }
