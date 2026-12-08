@@ -191,6 +191,7 @@ One PR, one commit per rule (test first or with it):
 6. Our own rule, beyond the brief's five (`missing-ticket`, `plan-runs.md` §1): at a stop whose place has `ticketPriceVnd > 0`, every member in the run's `memberMap` has a `ticket` item from that place, or any item when the place sells no `ticket` item (p059–p062). Spending is the sum of the items chosen, so without this a forgotten ticket makes a plan look cheaper than the day costs. Members who joined after the run started are not checked.
 
 - Input is the output of the zod schema, never raw model text. `validate(schedule, ctx) → Violation[]`, each with its rule code, the stop it is about and a one-line detail.
+- `ctx` carries the run's member labels (`memberMap`). Items under any other label are a `schema` violation, with the stop and the label: the schedule schema checks only the label's pattern, and `compute_cost` leaves such items out of every number (A2), so without this an agent draft with items under `m9` looks cheaper with no violation until Save refuses it.
 - Also export the **pin/removal check** used only on agent drafts: every pinned place is in the schedule, no removed place is. A violation here sends the agent into a repair round. It is _not_ a Save rule: the user may remove a place they pinned, by hand.
 
 ### A4 · Model client + fake model (Sat–Sun)

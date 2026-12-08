@@ -191,6 +191,7 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 6. Quy tắc riêng của nhóm, ngoài năm quy tắc của brief (`missing-ticket`, `plan-runs.md` mục 1): ở điểm dừng có `ticketPriceVnd > 0`, mọi thành viên trong `memberMap` của run đều có một món `ticket` của địa điểm đó, hoặc một món bất kỳ khi địa điểm không bán món `ticket` nào (p059–p062). Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một vé bị quên làm plan trông rẻ hơn chi phí thật của ngày đó. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
 
 - Đầu vào là kết quả của zod schema, không bao giờ là text thô của model. `validate(schedule, ctx) → Violation[]`, mỗi vi phạm có mã quy tắc, điểm dừng liên quan và một dòng mô tả.
+- `ctx` mang các nhãn thành viên của run (`memberMap`). Món nằm dưới nhãn nào khác là một vi phạm `schema`, kèm điểm dừng và nhãn đó: schema của lịch chỉ kiểm tra dạng của nhãn, và `compute_cost` bỏ các món đó khỏi mọi con số (A2), nên thiếu bước này thì một bản nháp của agent có món dưới `m9` trông rẻ hơn mà không có vi phạm nào, cho tới khi Save từ chối nó.
 - Export thêm **kiểm tra pin/removal**, chỉ dùng cho bản nháp của agent: mọi địa điểm được pin đều có trong lịch, không có địa điểm bị loại nào. Vi phạm ở đây đưa agent vào một vòng sửa. Nó _không_ phải quy tắc Save: người dùng được phép tự tay bỏ một chỗ họ đã pin.
 
 ### A4 · Model client + model giả (Thứ Bảy–Chủ Nhật)
