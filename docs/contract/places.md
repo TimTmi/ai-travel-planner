@@ -55,7 +55,7 @@ Opening hours are in Vietnam time (UTC+7). A closing time past `24:00` (e.g. `["
 | `sources`          | array of `{ "url": string, "covers": string[] }`                                                                     |
 | `menu`             | array of `{ "id": string, "name": string, "kind": "ticket" \| "food" \| "drink" \| "service", "priceVnd": integer }` |
 
-**Candidate rule.** `isCandidate` is `true` only when the place has at least one opening period in the week and at least one menu item (product owners' decision 1). Places with `isCandidate: false` may still appear in user search results here, but the agent's `search_places` tool never returns them as candidates.
+**Candidate rule.** `ticketPriceVnd` is required when the catalog loads (`load-catalog.ts`), so no place without a ticket price is ever served, let alone offered as a candidate. Among loaded places, `isCandidate` is `true` only when the place has at least one opening period in the week and at least one menu item (product owners' decision 1). Places with `isCandidate: false` may still appear in user search results here, but the agent's `search_places` tool never returns them as candidates.
 
 ## 3. `GET /v1/places`
 

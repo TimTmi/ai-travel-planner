@@ -14,11 +14,11 @@ Every endpoint here requires authentication (`401 unauthenticated` with `WWW-Aut
 
 **Additional `/v1` problem slugs** (additive to `spending-cap.md` §3):
 
-| Slug                     | Status | Title                 | When                                                                                      |
-| ------------------------ | ------ | --------------------- | ----------------------------------------------------------------------------------------- |
-| `run-already-confirmed`  | 409    | Run already confirmed | `POST /v1/plan-runs/{runId}/confirm` is called on a run that was already confirmed        |
-| `plan-already-saved`     | 409    | Plan already saved    | `PUT /v1/plans/{planId}` is called on a plan whose `status` is already `SAVED`            |
-| `plan-validation-failed` | 422    | Plan violates rules   | `POST /v1/plans/{planId}/save` fails schema validation or any of the five validator rules |
+| Slug                     | Status | Title                 | When                                                                                                                               |
+| ------------------------ | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `run-already-confirmed`  | 409    | Run already confirmed | `POST /v1/plan-runs/{runId}/confirm` is called on a run whose `stage` is not `PROPOSED` (e.g. `PROPOSING`, `BUILDING`, or `BUILT`) |
+| `plan-already-saved`     | 409    | Plan already saved    | `PUT /v1/plans/{planId}` is called on a plan whose `status` is already `SAVED`                                                     |
+| `plan-validation-failed` | 422    | Plan violates rules   | `POST /v1/plans/{planId}/save` fails schema validation or any of the five validator rules                                          |
 
 On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 
@@ -40,11 +40,13 @@ On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 }
 ```
 
-Valid `rule` values for Save are: `schema`, `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain` (provisional names; aligned with `eval.mjs` if the eval kit names them differently, in a separate contract commit).
+Valid `rule` values for Save (`POST /v1/plans/{planId}/save`) and preview (`PUT /v1/plans/{planId}`) are: `schema`, `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain` (provisional names; aligned with `eval.mjs` if the eval kit names them differently, in a separate contract commit).
+
+On the draft returned by `POST /v1/plan-runs/{runId}/confirm`, `plan.violations[]` may additionally contain `pin-missing` (a pinned place is absent from the agent's draft) or `removed-present` (a removed place still appears in the agent's draft) when the agent exhausts its repair rounds or limits. `PUT` and `Save` never check `pin-missing` or `removed-present` because the user may edit or remove a pinned stop by hand.
 
 ## 2. Privacy & draft isolation rule
 
-- **Members are labelled `m1`, `m2`, …** (sorted by `userId` ascending in the group) whenever sent to the agent. Names and email addresses never reach prompts or domain types. HTTP responses include `memberMap: [{ "label": "m1", "userId": "<uuid>" }]` so the UI can display members to authenticated group members.
+- **Members are labelled `m1`, `m2`, … and fixed when the run starts.** When `POST /v1/groups/{groupId}/plan-runs` starts, the server sorts the group's current members by `userId` ascending, assigns `m1`, `m2`, …, and stores that `memberMap` (`[{ "label": "m1", "userId": "<uuid>" }]`) on the run (`agent_runs.member_map`). Every plan built from that run reads the stored `memberMap` through `runId` — labels are never recomputed later, so a member who joins the group after the run starts cannot shift existing labels or charge items to the wrong person. A member who joins later has no items in that plan (spending `0`), while their `capVnd` still participates in the group's lowest cap when Save runs. Names and email addresses never reach prompts or domain types; `memberMap` is returned only in authenticated HTTP responses so the UI can identify members to the group.
 - **Nothing reaches other group members before Save.** A `Plan` created by `confirm` starts with `status: "DRAFT"` (even when `warning` is set because an agent limit was hit). Any request by another user (including another member of the same group) to read, edit, or save a `DRAFT` plan — or to confirm someone else's run — returns **`404 not-found`** (never `403`), and `GET /v1/groups/{groupId}/plans` never includes another member's drafts.
 
 ## 3. Resources
@@ -117,7 +119,7 @@ Check order:
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `groupId` is a UUID, the group exists, and the caller is a member, else `404 not-found`.
 3. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
-4. Build `PlanRequest` on the server from the group's `totalVnd` and members' `capVnd` + `interests` (labelled `m1`, `m2`, …). Create the `AgentRun` row (`runId`), run `AgentService.propose`, and persist prompts and tool calls via `RunLogService`.
+4. Build `PlanRequest` on the server from the group's `totalVnd` and current members' `capVnd` + `interests` (sorted by `userId` ascending, assigned `m1`, `m2`, …). Create the `AgentRun` row (`runId`, `stage: "PROPOSING"`, storing the fixed `memberMap`), run `AgentService.propose`, persist prompts and tool calls via `RunLogService`, and move `stage` to `"PROPOSED"`.
 5. Return **`201`**:
 
 ```json
@@ -164,10 +166,10 @@ Check order:
 
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `runId` is a UUID, the run exists, `run.createdBy === caller`, and caller is still a member of `run.groupId`, else `404 not-found`.
-3. Run has not already been confirmed, else `409 run-already-confirmed`.
+3. `run.stage === "PROPOSED"`, else `409 run-already-confirmed` (covers a run still `PROPOSING` after a Stage 1 crash, a concurrent `BUILDING` run, or an already `BUILT` run).
 4. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
-5. Run `AgentService.build`, record stage-2 trace via `RunLogService`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`).
-6. Return **`201`** `{ "plan": PlanDetail, "warning": AgentWarning | null }`.
+5. Transition `stage` from `"PROPOSED"` to `"BUILDING"` with one conditional update (`WHERE id = runId AND stage = 'PROPOSED'`); if 0 rows matched (concurrent Confirm), return `409 run-already-confirmed`. Then run `AgentService.build`, record stage-2 trace via `RunLogService`, transition `stage` to `"BUILT"`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`).
+6. Return **`201`** `{ "plan": PlanDetail, "warning": AgentWarning | null }`. `plan.violations` includes any remaining rule violations plus `pin-missing` / `removed-present` if the agent hit a limit before repairing them.
 
 ## 6. `PUT /v1/plans/{planId}` (Manual edit of a draft)
 
@@ -180,8 +182,8 @@ Check order:
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `planId` is a UUID, the plan exists, `plan.createdBy === caller`, and caller is a member of `plan.groupId`, else `404 not-found`.
 3. `plan.status === "DRAFT"`, else `409 plan-already-saved`.
-4. Body is at most 16 KB, valid JSON, and passes `parseSchedule` (strict schema; money fields and invalid labels/times are rejected), else `400 invalid-json` or `400 validation`.
-5. Store the updated schedule on the draft, recompute `cost` (`compute_cost`) and `violations` (all 5 validator rules, not pin/removal rules), and return **`200`** with the updated `PlanDetail`.
+4. Body is at most 16 KB, valid JSON, and passes `parseSchedule` (strict schema; money fields and invalid labels/times are rejected), else `400 invalid-json` or `400 validation`. In addition, every member label in `stops[i].items` must exist in the plan's stored `memberMap`, else `400 validation` with a JSON pointer such as `/stops/0/items/m9` (so spending can never be assigned to a nonexistent label to escape per-member cap checks).
+5. Store the updated schedule on the draft, recompute `cost` (`compute_cost`) and `violations` (all 5 validator rules, not `pin-missing`/`removed-present`), and return **`200`** with the updated `PlanDetail`.
 
 ## 7. `POST /v1/plans/{planId}/save` (Confirmation 2: validate & share)
 
@@ -192,7 +194,7 @@ Check order:
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `planId` is a UUID, the plan exists, `plan.createdBy === caller`, and caller is a member of `plan.groupId`, else `404 not-found` (another group member calling Save on someone else's draft receives `404`).
 3. **Idempotency:** if `plan.status === "SAVED"` and `plan.needsReview === false`, return **`200`** with the existing `PlanDetail` without creating a second plan.
-4. Run `parseSchedule` and all five validator rules against the catalog, live weather, and the group's **current** `totalVnd` and member `capVnd`s (every member within their cap and within the lowest cap set in the group; group within `totalVnd`).
+4. Run `parseSchedule` (including checking that every label in `stops[i].items` belongs to the plan's stored `memberMap`) and all five validator rules against the catalog, live weather, and the group's **current** `totalVnd` and member `capVnd`s (every member within their cap and within the lowest cap set in the group — including members who joined after the run started; group within `totalVnd`).
    - If any violation is found: return **`422 plan-validation-failed`** with `errors[]` naming every violated `rule`. Nothing changes; a `DRAFT` stays `DRAFT`.
 5. In one transaction, set `status = "SAVED"`, `highestMemberSpendVnd` = max of `cost.perMemberVnd` (or `0` if empty), and `needsReview = false`: return **`200`** with the saved `PlanDetail`.
 

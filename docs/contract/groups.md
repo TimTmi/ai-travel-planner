@@ -12,6 +12,12 @@ Every endpoint here requires authentication (`401 unauthenticated` with `WWW-Aut
 
 An individual budget is modelled as a group with one member (decision D4).
 
+**Additional problem semantics** (extending [`spending-cap.md`](spending-cap.md) §3):
+
+| Slug        | Status | Title     | When (in this contract)                                                                         |
+| ----------- | ------ | --------- | ----------------------------------------------------------------------------------------------- |
+| `forbidden` | 403    | Forbidden | the caller is a member of the group, but is not `createdBy` when rotating the invite token (§6) |
+
 ## 2. Resources
 
 **Group**: a group, its budget, its current invite token, and its members (ordered by `userId` ascending).
