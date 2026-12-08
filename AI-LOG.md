@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                                                   |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1, A1 review |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3                       |
+| Tool                          | Used for                                                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review, A1 (opening hours) and its review |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3                                           |
 
 ## The LLM feature in our product
 
@@ -252,7 +252,7 @@ Asked for: A1 of the PA#3 plan, test first: one opening-hours check shared by th
 Kept: `apps/api/src/domain/opening-hours.ts` with one core check, "a single period covers `[from, to)` on this weekday, or on the previous weekday shifted back by 1440". `isOpenDuring(place, date, from, to)` uses it for a visit; `isOpenAt(hours, weekday, minute)` uses it with `to = minute + 1`, which is the contract's `opens <= time < closes` (`places.md` §3). The weekday comes from the calendar date (`Date.UTC` + `getUTCDay`), never the server's zone. Holidays do not change hours (D9). The spec went in first (red: the module did not exist), then the code.
 Changed: two tests the task list did not name: a visit with `from >= to` is closed (otherwise a zero-length visit inside a period would count as open), and p001 at `sat-17:29` is open next to `sat-17:30` closed, so the closing-minute test proves a boundary and not just a closed place. The spec was also run by hand under `TZ=Pacific/Kiritimati` (UTC+14) and `TZ=Pacific/Pago_Pago` (UTC−11) to check the weekday never moves with the server's zone; CI runs it in its own zone only.
 Rejected: a `vietnamLocalTime(instant)` helper. Nothing calls it yet: B6's `openAt` carries its own weekday and A3 checks calendar dates, so it waits for the code that turns "now" into Vietnam time. A separate implementation for `openAt`, which the plan forbids. A guard against malformed dates: the schedule schema validates `date` before the validator runs, and a bad date fails with an error, not a wrong answer.
-By hand: the p016 decision. A visit from 23:00 to 25:00 at a place open `00:00–24:00` every day is **closed**: the day's period ends at 24:00, and the next day's `00:00` period does not combine with it, because only one single period may cover a visit (same as a midday break). The test name gives the reason. Also by hand: the branch, the two commits, and the push after the red one.
+By hand: the p016 decision. A visit from 23:00 to 25:00 at a place open `00:00–24:00` every day is **closed**: the day's period ends at 24:00, and the next day's `00:00` period does not combine with it, because only one single period may cover a visit (same as a midday break). The test name gives the reason. Also by hand: the branch, the three commits (spec, code, log), and the push after the red one.
 
 ## 2026-12-08 — PA#3 A1 review before the PR
 
@@ -262,3 +262,12 @@ Kept: the review's findings, the fixes still to be made. (1) A bug: a stop writt
 Changed: the claims about wrong implementations were not taken on trust. The assistant ran the spec against mutated copies of the module in a scratch folder outside the repo, and ran its proposed test against the real code (passes) and each mutant (fails). The four checks (`vitest`, `tsc`, `eslint`, `prettier`) were clean, and the spec passed under `TZ=Pacific/Kiritimati` and `TZ=Pacific/Pago_Pago`.
 Rejected: reopening what was decided before the review: the red first commit stays as pushed, p016 `23:00–25:00` stays closed, and there is no `vietnamLocalTime` helper or malformed-date guard.
 By hand: the scope of the review and the list of settled points, the git commands, and the choice of fix for (1) and which of the other findings go into this PR.
+
+## 2026-12-08 — PA#3 A1 review fixes
+
+Tool: Claude Code.
+Asked for: acting on the review above (findings 1–6), tests first.
+Kept: (1) the bug fix. `plan-runs.md` allows `dayEnd` up to `47:59`, so a stop after midnight may keep the evening's date with `start` past `24:00`. The shared check now looks at the previous day, the day itself and the next day, with each day's periods shifted by −1440, 0 or +1440. Saturday `24:30–25:30` at p016 is now open like Sunday `00:30–01:30`, and p016 `23:00–25:00` stays closed. (2) Hours built inline in the spec (closed all week except Sunday `22:00–26:00`) test the Sunday→Monday wrap for both functions. (3) The spec runs in `Pacific/Pago_Pago` (UTC−11) whatever CI's zone is, so a weekday taken from the server's zone fails in CI. (4) A D9 test: p053 keeps its usual hours on Friday 2027-01-01. (5)–(6) The duplicate "A1" in the Tools table and the commit count in the A1 entry.
+Changed: the reviewer suggested two ways to fix (1): also check the next day in code, or make the schema reject a `start` past `24:00`. We fixed it in code, because rejecting it would mean a contract change on Track B's side, and the contract's wording allows such a stop. Before the fix, the test commit failed only on the two new assertions, with typecheck and lint clean, unlike the first A1 commit. We also ran the spec against five wrong versions of the module (the same day or the next day in place of the previous one, no Sunday→Monday wrap, no next-day lookup, the weekday from the server's zone): each fails at least two tests.
+Rejected: finding 7, giving both functions the same input. `isOpenDuring` takes a `Place` for A3's stops and `isOpenAt` takes `WeeklyHours` for B6's filter; both fit their callers.
+By hand: choosing the fix for (1), which findings go into this PR, the commits and the push. For Minh (B6): `parseClock` accepts up to `47:59`, so the `openAt` parser must enforce the contract's `00:00`–`23:59` itself.
