@@ -245,6 +245,15 @@ Changed: the assistant first suggested a separate PR from `main` after S2 merged
 Rejected: two ways to avoid a migration. Sorting members by join time needs a join date, which `group_members` lacks (`updated_at` changes with every cap), and a member who leaves would still shift the labels. Putting the map inside `AgentRun.request` would put account ids into the `PlanRequest` the agent works from, which the brief forbids and the no-PII check (A8) would have to watch. Also rejected: a default such as `[]` on the new column, which would silently create runs with no members if B7 forgot to set it; with no default, the migration fails loudly if any row exists (none does).
 By hand: choosing to put the change on the S2 branch, applying it and running the contract tests on the local database, and the commit and push.
 
+## 2026-12-08 — PA#3 deployment skeleton: port binding, strict CORS and env vars (B1)
+
+Tool: Antigravity.
+Asked for: preparing `apps/api` and `.env.example` for deploying `main` onto Render Free (`apps/api`) and Vercel (`apps/web`) connected to Prisma Postgres and Supabase Auth, with strict CORS allowing only the web origin and `PORT` + `0.0.0.0` binding.
+Kept: `resolveApiPort` (prefers host-injected `PORT`, falls back to `API_PORT`, validates `1..65535`), `parseCorsOrigins` / `createCorsOptions` (explicit origins only, rejects `*`, rejects paths/non-http schemes, `credentials: false`, `origin: false` when unset), `configureApp(app)` shared by `main.ts` and `test-app.ts` so contract tests exercise the exact production CORS config, unit tests (`port.spec.ts`, `cors.spec.ts`), a CORS contract test in `harness.contract.test.ts`, and `PORT`, `CORS_ORIGIN`, `NEXT_PUBLIC_API_URL` listed empty in `.env.example` so `no-server-secrets` guards `PORT` and `CORS_ORIGIN`.
+Changed: imported `./env` explicitly in `main.ts` after removing `requireEnv('API_PORT')` so local runs still load the root `.env` before `configureApp` and `resolveApiPort` read `process.env`.
+Rejected: enabling wildcard CORS (`origin: true` or `*`), adding a third-party `cors` package (NestJS's `@nestjs/platform-express` already includes CORS support), and committing a host-specific `render.yaml` file.
+By hand: choosing UI configuration on Render/Vercel over `render.yaml` and coordinating Supabase Auth / Prisma Postgres credentials with Khoa.
+
 ## 2026-12-08 — PA#3 A1 opening hours
 
 Tool: Claude Code.

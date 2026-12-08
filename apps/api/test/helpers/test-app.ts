@@ -2,9 +2,13 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
-import { APP_OPTIONS } from '../../src/app.options';
+import { APP_OPTIONS, configureApp } from '../../src/app.options';
 import { PrismaService } from '../../src/prisma.service';
 import { createLocalAuthEnv, type LocalAuthEnv } from './test-auth';
+
+export interface TestAppOptions {
+  corsOrigin?: string;
+}
 
 export interface TestAppHarness {
   app: INestApplication<App>;
@@ -14,13 +18,14 @@ export interface TestAppHarness {
   close(): Promise<void>;
 }
 
-export async function createTestApp(): Promise<TestAppHarness> {
+export async function createTestApp(options?: TestAppOptions): Promise<TestAppHarness> {
   const auth = await createLocalAuthEnv();
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
 
   const app = moduleRef.createNestApplication<INestApplication<App>>(APP_OPTIONS);
+  configureApp(app, options?.corsOrigin ?? process.env['CORS_ORIGIN']);
   await app.init();
 
   const prisma = app.get(PrismaService);
