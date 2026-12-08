@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3          |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI |
+| Tool                          | Used for                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI                       |
 
 ## The LLM feature in our product
 
@@ -127,3 +127,12 @@ Asked for: one pull request that breaks the spending-cap contract on purpose, to
 Kept: removing the ownership check (contract section 2, step 3 of section 5), so any member could set another member's cap. Only `apps/api/src/groups/spending-cap.controller.ts` changed; the contract and the tests did not. PR #11, commit `0ad6241`. Lint, Format check, Type check, Tests and Gitleaks stayed green, which shows a break like this gets past every check except the contract tests. Contract tests went red on the six ownership-rule tests (run 45420401170), the merge was blocked, and the PR was closed unmerged.
 Changed: nothing.
 Rejected: returning plain JSON errors instead of problem details as the break. It would also go red, but the ownership rule is the part of this contract a stranger most needs to rely on, so it is the better proof.
+
+## 2026-12-08 — shared place data (PA#3)
+
+Tool: Claude Code.
+Asked for: whether to commit the product owners' `data/` folder (150 places, 602 menu items, the travel-time matrix and their README), and how to do it safely.
+Kept: committing it unchanged in its own PR, with `data/SHA256SUMS` so a later edit shows up, and a Never rule in `AGENTS.md` against editing, reformatting or regenerating it. Commit `656d8b2`.
+Changed: the first plan was to commit the folder as it was. The assistant ran `prettier --check` on it first and found that three of the four files fail it: CI's Format check would have gone red, and `pnpm format` would have rewritten the published data, which scores 0 on the eval criterion of PA#3 and PA#4. So `data/` went into `.prettierignore` in the same commit. The checksum command it gave was bash syntax and failed in our fish shell; we ran the fish form instead.
+Rejected: loading the places into PostgreSQL for PA#3. The API, the agent's tools and the agent command will all read the same files in memory, so the eval scores exactly the data the deployment uses, and there is no second copy to drift.
+By hand: downloading the data, checking that it is the published version, and the commit and push.
