@@ -7,7 +7,7 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 | Tool                          | Used for                                                                                                                     |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1 |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review        |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S3    |
 
 ## The LLM feature in our product
 
@@ -181,3 +181,12 @@ Kept: all four points. The stub's `build()` now puts every pin first, then fills
 Changed: on the persistence boundary, the assistant agreed that `AgentService` stays free of Prisma and added the split: A8 owns a `RunLogService` that stores the request, prompts, raw tool calls, repair rounds and duration, with the no-PII test next to it, and B7 creates the `AgentRun` row first (its id is the `runId` in `AgentSession`) and calls `RunLogService` after each stage. It also renamed `ScheduleInput` to `ScheduleJson`, since that type is now the JSON shape both ways, and noted that a place both pinned and removed is a request the B7 endpoint should refuse (the stub lets the pin win).
 Rejected: B7 writing tool calls and prompts to the database itself, which would put the log's layout and the no-PII check away from the code that builds the prompts; a unit test on the stub itself, since it is a test helper and B7's pin and removal contract tests exercise it.
 By hand: switching back to the S1 branch and merging `main` (#17) before the fixes, and the commit and push.
+
+## 2026-12-08 — PA#3 API contracts: groups, profile, places, plan-runs (S3)
+
+Tool: Antigravity.
+Asked for: concise `/v1` API contracts for PA#3 (`docs/contract/groups.md`, `profile.md`, `places.md`, `plan-runs.md`) referencing `spending-cap.md` sections 1–3 instead of duplicating shared conventions, and aligned with S1's domain types and `ScheduleJson`.
+Kept: `groups.md` (create, list, read with 404 for non-members, creator-only invite rotation, idempotent join); `profile.md` (`GET/PUT /v1/me/profile` over the 17 catalog interest tags); `places.md` (public read-only search with `category`, `district`, `priceLevel`, `openAt` covering midday breaks and overnight `26:00` periods, dynamic `filters` from catalog, and `isCandidate` flag); `plan-runs.md` (two-stage `propose` → `confirm` → `PUT` draft edit → `save`, strict `ScheduleJson` body rejecting money fields, disjoint `pins`/`removals`, `404` draft isolation for other group members, idempotent Save, and `422 plan-validation-failed` listing every violated rule).
+Changed: added `memberMap` (`[{ label, userId }]`) to HTTP responses in `plan-runs.md` so the frontend can display per-member costs without ever exposing real names or emails to the agent; explicitly noted the strict-schema exception for `PUT /v1/plans/{planId}` so it agrees with S1's `z.strictObject` in `schedule.schema.ts`; split `profile.md` out for B5 instead of tucking it inside `groups.md`.
+Rejected: requiring authentication on `GET /v1/places` (the 150 checked places are public with no PII, and public read keeps browsing frictionless), allowing any member to rotate a group's invite token (restricted to `createdBy`), and copying `spending-cap.md` §1–3 boilerplate into every new contract.
+By hand: confirming the `docs/contract/**` ask-first permission, deciding public read for places, creator-only invite rotation, and splitting `profile.md`.
