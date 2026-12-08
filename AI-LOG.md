@@ -4,10 +4,10 @@ An account of where an AI assistant did part of the work on AI Travel Planner, a
 
 ## Tools
 
-| Tool                          | Used for                                                                                                                                |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S3 review |
-| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S3               |
+| Tool                          | Used for                                                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code (Claude Opus 5.5) | Reading the brief and the rubric, the README, the scaffold/CI, A1, B1 review, A2, A3, A4, PA#3 plan and shared data, PA#3 S1, S2, S3 review |
+| Antigravity                   | B1 API harness (Prisma schema, Supabase auth guard, problem filter), B2 rules, B3 gitleaks CI, B4, PA#3 S0, S1 review, S2 review, S3        |
 
 ## The LLM feature in our product
 
@@ -182,6 +182,24 @@ Changed: on the persistence boundary, the assistant agreed that `AgentService` s
 Rejected: B7 writing tool calls and prompts to the database itself, which would put the log's layout and the no-PII check away from the code that builds the prompts; a unit test on the stub itself, since it is a test helper and B7's pin and removal contract tests exercise it.
 By hand: switching back to the S1 branch and merging `main` (#17) before the fixes, and the commit and push.
 
+## 2026-12-08 — PA#3 migration: interests, invite token, plan drafts, agent runs, run log (S2)
+
+Tool: Claude Code.
+Asked for: the one PA#3 migration of the plan (S2), so the two tracks never edit `schema.prisma` in parallel: `User.interests`, `Group.inviteToken` and `createdBy`, `Plan.createdBy`, `schedule` and a unique `runId`, and the `AgentRun`, `ToolCall` and `ModelPrompt` tables for the run log.
+Kept: the schema and the migration SQL, generated offline by diffing the old schema against the new one (`prisma migrate diff --from-schema … --to-schema …`), so no database was needed to write it. `Plan.runId` is unique, so one run can never produce two plans; the `status` default is now `DRAFT`. `AgentRun.stage` goes `PROPOSING → PROPOSED → BUILDING → BUILT`, so B7 can move a run forward with one conditional update and pressing Confirm twice never builds twice. `AgentRun` stores the request with members as `m1`, `m2`, … and the tool-call count, repair rounds and duration summed over both stages (D5). `ToolCall` keeps the raw `args` exactly as the model sent them, rejected calls included. The contract tests' `TRUNCATE` now names the three new tables. Commit `6ace938`.
+Changed: the assistant read the existing contract tests before choosing column types and found they create groups and plans without the new fields, so `createdBy` and `schedule` are nullable (null only for rows from before PA#3) and `inviteToken` gets a random default from the database (`gen_random_uuid()` without dashes) instead of a value the app must always supply. The incident: asked to start the local database, apply the migrations and run the contract tests, the assistant launched the three commands in parallel. `docker compose up` failed because our `.env` had no `POSTGRES_*` values, but `pnpm db:migrate` and `pnpm test:contract` still ran, and our `DATABASE_URL` pointed at the hosted Prisma Postgres, so both migrations were applied there and the contract tests (which truncate every table) ran on it. The database had no migrations before, so no data was lost, and all 66 contract tests passed. The assistant reported it at once instead of carrying on. We fixed the root cause: `.env` now points `DATABASE_URL` at the local Docker database (`localhost:5432`), the hosted URL is no longer in `.env` (it stays in the Prisma Postgres console, and goes only into the API host's environment variables at deployment, B1), and the same run on the local database passed. A schema change found in review now goes into a new migration, since the hosted database has already recorded this one.
+Rejected: making `createdBy` and `inviteToken` required with no default, which would have broken the PA#2 contract tests and any existing row; a JSON column of prompts on `AgentRun` instead of a `ModelPrompt` table, since prompts are appended across both stages; running any database command again without first checking that `DATABASE_URL` points at localhost, and launching commands that depend on each other in parallel.
+By hand: the local database's credentials in `.env`, running the migrations and contract tests on it, and the branch, commit and push.
+
+## 2026-12-08 — PA#3 S2 migration review (Track B perspective)
+
+Tool: Antigravity.
+Asked for: reviewing `feat/pa3-s2-migration` (`6ace938`, `f18e73d`: `schema.prisma`, migration SQL, `test-app.ts` `TRUNCATE`) against S3's contracts and Track B's needs, and verifying `prisma generate`, `lint`, `typecheck`, and unit tests locally.
+Kept: backward-compatible nullable `createdBy`/`schedule`/`runId` and random `inviteToken` default so PA#2 contract tests stay green; `Plan.status` defaulting to `DRAFT` with unique `runId`; four-stage `AgentRunStage` (`PROPOSING → PROPOSED → BUILDING → BUILT`) enabling atomic conditional Confirm; separate `ToolCall` and `ModelPrompt` tables and the updated 7-table `TRUNCATE`; all 38 API and 5 web unit tests passed with zero warnings.
+Changed: flagged that neither `AgentRun` nor `Plan` stores the fixed `memberMap` (`m1 → userId1`, `m2 → userId2`) assigned when a run starts — recomputing labels by sorting `group_members` by `userId` would shift existing labels if a new member joins later; proposed adding a separate follow-up migration for `member_map` (`JSONB`) rather than editing the already-applied S2 migration. Also noted aligning `Confirm` to reject any `stage !== "PROPOSED"` with `409`.
+Rejected: editing the already-applied S2 migration SQL (already recorded on the hosted Prisma Postgres database), and packing `memberMap` (which holds account `userId`s) inside `AgentRun.proposal` where it could accidentally be serialized into an agent prompt.
+By hand: agreeing with Khoa to merge S2 as-is and add `member_map` in a small follow-up migration from `main`.
+
 ## 2026-12-08 — PA#3 API contracts: groups, profile, places, plan-runs (S3)
 
 Tool: Antigravity.
@@ -217,3 +235,12 @@ Kept: adding `.gitleaksignore` scoped strictly to the two false-positive fingerp
 Changed: because `actions/checkout@v7` (`fetch-depth: 0`) fetches all remote refs and `gitleaks git /repo` scans all of them, the unmerged S3 commit blocked S2's CI as well; merging S3 with `.gitleaksignore` first unblocks S2 cleanly once S2 merges `main`.
 Rejected: rewriting/force-pushing branch history or turning off Gitleaks's `generic-api-key` rule globally.
 By hand: confirming the false positive from the CI log and approving the `.gitleaksignore` and contract example update.
+
+## 2026-12-08 — PA#3 fixed member labels per run (`agent_runs.member_map`)
+
+Tool: Claude Code.
+Asked for: after Minh's fixes to our S3 review (`86505cb`, entries above), the schema change those fixes need: a place to store each run's member labels.
+Kept: the finding from the S3 review that `plan-runs.md` numbered members `m1`, `m2`, … by sorting `userId`s on every request, so a member who joins between propose and Save, with an id that sorts earlier, shifts every later label and the items stored under `m2` are charged to someone else. Minh changed the contract to fix the map when the run starts (`86505cb`), and this commit adds the column: `AgentRun.memberMap` (`member_map JSONB NOT NULL`, `[{ label, userId }]`), read by every plan through `runId` and never recomputed. A new migration, `20261208170000_agent_run_member_map`, generated offline like S2's. Commit `1342215`.
+Changed: the assistant first suggested a separate PR from `main` after S2 merged, following the plan's "any later schema change is its own small PR" and Minh's review note. Asked why not on the S2 branch, it agreed there was no technical reason: S2 had not merged, the change is a new migration file in its own commit (the already-applied S2 migration is not edited), and one merge unblocks B7 sooner. It went into PR #20, and Minh was told to review the new commit. Before running anything against a database, the assistant checked that `DATABASE_URL` points at `localhost` (the lesson from the S2 incident), but it did so by running `grep` on `.env`, printing only the host; `AGENTS.md` forbids reading `.env` at all, so it owned up, and from now on the user runs that check.
+Rejected: two ways to avoid a migration. Sorting members by join time needs a join date, which `group_members` lacks (`updated_at` changes with every cap), and a member who leaves would still shift the labels. Putting the map inside `AgentRun.request` would put account ids into the `PlanRequest` the agent works from, which the brief forbids and the no-PII check (A8) would have to watch. Also rejected: a default such as `[]` on the new column, which would silently create runs with no members if B7 forgot to set it; with no default, the migration fails loudly if any row exists (none does).
+By hand: choosing to put the change on the S2 branch, applying it and running the contract tests on the local database, and the commit and push.
