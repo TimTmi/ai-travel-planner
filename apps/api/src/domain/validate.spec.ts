@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
-import { validate, type ValidationContext } from './validate';
+import { checkPins, validate, type ValidationContext } from './validate';
 import type { HourlyWeather, MenuItem, Place, Stop } from './types';
 
 const catalog = fixtureCatalog();
@@ -664,5 +664,44 @@ describe('validate', () => {
       stops[2] = { ...stops[2]!, items: { m1: ['p098-m3', 'p098-m1'], m2: ['p098-m4'] } };
       expect(rules(stops)).toEqual(['over-member-cap']);
     });
+  });
+});
+
+describe('checkPins (agent drafts only)', () => {
+  const schedule = {
+    stops: [
+      stop('p001', SAT, '09:00', '11:00', {}),
+      stop('p128', SAT, '11:15', '12:00', {}),
+      stop('p001', SAT, '15:00', '16:00', {}),
+    ],
+  };
+
+  it('accepts a draft with every pinned place and no removed one', () => {
+    expect(checkPins(schedule, ['p001', 'p128'], ['p037'])).toEqual([]);
+  });
+
+  it('reports a pinned place missing from the draft, with no stop', () => {
+    expect(checkPins(schedule, ['p001', 'p037', 'p016'], [])).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p037 is not in the schedule' },
+      { rule: 'pin-missing', detail: 'pinned p016 is not in the schedule' },
+    ]);
+  });
+
+  it('reports a removed place at every stop where it appears', () => {
+    expect(checkPins(schedule, [], ['p001'])).toEqual([
+      { rule: 'removed-present', stopIndex: 0, detail: 'removed p001 is in the schedule' },
+      { rule: 'removed-present', stopIndex: 2, detail: 'removed p001 is in the schedule' },
+    ]);
+  });
+
+  it('reports missing pins before removed places', () => {
+    expect(checkPins(schedule, ['p037'], ['p128'])).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p037 is not in the schedule' },
+      { rule: 'removed-present', stopIndex: 1, detail: 'removed p128 is in the schedule' },
+    ]);
+  });
+
+  it('is not part of validate: a draft missing a pin has no violation there', () => {
+    expect(validate(schedule, ctx({ labels: [] }))).toEqual([]);
   });
 });

@@ -118,6 +118,17 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   return violations.sort(byOrder);
 }
 
+/* eslint-disable @typescript-eslint/no-unused-vars -- a stub for the red commit; the code replaces it */
+/** The pin/removal check, on agent drafts only (never PUT or Save). */
+export function checkPins(
+  schedule: Schedule,
+  pins: readonly string[],
+  removals: readonly string[],
+): Violation[] {
+  throw new Error('not implemented');
+}
+/* eslint-enable @typescript-eslint/no-unused-vars */
+
 /** Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". */
 function closedDetail(place: Place, stop: Stop): string {
   const weekday = weekdayOf(stop.date);
