@@ -1,4 +1,9 @@
-import { type ModelClient, type ModelReply, type ModelRequest } from '../../src/model/model-client';
+import {
+  ModelError,
+  type ModelClient,
+  type ModelReply,
+  type ModelRequest,
+} from '../../src/model/model-client';
 
 /**
  * One reply of the script: a fixed reply, or a function of the request (to answer according to the
@@ -23,8 +28,29 @@ export class FakeModel implements ModelClient {
     return this.received;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    return Promise.reject(new Error('not implemented'));
+  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    // A copy: the agent keeps adding to the same message list after the call.
+    this.received.push(structuredClone(request));
+    const call = this.received.length;
+    const entry = this.script[call - 1];
+    if (entry === undefined) {
+      throw new Error(
+        `FakeModel: call ${call} was made, but the script has only ${this.script.length} replies`,
+      );
+    }
+    if (signal.aborted) throw aborted();
+
+    const reply = typeof entry === 'function' ? entry(request, signal) : entry;
+    return new Promise<ModelReply>((resolve, reject) => {
+      const onAbort = () => reject(aborted());
+      signal.addEventListener('abort', onAbort, { once: true });
+      void Promise.resolve(reply)
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', onAbort));
+    });
   }
+}
+
+function aborted(): ModelError {
+  return new ModelError('aborted', 'The model call was aborted');
 }
