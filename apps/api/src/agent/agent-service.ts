@@ -1,4 +1,5 @@
 import type { CostSummary, MemberLabel, PlanRequest, Schedule, Violation } from '../domain/types';
+import type { ModelError } from '../model/model-client';
 
 // The seam between the agent (track A) and its two callers: the plan-run endpoints (track B, B7)
 // and the agent command (T2.1). A run has two stages split by the user's first confirmation; nothing here shares a plan
@@ -42,11 +43,20 @@ export interface AgentWarning {
   message: string;
 }
 
-/** What the run has used so far. Stage 2 continues from stage 1's usage: the limits cover both. */
+/**
+ * What the run has used so far, both stages: stage 2 continues from stage 1's usage, so the limits
+ * (12 tool calls, 2 repair rounds, 90 s) cover the whole run. The run log stores these numbers.
+ */
 export interface AgentUsage {
+  /** Tool calls made, rejected ones included: always the number of tool call records so far. */
   toolCalls: number;
+  /** Repair rounds over the whole run, both stages (agent_runs.repair_rounds). */
+  repairRounds: number;
   /** Time spent inside the agent, not the time the user took to confirm. */
   elapsedMs: number;
+  /** Tokens over every model call that answered. A call cut by the time limit reports none. */
+  inputTokens: number;
+  outputTokens: number;
 }
 
 /** One tool call exactly as the model made it, rejected calls included (run log, tool-log.jsonl). */
@@ -59,10 +69,13 @@ export interface ToolCallRecord {
   durationMs: number;
 }
 
+/** What one stage did. Its numbers count this stage only; AgentUsage counts the whole run. */
 export interface AgentTrace {
+  /** This stage's tool calls; `seq` continues across the run. */
   toolCalls: ToolCallRecord[];
   /** Every prompt sent to the model, so the run log can be checked for names and emails. */
   prompts: string[];
+  /** Repair rounds in this stage only. The run's total is `AgentUsage.repairRounds`. */
   repairRounds: number;
 }
 
@@ -102,3 +115,30 @@ export interface AgentService {
 }
 
 export const AGENT_SERVICE = Symbol('AgentService');
+
+/**
+ * The model service failed during a stage (`http`, `network` or `bad-response`): not a limit, so
+ * there is no draft and no warning. The time limit (`aborted`) is never one of these, and any other
+ * error is a bug that propagates as it is. Carries what the run used and did so far, so the run
+ * can still be logged in full.
+ */
+export class AgentFailure extends Error {
+  override readonly name = 'AgentFailure';
+  declare readonly cause: ModelError;
+
+  constructor(
+    readonly stage: 'propose' | 'build',
+    /** The whole run so far: stage 2's includes stage 1's. */
+    readonly usage: AgentUsage,
+    /** This stage's trace, as on Proposal and Draft: stage 1's was logged when stage 1 ended. */
+    readonly trace: AgentTrace,
+    /**
+     * Whether trying again later may work: no answer, an answer we could not read, or an HTTP
+     * 408, 429 or 5xx. Any other status (401, a request the service refused) is our own error.
+     */
+    readonly retryable: boolean,
+    cause: ModelError,
+  ) {
+    super(`The model service failed during ${stage}: ${cause.kind}`, { cause });
+  }
+}
