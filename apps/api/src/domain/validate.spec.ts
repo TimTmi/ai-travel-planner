@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
-import { checkPins, validate, type ValidationContext } from './validate';
+import { checkPins, checkRequest, validate, type ValidationContext } from './validate';
 import type { HourlyWeather, MenuItem, Place, Stop } from './types';
 
 const catalog = fixtureCatalog();
@@ -823,5 +823,65 @@ describe('checkPins (agent drafts only)', () => {
 
   it('is not part of validate: a draft missing a pin has no violation there', () => {
     expect(validate(schedule, ctx({ labels: [] }))).toEqual([]);
+  });
+});
+
+describe('checkRequest (agent drafts only)', () => {
+  const request = { dates: [SAT, SUN], dayStart: '08:00', dayEnd: '25:00' };
+
+  it('accepts stops on the dates asked for, within the day, up to the edges', () => {
+    const stops = [
+      stop('p001', SAT, '08:00', '10:00', {}),
+      stop('p098', SAT, '23:00', '25:00', {}),
+      stop('p128', SUN, '09:00', '10:00', {}),
+    ];
+    expect(checkRequest({ stops }, request)).toEqual([]);
+  });
+
+  it('reports a schedule with no stop as no-stops, which validate accepts', () => {
+    expect(checkRequest({ stops: [] }, request)).toEqual([
+      { rule: 'no-stops', detail: 'the schedule has no stop' },
+    ]);
+    expect(validate({ stops: [] }, ctx())).toEqual([]);
+  });
+
+  it('reports a stop on a date the request does not have, once, even outside the hours too', () => {
+    const stops = [
+      stop('p001', SAT, '09:00', '10:00', {}),
+      stop('p128', MON, '06:00', '07:00', {}),
+    ];
+    expect(checkRequest({ stops }, request)).toEqual([
+      {
+        rule: 'outside-request',
+        stopIndex: 1,
+        detail: `p128 is on ${MON}, not a date of the request`,
+      },
+    ]);
+  });
+
+  it('reports a stop that starts before dayStart or ends after dayEnd', () => {
+    const stops = [
+      stop('p001', SAT, '07:59', '10:00', {}),
+      stop('p128', SAT, '11:00', '12:00', {}),
+      stop('p098', SUN, '23:00', '25:01', {}),
+    ];
+    expect(checkRequest({ stops }, request)).toEqual([
+      {
+        rule: 'outside-request',
+        stopIndex: 0,
+        detail: 'p001 is 07:59–10:00, outside the day 08:00–25:00',
+      },
+      {
+        rule: 'outside-request',
+        stopIndex: 2,
+        detail: 'p098 is 23:00–25:01, outside the day 08:00–25:00',
+      },
+    ]);
+  });
+
+  it('is not part of validate: a stop outside the request has no violation there', () => {
+    const stops = [stop('p128', MON, '09:00', '10:00', { m1: ['p128-m1'] })];
+    expect(checkRequest({ stops }, request)).toHaveLength(1);
+    expect(validate({ stops }, ctx())).toEqual([]);
   });
 });

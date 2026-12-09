@@ -1,0 +1,270 @@
+import {
+  ModelError,
+  type ModelClient,
+  type ModelMessage,
+  type ModelTool,
+  type ModelToolCall,
+} from '../model/model-client';
+import {
+  AgentFailure,
+  type AgentLimit,
+  type AgentSession,
+  type AgentTrace,
+  type AgentUsage,
+  type AgentWarning,
+  type ToolCallRecord,
+} from './agent-service';
+import { NO_TOOLS_LEFT, repairNote } from './prompts';
+import type { RunClock } from './run-clock';
+import { CUT, dispatchToolCall, toModelTool, untilAborted, type AgentTool } from './tool';
+
+// One stage of a run (D1: code fixes the stages, the model calls tools inside each). The limits
+// cover the whole run: a stage starts from the usage the run had so far. Every tool call goes
+// through callTool(), so the records, the count and the deadline are the same whoever calls it:
+// D1's fallback, where code calls the tools in a fixed order, would call it too, then converse()
+// with no tools left.
+
+export const LIMITS = { toolCalls: 12, repairRounds: 2, timeMs: 90_000 } as const;
+
+export const ZERO_USAGE: AgentUsage = {
+  toolCalls: 0,
+  repairRounds: 0,
+  elapsedMs: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+};
+
+export interface LoopDeps {
+  model: ModelClient;
+  tools: readonly AgentTool[];
+  clock: RunClock;
+}
+
+/** What a stage does with an answer: its result, if it can be one, and its problems. */
+export interface Checked<T, P> {
+  /** Absent when the answer cannot be a result at all (not JSON, or fails the schema). */
+  result?: T;
+  /** Empty when the answer is accepted. Sent back to the model in a repair round. */
+  problems: P[];
+}
+
+export interface StageSpec<T, P> {
+  system: string;
+  opening: string;
+  check(text: string | null): Checked<T, P>;
+}
+
+export interface StageOutcome<T, P> {
+  /** The answer with the fewest problems, the latest on a tie. Problems are empty unless warned. */
+  best?: { result: T; problems: P[] };
+  warning?: AgentWarning;
+  usage: AgentUsage;
+  trace: AgentTrace;
+}
+
+export class StageRun {
+  private readonly controller = new AbortController();
+  private readonly cancelDeadline: () => void;
+  private readonly startedAt: number;
+  private readonly records: ToolCallRecord[] = [];
+  private readonly prompts: string[] = [];
+  private readonly modelTools: ModelTool[];
+  private repairRounds = 0;
+  private inputTokens = 0;
+  private outputTokens = 0;
+
+  constructor(
+    private readonly deps: LoopDeps,
+    private readonly stage: 'propose' | 'build',
+    private readonly session: AgentSession,
+    private readonly start: AgentUsage,
+  ) {
+    this.startedAt = deps.clock.now();
+    this.modelTools = deps.tools.map(toModelTool);
+    const left = LIMITS.timeMs - start.elapsedMs;
+    if (left > 0) {
+      this.cancelDeadline = deps.clock.setTimer(() => this.controller.abort(), left);
+    } else {
+      this.controller.abort();
+      this.cancelDeadline = () => {};
+    }
+  }
+
+  /** The run's deadline. Passed to every model call, tool and weather read of the stage. */
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  /** Ends the stage: the deadline timer is cleared, so none is left behind. */
+  close(): void {
+    this.cancelDeadline();
+  }
+
+  usage(): AgentUsage {
+    return {
+      toolCalls: this.start.toolCalls + this.records.length,
+      repairRounds: this.start.repairRounds + this.repairRounds,
+      elapsedMs: Math.round(this.start.elapsedMs + this.deps.clock.now() - this.startedAt),
+      inputTokens: this.start.inputTokens + this.inputTokens,
+      outputTokens: this.start.outputTokens + this.outputTokens,
+    };
+  }
+
+  trace(): AgentTrace {
+    return {
+      toolCalls: [...this.records],
+      prompts: [...this.prompts],
+      repairRounds: this.repairRounds,
+    };
+  }
+
+  /**
+   * `work` within the deadline, or undefined when the deadline comes first, even if `work`
+   * ignores the signal. A failure of `work` that is not the deadline propagates.
+   */
+  async within<T>(work: (signal: AbortSignal) => Promise<T>): Promise<{ value: T } | undefined> {
+    if (this.signal.aborted) return undefined;
+    try {
+      const value = await untilAborted(work(this.signal), this.signal);
+      return value === CUT ? undefined : { value };
+    } catch (error) {
+      if (this.signal.aborted) return undefined;
+      throw error;
+    }
+  }
+
+  /** The stage's outcome when the time ran out before or between steps. */
+  timeUp<T, P>(best?: { result: T; problems: P[] }): StageOutcome<T, P> {
+    return this.stop('time', best);
+  }
+
+  /**
+   * Talks with the model until it gives an answer the stage accepts, or a limit is reached. A
+   * reply with tool calls runs them in order; a reply without any is an answer. The calls of a
+   * reply past the limit are answered "not run", never run nor recorded, and the model is asked
+   * for its answer; a reply that still asks for tools when none are left ends the stage.
+   */
+  async converse<T, P>(spec: StageSpec<T, P>): Promise<StageOutcome<T, P>> {
+    const messages: ModelMessage[] = [];
+    this.send(messages, { role: 'system', content: spec.system });
+    this.send(messages, { role: 'user', content: spec.opening });
+    if (this.toolCallsLeft() === 0) this.send(messages, { role: 'user', content: NO_TOOLS_LEFT });
+    let best: { result: T; problems: P[] } | undefined;
+
+    for (;;) {
+      if (this.signal.aborted) return this.stop('time', best);
+      const tools = this.toolCallsLeft() > 0 ? this.modelTools : [];
+      let reply;
+      try {
+        reply = await this.deps.model.complete({ messages, tools }, this.signal);
+      } catch (error) {
+        if (!(error instanceof ModelError)) throw error;
+        if (error.kind === 'aborted') return this.stop('time', best);
+        throw new AgentFailure(this.stage, this.usage(), this.trace(), retryable(error), error);
+      }
+      this.inputTokens += reply.usage.inputTokens;
+      this.outputTokens += reply.usage.outputTokens;
+
+      if (reply.toolCalls.length > 0) {
+        if (this.toolCallsLeft() === 0) {
+          return this.stop('tool-calls', best, reply.toolCalls.length);
+        }
+        messages.push({ role: 'assistant', content: reply.text, toolCalls: reply.toolCalls });
+        for (const call of reply.toolCalls) {
+          let content = NOT_RUN;
+          if (this.toolCallsLeft() > 0) {
+            if (this.signal.aborted) return this.stop('time', best);
+            content = await this.callTool(call);
+            if (this.signal.aborted) return this.stop('time', best);
+          }
+          // Every call id of the reply gets its tool message, as the model's API expects.
+          this.send(messages, { role: 'tool', toolCallId: call.id, content });
+        }
+        if (this.toolCallsLeft() === 0)
+          this.send(messages, { role: 'user', content: NO_TOOLS_LEFT });
+        continue;
+      }
+
+      messages.push({ role: 'assistant', content: reply.text, toolCalls: [] });
+      const checked = spec.check(reply.text);
+      if (
+        checked.result !== undefined &&
+        (!best || checked.problems.length <= best.problems.length)
+      ) {
+        best = { result: checked.result, problems: checked.problems };
+      }
+      if (checked.problems.length === 0) {
+        return { best, usage: this.usage(), trace: this.trace() };
+      }
+      if (this.start.repairRounds + this.repairRounds >= LIMITS.repairRounds) {
+        return this.stop('repair-rounds', best);
+      }
+      this.repairRounds++;
+      this.send(messages, { role: 'user', content: repairNote(checked.problems) });
+    }
+  }
+
+  /**
+   * Runs one tool call and records it exactly as the model made it: the raw arguments, and
+   * rejected calls with their error. Returns what the model is sent.
+   */
+  async callTool(call: ModelToolCall): Promise<string> {
+    const started = this.deps.clock.now();
+    const outcome = await dispatchToolCall(this.deps.tools, call, this.session, this.signal);
+    this.records.push({
+      seq: this.start.toolCalls + this.records.length + 1,
+      tool: call.name,
+      args: call.arguments,
+      ok: outcome.ok,
+      ...(!outcome.ok && { error: outcome.error }),
+      durationMs: Math.round(this.deps.clock.now() - started),
+    });
+    return outcome.ok ? outcome.content : JSON.stringify({ error: outcome.error });
+  }
+
+  private toolCallsLeft(): number {
+    return LIMITS.toolCalls - this.start.toolCalls - this.records.length;
+  }
+
+  private send(messages: ModelMessage[], message: Exclude<ModelMessage, { role: 'assistant' }>) {
+    messages.push(message);
+    this.prompts.push(JSON.stringify(message));
+  }
+
+  private stop<T, P>(
+    limit: AgentLimit,
+    best: { result: T; problems: P[] } | undefined,
+    dropped = 0,
+  ): StageOutcome<T, P> {
+    return {
+      best,
+      warning: { limit, message: warningMessage(limit, dropped) },
+      usage: this.usage(),
+      trace: this.trace(),
+    };
+  }
+}
+
+/** What the model is sent for a call of its reply past the limit: the call is not run. */
+const NOT_RUN = JSON.stringify({
+  error: `not run: the limit of ${LIMITS.toolCalls} tool calls was reached`,
+});
+
+function warningMessage(limit: AgentLimit, dropped: number): string {
+  const best = 'This is the best result so far, still a draft.';
+  switch (limit) {
+    case 'tool-calls':
+      return `The agent reached its limit of ${LIMITS.toolCalls} tool calls; ${dropped} more were not made. ${best}`;
+    case 'repair-rounds':
+      return `The agent used its ${LIMITS.repairRounds} repair rounds and its answer still breaks rules. ${best}`;
+    case 'time':
+      return `The agent reached its time limit of ${LIMITS.timeMs / 1000} seconds. ${best}`;
+  }
+}
+
+/** No answer, an answer we could not read, or a status that says "later". */
+function retryable(error: ModelError): boolean {
+  if (error.kind !== 'http') return true;
+  const status = error.status ?? 0;
+  return status === 408 || status === 429 || status >= 500;
+}

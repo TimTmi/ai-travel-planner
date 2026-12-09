@@ -29,7 +29,7 @@ export class StubAgentService implements AgentService {
       frame: [
         { date: request.dates[0] ?? '', timeOfDay: 'morning', placeIds: places.map((p) => p.id) },
       ],
-      usage: { toolCalls: 0, elapsedMs: 0 },
+      usage: { toolCalls: 0, repairRounds: 0, elapsedMs: 0, inputTokens: 0, outputTokens: 0 },
       trace: { toolCalls: [], prompts: [], repairRounds: 0 },
     });
   }

@@ -160,9 +160,11 @@ export const VIOLATION_RULES = [
   'over-group-total',
   'rain',
   'missing-ticket',
-  // Agent drafts only, never a Save rule: the user may remove a pinned place by hand.
+  // Agent drafts only, never a Save rule: the user may edit the schedule by hand.
   'pin-missing',
   'removed-present',
+  'no-stops',
+  'outside-request',
 ] as const;
 export type ViolationRule = (typeof VIOLATION_RULES)[number];
 
