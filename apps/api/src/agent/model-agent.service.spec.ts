@@ -1,0 +1,922 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { FakeClock } from '../../test/helpers/fake-clock';
+import { FakeModel, type FakeModelEntry } from '../../test/helpers/fake-model';
+import { fixtureCatalog } from '../../test/helpers/fixture';
+import { computeCost } from '../domain/cost';
+import { parseSchedule } from '../domain/schedule.schema';
+import type { HourlyWeather, PlanRequest, Schedule } from '../domain/types';
+import { ModelError, type ModelReply } from '../model/model-client';
+import type { WeatherSource } from '../weather/weather-source';
+import {
+  AgentFailure,
+  type AgentSession,
+  type AgentUsage,
+  type BuildInput,
+  type ToolCallRecord,
+} from './agent-service';
+import { ModelAgentService } from './model-agent.service';
+import { ToolError, defineTool, type AgentTool } from './tool';
+
+// The agent loop and its limits (A5), with FakeModel, fake tools and a fake clock: no network, no
+// model. Every FakeModel script is exact: a loop that calls the model once too often gets the
+// script's plain Error and fails its test.
+
+const catalog = fixtureCatalog();
+const SAT = '2026-12-12';
+const SUN = '2026-12-13';
+const SESSION: AgentSession = { userId: 'user-from-auth', groupId: 'group-1', runId: 'run-1' };
+const TOKENS = { inputTokens: 100, outputTokens: 10 };
+const LABELS = ['m1', 'm2'] as const;
+
+const REQUEST: PlanRequest = {
+  dates: [SAT],
+  dayStart: '08:00',
+  dayEnd: '21:00',
+  start: { placeId: 'p001' },
+  groupTotalVnd: 10_000_000,
+  members: [
+    { label: 'm1', capVnd: null, interests: ['history'] },
+    { label: 'm2', capVnd: null, interests: ['food'] },
+  ],
+};
+
+const ZERO: AgentUsage = {
+  toolCalls: 0,
+  repairRounds: 0,
+  elapsedMs: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+};
+
+/** The fixture's nine places that can be scheduled. */
+const PLACES = ['p001', 'p002', 'p016', 'p023', 'p037', 'p053', 'p098', 'p099', 'p128'];
+
+function proposalJson(placeIds = PLACES.slice(0, 8)) {
+  return {
+    candidates: placeIds.map((placeId) => ({
+      placeId,
+      scores: LABELS.map((member) => ({ member, score: 6, reason: 'Matches the interests.' })),
+    })),
+    frame: [{ date: SAT, timeOfDay: 'morning', placeIds: placeIds.slice(0, 2) }],
+  };
+}
+
+/** A valid Saturday for m1 and m2 (as in validate.spec.ts), as the model writes it. */
+const STOPS = {
+  p001: {
+    placeId: 'p001',
+    date: SAT,
+    start: '09:00',
+    end: '11:00',
+    items: { m1: ['p001-m1'], m2: ['p001-m3'] },
+  },
+  p128: {
+    placeId: 'p128',
+    date: SAT,
+    start: '11:15',
+    end: '12:00',
+    items: { m1: ['p128-m1'], m2: ['p128-m3'] },
+  },
+  p098: {
+    placeId: 'p098',
+    date: SAT,
+    start: '18:00',
+    end: '19:30',
+    items: { m1: ['p098-m3'], m2: ['p098-m4'] },
+  },
+};
+type DayPlace = keyof typeof STOPS;
+
+function day(...places: DayPlace[]) {
+  return {
+    stops: (places.length ? places : (['p001', 'p128', 'p098'] as DayPlace[])).map((p) => STOPS[p]),
+  };
+}
+
+function asSchedule(json: unknown): Schedule {
+  const parsed = parseSchedule(json);
+  if (!parsed.ok) throw new Error(parsed.issues.join('; '));
+  return parsed.schedule;
+}
+
+let callId = 0;
+
+function answer(value: unknown, usage = TOKENS): ModelReply {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return { text, toolCalls: [], finishReason: 'stop', usage };
+}
+
+function toolCalls(...calls: [name: string, args: string][]): ModelReply {
+  return {
+    text: null,
+    toolCalls: calls.map(([name, args]) => ({ id: `call-${++callId}`, name, arguments: args })),
+    finishReason: 'tool_calls',
+    usage: TOKENS,
+  };
+}
+
+const look = (placeId = 'p001'): [string, string] => ['look', JSON.stringify({ placeId })];
+const looks = (n: number) => Array.from({ length: n }, () => look());
+
+/** A tool that answers with the place it was asked about, and keeps every session it got. */
+function lookTool(sessions: AgentSession[] = [], onRun: () => unknown = () => undefined) {
+  return defineTool({
+    name: 'look',
+    description: 'Looks at a place.',
+    args: z.strictObject({ placeId: z.string() }),
+    run: (args, session) => {
+      sessions.push(session);
+      return onRun() ?? { placeId: args.placeId, ok: true };
+    },
+  });
+}
+
+function weatherOf(rows: HourlyWeather[] = []) {
+  const read = vi.fn<WeatherSource['hourly']>(() => Promise.resolve(rows));
+  return { hourly: read } satisfies WeatherSource;
+}
+
+const clocks: FakeClock[] = [];
+const unhandled = vi.fn();
+
+beforeEach(() => {
+  clocks.length = 0;
+  unhandled.mockReset();
+  process.on('unhandledRejection', unhandled);
+});
+
+afterEach(async () => {
+  // Every run leaves no timer behind and no promise rejected with no one listening.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  process.off('unhandledRejection', unhandled);
+  expect(unhandled).not.toHaveBeenCalled();
+  for (const clock of clocks) expect(clock.pendingTimers).toBe(0);
+});
+
+function setup(
+  script: FakeModelEntry[],
+  options: { tools?: AgentTool[]; weather?: WeatherSource; clock?: FakeClock } = {},
+) {
+  const clock = options.clock ?? new FakeClock();
+  clocks.push(clock);
+  const model = new FakeModel(script);
+  const service = new ModelAgentService({
+    model,
+    catalog,
+    weather: options.weather ?? weatherOf(),
+    tools: options.tools ?? [lookTool()],
+    clock,
+  });
+  return { clock, model, service };
+}
+
+function buildInput(
+  over: Partial<Omit<BuildInput, 'proposal'>> = {},
+  usage: Partial<AgentUsage> = {},
+): BuildInput {
+  const { candidates, frame } = proposalJson();
+  return {
+    request: REQUEST,
+    proposal: { candidates, frame, usage: { ...ZERO, ...usage } } as BuildInput['proposal'],
+    pins: [],
+    removals: [],
+    ...over,
+  };
+}
+
+/** A FakeModel entry that never answers, and moves the clock by `ms` once the call is waiting. */
+function hangAndAdvance(clock: FakeClock, ms: number): FakeModelEntry {
+  return () => {
+    queueMicrotask(() => clock.advance(ms));
+    return new Promise<ModelReply>(() => {});
+  };
+}
+
+function roles(model: FakeModel, call: number) {
+  return model.requests[call]?.messages.map((m) => m.role);
+}
+
+describe('stage 1: propose', () => {
+  it('returns the model’s proposal with no warning, after the tool calls it made', async () => {
+    const proposal = proposalJson();
+    const { service, model } = setup([toolCalls(look('p001')), answer(proposal)]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.candidates).toEqual(proposal.candidates);
+    expect(result.frame).toEqual(proposal.frame);
+    expect(result.warning).toBeUndefined();
+    expect(model.requests[0]?.tools.map((t) => t.name)).toEqual(['look']);
+    expect(model.requests[0]?.tools[0]?.parameters).toMatchObject({ additionalProperties: false });
+    expect(roles(model, 1)).toEqual(['system', 'user', 'assistant', 'tool']);
+  });
+
+  it('sends a proposal that breaks the rules back for one repair round, with each issue', async () => {
+    const short = proposalJson(PLACES.slice(0, 7));
+    const { service, model } = setup([answer(short), answer(proposalJson())]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.candidates).toHaveLength(8);
+    expect(result.warning).toBeUndefined();
+    expect(result.trace.repairRounds).toBe(1);
+    expect(result.usage.repairRounds).toBe(1);
+    const repair = model.requests[1]?.messages.at(-1);
+    expect(repair?.role).toBe('user');
+    expect(repair?.role === 'user' && repair.content).toContain(
+      'candidates: 7 places, expected 8 to 12',
+    );
+  });
+
+  it('stops after the second failed repair with the best proposal, keeping only its valid places', async () => {
+    const { service } = setup([
+      answer(proposalJson(['p001', 'p999', 'p902'])), // 3 issues
+      answer(proposalJson(['p001', 'p002', 'p999'])), // 2 issues
+      answer('not JSON'), // cannot be a proposal at all
+    ]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('repair-rounds');
+    expect(result.candidates.map((c) => c.placeId)).toEqual(['p001', 'p002']);
+    expect(result.frame).toEqual([{ date: SAT, timeOfDay: 'morning', placeIds: ['p001', 'p002'] }]);
+    expect(result.usage.repairRounds).toBe(2);
+  });
+
+  it('proposes nothing when a limit comes before any proposal', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 90_000)], { clock });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result).toMatchObject({ candidates: [], frame: [], warning: { limit: 'time' } });
+  });
+});
+
+describe('the tool-call limit: 12 over the whole run', () => {
+  it('allows 12 calls, then asks for the answer with no tools, and gives no warning', async () => {
+    const run = vi.fn();
+    const { service, model } = setup(
+      [...Array.from({ length: 12 }, () => toolCalls(look())), answer(proposalJson())],
+      { tools: [lookTool([], run)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(12);
+    expect(result.warning).toBeUndefined();
+    expect(result.usage.toolCalls).toBe(12);
+    expect(model.requests[11]?.tools).toHaveLength(1);
+    expect(model.requests[12]?.tools).toEqual([]);
+    expect(model.requests[12]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'You have no tool calls left. Give your final answer now.',
+    });
+  });
+
+  it('never runs a 13th call: the stage stops with the best result and a warning', async () => {
+    const run = vi.fn();
+    const { service } = setup(
+      [answer(proposalJson(PLACES.slice(0, 7))), toolCalls(...looks(12)), toolCalls(look())],
+      { tools: [lookTool([], run)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(12);
+    expect(result.trace.toolCalls).toHaveLength(12);
+    expect(result.usage.toolCalls).toBe(12);
+    expect(result.warning).toEqual({
+      limit: 'tool-calls',
+      message:
+        'The agent reached its limit of 12 tool calls; 1 more were not made. This is the best result so far, still a draft.',
+    });
+    expect(result.candidates).toHaveLength(7);
+  });
+
+  it('runs the calls of a reply up to the 12th, and neither runs nor records the rest', async () => {
+    const run = vi.fn();
+    const { service } = setup([toolCalls(...looks(10)), toolCalls(...looks(4))], {
+      tools: [lookTool([], run)],
+    });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(12);
+    expect(result.trace.toolCalls.map((r) => r.seq)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
+    expect(result.warning?.limit).toBe('tool-calls');
+    expect(result.warning?.message).toContain('2 more were not made');
+  });
+
+  it('counts rejected calls: an unknown tool and bad arguments use the budget too', async () => {
+    const run = vi.fn();
+    const { service } = setup(
+      [toolCalls(['nope', '{}'], ['look', '{oops'], ...looks(10)), toolCalls(look())],
+      { tools: [lookTool([], run)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(10);
+    expect(result.usage.toolCalls).toBe(12);
+    expect(result.warning?.limit).toBe('tool-calls');
+  });
+
+  it('carries stage 1’s calls into stage 2: with 12 used, stage 2 has no tools and runs none', async () => {
+    const run = vi.fn();
+    const { service, model } = setup([toolCalls(look())], { tools: [lookTool([], run)] });
+
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 12 }));
+
+    expect(model.requests[0]?.tools).toEqual([]);
+    expect(model.requests[0]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'You have no tool calls left. Give your final answer now.',
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(draft.warning?.limit).toBe('tool-calls');
+    expect(draft.usage.toolCalls).toBe(12);
+  });
+
+  it('numbers stage 2’s calls after stage 1’s', async () => {
+    const { service } = setup([toolCalls(look(), look()), answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 5 }));
+
+    expect(draft.trace.toolCalls.map((r) => r.seq)).toEqual([6, 7]);
+    expect(draft.usage.toolCalls).toBe(7);
+  });
+});
+
+describe('stage 2: build, repair rounds and the best draft', () => {
+  it('returns a valid schedule with code’s cost and no violation or warning', async () => {
+    const { service } = setup([answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.violations).toEqual([]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.trace.repairRounds).toBe(0);
+  });
+
+  it('sends violations back for a repair round, by rule and detail, and accepts the fix', async () => {
+    const pins = ['p001', 'p128', 'p098'];
+    const { service, model } = setup([answer(day('p001', 'p128')), answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(draft.violations).toEqual([]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.trace.repairRounds).toBe(1);
+    expect(draft.usage.repairRounds).toBe(1);
+    const repair = model.requests[1]?.messages.at(-1);
+    expect(repair?.role === 'user' && repair.content).toContain(
+      '{"rule":"pin-missing","detail":"pinned p098 is not in the schedule"}',
+    );
+  });
+
+  it('stops after the second failed repair with the draft of fewest violations', async () => {
+    const pins = ['p001', 'p128', 'p098'];
+    const { service, model } = setup([
+      answer(day('p001')), // 2 pins missing
+      answer(day('p001', 'p128')), // 1
+      answer(day('p128')), // 2
+    ]);
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(model.requests).toHaveLength(3);
+    expect(draft.warning).toEqual({
+      limit: 'repair-rounds',
+      message:
+        'The agent used its 2 repair rounds and its answer still breaks rules. This is the best result so far, still a draft.',
+    });
+    expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
+    expect(draft.violations).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p098 is not in the schedule' },
+    ]);
+    expect(draft.usage.repairRounds).toBe(2);
+  });
+
+  it('keeps the latest of two drafts with as few violations', async () => {
+    const pins = ['p001', 'p128', 'p098'];
+    const { service } = setup([
+      answer(day('p001', 'p128')),
+      answer(day('p001', 'p098')),
+      answer(day('p001')),
+    ]);
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(draft.schedule).toEqual(asSchedule(day('p001', 'p098')));
+    expect(draft.violations.map((v) => v.rule)).toEqual(['pin-missing']);
+  });
+
+  it('carries stage 1’s repair rounds: with both used, the first failure stops stage 2', async () => {
+    const { service } = setup([answer(day('p001'))]);
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p128'] }, { repairRounds: 2 }));
+
+    expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(draft.usage.repairRounds).toBe(2);
+    expect(draft.trace.repairRounds).toBe(0);
+  });
+
+  it('repairs a schedule that fails the schema like any violation, and does not crash', async () => {
+    const extraKey = { stops: [{ ...STOPS.p001, note: 'nice' }] };
+    const { service, model } = setup([answer('{"stops": ['), answer(extraKey), answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.violations).toEqual([]);
+    expect(draft.trace.repairRounds).toBe(2);
+    const first = model.requests[1]?.messages.at(-1);
+    expect(first?.role === 'user' && first.content).toContain('"rule":"schema"');
+    const second = model.requests[2]?.messages.at(-1);
+    expect(second?.role === 'user' && second.content).toContain('Unrecognized key: \\"note\\"');
+  });
+
+  it('reads the schedule from the last ```json block of an answer with prose around it', async () => {
+    const text = `Here is the day:\n\`\`\`json\n${JSON.stringify(day())}\n\`\`\`\nEnjoy!`;
+    const { service } = setup([answer(text)]);
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.trace.repairRounds).toBe(0);
+  });
+
+  it('repairs a missing pin and a removed place, and keeps them on the draft when limits stop it', async () => {
+    const input = buildInput({ pins: ['p037'], removals: ['p128'] });
+    const { service } = setup([answer(day()), answer(day()), answer(day())]);
+
+    const draft = await service.build(SESSION, input);
+
+    expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(draft.violations).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p037 is not in the schedule' },
+      { rule: 'removed-present', stopIndex: 1, detail: 'removed p128 is in the schedule' },
+    ]);
+  });
+
+  it('repairs an empty schedule and a stop outside the request, which validate accepts', async () => {
+    const offDay = { stops: [{ ...STOPS.p001, date: SUN }] };
+    const { service, model } = setup([answer({ stops: [] }), answer(offDay), answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.violations).toEqual([]);
+    const first = model.requests[1]?.messages.at(-1);
+    expect(first?.role === 'user' && first.content).toContain('"rule":"no-stops"');
+    const second = model.requests[2]?.messages.at(-1);
+    expect(second?.role === 'user' && second.content).toContain('"rule":"outside-request"');
+  });
+
+  it('gives an empty draft, with what is wrong with it, when no schedule passed the schema', async () => {
+    const { service } = setup([answer('no'), answer('still no'), answer('{"stops":"no"}')]);
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p001'] }));
+
+    expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(draft.schedule).toEqual({ stops: [] });
+    expect(draft.cost).toEqual({ perMemberVnd: { m1: 0, m2: 0 }, totalVnd: 0 });
+    expect(draft.violations).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p001 is not in the schedule' },
+      { rule: 'no-stops', detail: 'the schedule has no stop' },
+    ]);
+  });
+
+  it('checks every answer itself, whatever a tool told the model', async () => {
+    const validatePlan = defineTool({
+      name: 'validate_plan',
+      description: 'Says every plan is fine.',
+      args: z.strictObject({}),
+      run: () => ({ ok: true, violations: [] }),
+    });
+    const { service } = setup(
+      [toolCalls(['validate_plan', '{}']), answer(day('p001')), answer(day())],
+      { tools: [validatePlan] },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p128'] }));
+
+    expect(draft.trace.repairRounds).toBe(1);
+    expect(draft.schedule).toEqual(asSchedule(day()));
+  });
+
+  it('validates with the weather source’s rows for the request’s dates', async () => {
+    const weather = weatherOf([{ date: SAT, hour: 18, rainChancePct: 90 }]);
+    const { service } = setup([answer(day()), answer(day('p001', 'p128'))], { weather });
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(weather.hourly).toHaveBeenCalledTimes(1);
+    expect(weather.hourly).toHaveBeenCalledWith(REQUEST.dates, expect.any(AbortSignal));
+    expect(draft.trace.repairRounds).toBe(1);
+    expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
+  });
+});
+
+describe('cost comes from code, never from the model', () => {
+  it('refuses a cost in the schedule as a schema violation, and prices the draft from the catalog', async () => {
+    const claimed = { ...day(), totalVnd: 1 };
+    const { service } = setup([answer(claimed), answer(day())]);
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.trace.repairRounds).toBe(1);
+    const expected = computeCost(asSchedule(day()), LABELS, catalog);
+    expect(draft.cost).toEqual(expected);
+    expect(draft.cost.totalVnd).toBeGreaterThan(1);
+  });
+});
+
+describe('the time limit: 90 s over the whole run', () => {
+  it('cuts a model call in flight and returns the best result so far', async () => {
+    const clock = new FakeClock();
+    const pins = ['p001', 'p128'];
+    const { service } = setup([answer(day('p001')), hangAndAdvance(clock, 90_000)], { clock });
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(draft.warning).toEqual({
+      limit: 'time',
+      message:
+        'The agent reached its time limit of 90 seconds. This is the best result so far, still a draft.',
+    });
+    expect(draft.schedule).toEqual(asSchedule(day('p001')));
+    expect(draft.violations.map((v) => v.rule)).toEqual(['pin-missing']);
+    expect(draft.usage.elapsedMs).toBe(90_000);
+  });
+
+  it('gives stage 2 only what stage 1 left', async () => {
+    const clock = new FakeClock();
+    const { service } = setup(
+      [
+        () => {
+          clock.advance(9_999);
+          return toolCalls(look());
+        },
+        hangAndAdvance(clock, 1),
+      ],
+      { clock },
+    );
+
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 80_000 }));
+
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.usage.elapsedMs).toBe(90_000);
+    expect(draft.trace.toolCalls).toHaveLength(1);
+  });
+
+  it('calls the model no more once the deadline passed while it was answering', async () => {
+    const clock = new FakeClock();
+    const pins = ['p001', 'p128'];
+    const { service, model } = setup(
+      [
+        () => {
+          clock.advance(90_000);
+          return answer(day('p001'));
+        },
+        answer(day()),
+      ],
+      { clock },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(model.requests).toHaveLength(1);
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.schedule).toEqual(asSchedule(day('p001')));
+  });
+
+  it('makes no model call and reads no weather when stage 1 used all the time', async () => {
+    const weather = weatherOf();
+    const { service } = setup([], { weather });
+
+    const draft = await service.build(
+      SESSION,
+      buildInput({ pins: ['p001'] }, { elapsedMs: 90_000 }),
+    );
+
+    expect(weather.hourly).not.toHaveBeenCalled();
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.schedule).toEqual({ stops: [] });
+    expect(draft.violations.map((v) => v.rule)).toEqual(['pin-missing', 'no-stops']);
+  });
+
+  it('cuts a slow tool, records it as cut, and calls the model no more', async () => {
+    const clock = new FakeClock();
+    const slow = lookTool([], () => {
+      clock.advance(95_000);
+      return { late: true };
+    });
+    const { service } = setup([toolCalls(look(), look())], { clock, tools: [slow] });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('time');
+    expect(result.trace.toolCalls).toEqual([
+      {
+        seq: 1,
+        tool: 'look',
+        args: '{"placeId":"p001"}',
+        ok: false,
+        error: 'cut by the time limit',
+        durationMs: 95_000,
+      },
+    ]);
+    expect(result.usage.toolCalls).toBe(1);
+  });
+
+  it('cuts a tool that never answers', async () => {
+    const clock = new FakeClock();
+    const stuck = lookTool([], () => {
+      queueMicrotask(() => clock.advance(90_000));
+      return new Promise(() => {});
+    });
+    const { service } = setup([toolCalls(look())], { clock, tools: [stuck] });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('time');
+    expect(result.trace.toolCalls[0]).toMatchObject({ ok: false, error: 'cut by the time limit' });
+  });
+
+  it('cuts a weather read that never answers', async () => {
+    const clock = new FakeClock();
+    const weather: WeatherSource = {
+      hourly: () => {
+        queueMicrotask(() => clock.advance(90_000));
+        return new Promise(() => {});
+      },
+    };
+    const { service } = setup([], { clock, weather });
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.schedule).toEqual({ stops: [] });
+  });
+
+  it('counts the time of tools and of the model, and treats any abort as the time limit', async () => {
+    const clock = new FakeClock();
+    const tool = lookTool([], () => {
+      clock.advance(5_000);
+      return undefined;
+    });
+    const { service } = setup(
+      [
+        toolCalls(look()),
+        () => {
+          clock.advance(3_000);
+          throw new ModelError('aborted', 'The model call was aborted');
+        },
+      ],
+      { clock, tools: [tool] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.toolCalls[0]?.durationMs).toBe(5_000);
+    expect(result.usage.elapsedMs).toBe(8_000);
+    expect(result.warning?.limit).toBe('time');
+  });
+});
+
+describe('records: every tool call as the model made it', () => {
+  it('keeps the raw arguments and the rejected calls, each with its error', async () => {
+    const failing = defineTool({
+      name: 'fail',
+      description: 'Always fails.',
+      args: z.strictObject({}),
+      run: () => {
+        throw new ToolError('no place p999');
+      },
+    });
+    const { service, model } = setup(
+      [
+        toolCalls(
+          ['look', '{ "placeId" : "p001" }'],
+          ['get_secrets', '{}'],
+          ['look', '{"placeId":'],
+          ['look', '{"placeId":"p001","userId":"someone-else"}'],
+          ['fail', '{}'],
+        ),
+        answer(proposalJson()),
+      ],
+      { tools: [lookTool(), failing] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    const expected: ToolCallRecord[] = [
+      { seq: 1, tool: 'look', args: '{ "placeId" : "p001" }', ok: true, durationMs: 0 },
+      {
+        seq: 2,
+        tool: 'get_secrets',
+        args: '{}',
+        ok: false,
+        error: 'unknown tool "get_secrets"; the tools are: look, fail',
+        durationMs: 0,
+      },
+      {
+        seq: 3,
+        tool: 'look',
+        args: '{"placeId":',
+        ok: false,
+        error: 'the arguments are not JSON',
+        durationMs: 0,
+      },
+      {
+        seq: 4,
+        tool: 'look',
+        args: '{"placeId":"p001","userId":"someone-else"}',
+        ok: false,
+        error: 'invalid arguments: (root): Unrecognized key: "userId"',
+        durationMs: 0,
+      },
+      { seq: 5, tool: 'fail', args: '{}', ok: false, error: 'no place p999', durationMs: 0 },
+    ];
+    expect(result.trace.toolCalls).toEqual(expected);
+    expect(result.usage.toolCalls).toBe(result.trace.toolCalls.length);
+    const results = model.requests[1]?.messages.filter((m) => m.role === 'tool');
+    expect(results?.map((m) => m.role === 'tool' && m.content)).toEqual([
+      '{"placeId":"p001","ok":true}',
+      ...expected.slice(1).map((r) => JSON.stringify({ error: r.error })),
+    ]);
+  });
+
+  it('records every message sent, once, tool results and repair notes included', async () => {
+    const { service, model } = setup([
+      toolCalls(look()),
+      answer(proposalJson(PLACES.slice(0, 7))),
+      answer(proposalJson()),
+    ]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    const sent = model.requests[2]?.messages.filter((m) => m.role !== 'assistant');
+    expect(result.trace.prompts).toEqual(sent?.map((m) => JSON.stringify(m)));
+    expect(result.trace.prompts).toHaveLength(4);
+    const opening = JSON.parse(result.trace.prompts[1] ?? '{}') as {
+      role: string;
+      content: string;
+    };
+    expect(opening.role).toBe('user');
+    expect(opening.content).toContain(JSON.stringify(REQUEST));
+  });
+});
+
+describe('usage: carried from stage 1 into stage 2', () => {
+  it('sums the tokens of every model call, repair rounds included, from stage 1’s', async () => {
+    const { service } = setup([
+      toolCalls(look()),
+      answer(day('p001'), { inputTokens: 200, outputTokens: 20 }),
+      answer(day(), { inputTokens: 300, outputTokens: 30 }),
+    ]);
+    const stage1 = {
+      toolCalls: 3,
+      repairRounds: 1,
+      elapsedMs: 4_000,
+      inputTokens: 1_000,
+      outputTokens: 50,
+    };
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p128'] }, stage1));
+
+    expect(draft.usage).toEqual({
+      toolCalls: 4,
+      repairRounds: 2,
+      elapsedMs: 4_000,
+      inputTokens: 1_000 + 100 + 200 + 300,
+      outputTokens: 50 + 10 + 20 + 30,
+    });
+    expect(draft.trace.repairRounds).toBe(1);
+  });
+
+  it('starts stage 1 from nothing', async () => {
+    const { service } = setup([answer(proposalJson())]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.usage).toEqual({ ...ZERO, ...TOKENS });
+  });
+});
+
+describe('the session comes from the caller, never from the model', () => {
+  it('gives every tool the caller’s session, and refuses a userId in the arguments', async () => {
+    const sessions: AgentSession[] = [];
+    const { service } = setup(
+      [
+        toolCalls(
+          ['look', '{"placeId":"p001","userId":"attacker","groupId":"g2","runId":"r2"}'],
+          look('p128'),
+        ),
+        answer(day()),
+      ],
+      { tools: [lookTool(sessions)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(sessions).toEqual([SESSION]);
+    expect(draft.trace.toolCalls.map((r) => r.ok)).toEqual([false, true]);
+  });
+});
+
+describe('AgentFailure: the model service failing is not a limit', () => {
+  const failures: [string, ModelError, boolean][] = [
+    ['a 429', new ModelError('http', 'HTTP 429', { status: 429 }), true],
+    ['a 503', new ModelError('http', 'HTTP 503', { status: 503 }), true],
+    ['a 408', new ModelError('http', 'HTTP 408', { status: 408 }), true],
+    ['no answer', new ModelError('network', 'No answer'), true],
+    ['a bad response', new ModelError('bad-response', 'Missing choices'), true],
+    ['a 401', new ModelError('http', 'HTTP 401', { status: 401 }), false],
+    ['a 400', new ModelError('http', 'HTTP 400', { status: 400 }), false],
+  ];
+
+  it.each(failures)(
+    'stage 1: %s is an AgentFailure with the run so far',
+    async (_, error, retryable) => {
+      const { service } = setup([
+        toolCalls(look()),
+        () => {
+          throw error;
+        },
+      ]);
+
+      const failure = await service.propose(SESSION, REQUEST).catch((e: unknown) => e);
+
+      expect(failure).toBeInstanceOf(AgentFailure);
+      const f = failure as AgentFailure;
+      expect(f.stage).toBe('propose');
+      expect(f.cause).toBe(error);
+      expect(f.retryable).toBe(retryable);
+      expect(f.usage).toEqual({ ...ZERO, toolCalls: 1, ...TOKENS });
+      expect(f.trace.toolCalls).toHaveLength(1);
+      expect(f.trace.prompts).toHaveLength(3);
+    },
+  );
+
+  it.each(failures)(
+    'stage 2: %s is an AgentFailure whose usage includes stage 1’s',
+    async (_, error, retryable) => {
+      const { service } = setup([
+        answer(day('p001')),
+        () => {
+          throw error;
+        },
+      ]);
+      const stage1 = {
+        toolCalls: 4,
+        repairRounds: 0,
+        elapsedMs: 1_000,
+        inputTokens: 500,
+        outputTokens: 40,
+      };
+
+      const failure = await service
+        .build(SESSION, buildInput({ pins: ['p128'] }, stage1))
+        .catch((e: unknown) => e);
+
+      expect(failure).toBeInstanceOf(AgentFailure);
+      const f = failure as AgentFailure;
+      expect(f.stage).toBe('build');
+      expect(f.cause).toBe(error);
+      expect(f.retryable).toBe(retryable);
+      expect(f.usage).toEqual({
+        toolCalls: 4,
+        repairRounds: 1,
+        elapsedMs: 1_000,
+        inputTokens: 600,
+        outputTokens: 50,
+      });
+      expect(f.trace.repairRounds).toBe(1);
+      expect(f.message).toBe(`The model service failed during build: ${error.kind}`);
+    },
+  );
+
+  it('lets a plain Error through as it is: FakeModel running out of script is a bug, not a failure', async () => {
+    const { service } = setup([toolCalls(look())]);
+
+    const error = await service.propose(SESSION, REQUEST).catch((e: unknown) => e);
+
+    expect(error).not.toBeInstanceOf(AgentFailure);
+    expect(error).not.toBeInstanceOf(ModelError);
+    expect((error as Error).message).toMatch(/^FakeModel: call 2 was made/);
+  });
+
+  it('lets a bug in a tool handler through as it is', async () => {
+    const buggy = lookTool([], () => {
+      throw new TypeError('cannot read properties of undefined');
+    });
+    const { service } = setup([toolCalls(look())], { tools: [buggy] });
+
+    await expect(service.propose(SESSION, REQUEST)).rejects.toThrow(TypeError);
+  });
+});
