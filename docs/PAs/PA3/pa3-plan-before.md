@@ -197,8 +197,8 @@ One PR, one commit per rule (test first or with it):
 ### A4 · Model client + fake model (Sat–Sun)
 
 - `ModelClient` with two implementations: Fireworks (`accounts/fireworks/models/glm-5p3-flash`, OpenAI-compatible chat completions with tools, key from `FIREWORKS_API_KEY`, only in `apps/api`) and `FakeModel` (a script of replies for tests). Two real implementations, so the interface earns its place.
-- Timeout and abort signal passed through, so the 90 s limit can cut a call in flight.
-- No unit test ever constructs the Fireworks client (existing rule).
+- The caller's abort signal (A5's run deadline) passed through, so the 90 s limit can cut a call in flight; no separate per-call timeout, which could cut a slow but valid reply before A5's limit.
+- No test reaches Fireworks: unit tests build the Fireworks client only with a fake `fetch`, and the unit and contract test setups replace the global `fetch` with one that fails.
 
 ### A5 · Agent loop and its limits (Mon–Wed)
 
