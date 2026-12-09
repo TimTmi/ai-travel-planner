@@ -4,12 +4,14 @@ import { computeCost, stopItem } from './cost';
 import { isOpenDuring, weekdayOf } from './opening-hours';
 import {
   VIOLATION_RULES,
+  WEEKDAYS,
   type HourlyWeather,
   type MemberLabel,
   type Place,
   type Schedule,
   type Stop,
   type Violation,
+  type Weekday,
 } from './types';
 
 // The backend validator (A3): plain code, no model. The agent's validate_plan tool, PUT and Save
@@ -42,7 +44,7 @@ export interface ValidationContext {
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
   const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
-  const rain = new Map(ctx.weather.map((w) => [hourKey(w.date, w.hour), w.rainChancePct]));
+  const rain = rainByHour(ctx.weather);
   const violations: Violation[] = [];
 
   schedule.stops.forEach((stop, stopIndex) => {
@@ -148,14 +150,38 @@ export function checkPins(
   return violations;
 }
 
-/** Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". */
+/**
+ * Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". A period of
+ * the day before or after that overlaps the visit is named too (`and Sat 14:00–26:00`), since
+ * isOpenDuring checks those: a visit at 01:30 is closed by Saturday's 02:00, not Sunday's 14:00.
+ */
 function closedDetail(place: Place, stop: Stop): string {
   const weekday = weekdayOf(stop.date);
-  const day = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  const index = WEEKDAYS.indexOf(weekday);
+  const nearby = [-1, 1].flatMap((offset) => {
+    const day = WEEKDAYS[(index + offset + 7) % 7]!;
+    const shift = offset * DAY;
+    return place.openingHours[day]
+      .filter((p) => p.opens + shift < stop.end && stop.start < p.closes + shift)
+      .map((p) => `${dayName(day)} ${span(p.opens, p.closes)}`);
+  });
   const periods = place.openingHours[weekday];
-  if (periods.length === 0) return `${place.id} is closed on ${day}`;
-  const hours = periods.map((p) => `${formatClock(p.opens)}–${formatClock(p.closes)}`).join(', ');
-  return `${place.id} is open ${hours} on ${day}; the visit is ${formatClock(stop.start)}–${formatClock(stop.end)}`;
+  const visit = `the visit is ${span(stop.start, stop.end)}`;
+  if (periods.length === 0) {
+    const closed = `${place.id} is closed on ${dayName(weekday)}`;
+    return nearby.length === 0 ? closed : `${closed}, and open ${nearby.join(', ')}; ${visit}`;
+  }
+  const hours = periods.map((p) => span(p.opens, p.closes)).join(', ');
+  const also = nearby.length === 0 ? '' : `, and ${nearby.join(', ')}`;
+  return `${place.id} is open ${hours} on ${dayName(weekday)}${also}; ${visit}`;
+}
+
+function dayName(day: Weekday): string {
+  return day.charAt(0).toUpperCase() + day.slice(1);
+}
+
+function span(from: number, to: number): string {
+  return `${formatClock(from)}–${formatClock(to)}`;
 }
 
 /**
@@ -241,6 +267,16 @@ function worstRainHour(
     if (pct !== undefined && (!worst || pct > worst.pct)) worst = { date, hour, pct };
   }
   return worst;
+}
+
+/** Chance of rain by hour. Two rows for one hour keep the higher, so a duplicate never hides rain. */
+function rainByHour(weather: readonly HourlyWeather[]): Map<string, number> {
+  const rain = new Map<string, number>();
+  for (const w of weather) {
+    const key = hourKey(w.date, w.hour);
+    rain.set(key, Math.max(rain.get(key) ?? 0, w.rainChancePct));
+  }
+  return rain;
 }
 
 function hourKey(date: string, hour: number): string {
