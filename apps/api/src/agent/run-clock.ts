@@ -9,12 +9,11 @@ export interface RunClock {
   setTimer(fn: () => void, ms: number): () => void;
 }
 
-/** Stub until the code commit. */
 export const systemClock: RunClock = {
-  now() {
-    throw new Error('not implemented');
-  },
-  setTimer() {
-    throw new Error('not implemented');
+  // Monotonic: a change of the wall clock cannot shorten or stretch a run.
+  now: () => performance.now(),
+  setTimer(fn, ms) {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
   },
 };
