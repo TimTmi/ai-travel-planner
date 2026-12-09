@@ -197,8 +197,8 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 ### A4 · Model client + model giả (Thứ Bảy–Chủ Nhật)
 
 - `ModelClient` với hai bản cài đặt: Fireworks (`accounts/fireworks/models/glm-5p3-flash`, chat completions tương thích OpenAI có tool, key lấy từ `FIREWORKS_API_KEY`, chỉ ở `apps/api`) và `FakeModel` (một kịch bản câu trả lời cho test). Hai bản cài đặt thật, nên interface có lý do tồn tại.
-- Truyền timeout và abort signal xuống, để giới hạn 90 giây cắt được một lời gọi đang chạy.
-- Không unit test nào tạo Fireworks client (quy tắc sẵn có).
+- Truyền abort signal của bên gọi (hạn chót của cả lượt chạy ở A5) xuống, để giới hạn 90 giây cắt được một lời gọi đang chạy; không có timeout riêng cho từng lời gọi, vì nó có thể cắt một câu trả lời chậm nhưng hợp lệ trước giới hạn của A5.
+- Không test nào gọi tới Fireworks: unit test chỉ tạo Fireworks client với một `fetch` giả, và phần setup của unit test và contract test thay `fetch` toàn cục bằng một hàm luôn báo lỗi.
 
 ### A5 · Vòng lặp agent và các giới hạn (Thứ Hai–Thứ Tư)
 
