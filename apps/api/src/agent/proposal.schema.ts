@@ -14,15 +14,13 @@ export const proposalSchema = z.strictObject({
     .array(
       z.strictObject({
         placeId: z.string().min(1),
-        scores: z
-          .array(
-            z.strictObject({
-              member: memberLabel,
-              score: z.int().min(0).max(10),
-              reason: z.string().trim().min(1).max(200),
-            }),
-          )
-          .max(20),
+        scores: z.array(
+          z.strictObject({
+            member: memberLabel,
+            score: z.int().min(0).max(10),
+            reason: z.string().trim().min(1).max(200),
+          }),
+        ),
       }),
     )
     .max(30),

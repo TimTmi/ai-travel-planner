@@ -3,8 +3,10 @@ import type { BuildInput } from './agent-service';
 
 // Placeholder prompts: A9 writes the real ones after the smoke run. Everything here is built from
 // the request (member labels m1, m2, …, their caps and interests, dates, hours, the start) and the
-// model's own stage-1 answer: never a name, an email or an account id. Place data reaches the model
-// only through the tools. The run log stores every message sent (AgentTrace.prompts).
+// model's own stage-1 answer: never a name, an email or an account id. Each field is copied by
+// name, so whatever else the objects carry (a database row's ids, a member's email) never reaches
+// the model. Place data reaches the model only through the tools. The run log stores every message
+// sent (AgentTrace.prompts).
 
 export const PROPOSE_SYSTEM = [
   'You help a group plan a day out in Ho Chi Minh City. Members are labelled m1, m2, and so on.',
@@ -29,15 +31,44 @@ export const BUILD_SYSTEM = [
 ].join('\n');
 
 export function proposeOpening(request: PlanRequest): string {
-  return `The request:\n${JSON.stringify(request)}`;
+  return `The request:\n${JSON.stringify(requestForModel(request))}`;
 }
 
 export function buildOpening(input: BuildInput): string {
   const { request, proposal, pins, removals } = input;
-  return `The request:\n${JSON.stringify(request)}\nYour proposal:\n${JSON.stringify({
-    candidates: proposal.candidates,
-    frame: proposal.frame,
-  })}\nPinned: ${JSON.stringify(pins)}\nRemoved: ${JSON.stringify(removals)}`;
+  const answer = {
+    candidates: proposal.candidates.map((c) => ({
+      placeId: c.placeId,
+      scores: c.scores.map((s) => ({ member: s.member, score: s.score, reason: s.reason })),
+    })),
+    frame: proposal.frame.map((f) => ({
+      date: f.date,
+      timeOfDay: f.timeOfDay,
+      placeIds: f.placeIds,
+    })),
+  };
+  return [
+    `The request:\n${JSON.stringify(requestForModel(request))}`,
+    `Your proposal:\n${JSON.stringify(answer)}`,
+    `Pinned: ${JSON.stringify(pins)}`,
+    `Removed: ${JSON.stringify(removals)}`,
+  ].join('\n');
+}
+
+function requestForModel(request: PlanRequest): PlanRequest {
+  const { start } = request;
+  return {
+    dates: request.dates,
+    dayStart: request.dayStart,
+    dayEnd: request.dayEnd,
+    start: 'placeId' in start ? { placeId: start.placeId } : { lat: start.lat, lon: start.lon },
+    groupTotalVnd: request.groupTotalVnd,
+    members: request.members.map((m) => ({
+      label: m.label,
+      capVnd: m.capVnd,
+      interests: m.interests,
+    })),
+  };
 }
 
 export function repairNote(problems: readonly unknown[]): string {

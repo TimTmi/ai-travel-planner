@@ -15,21 +15,46 @@ export interface AgentTool<S extends ToolArgs = ToolArgs> {
   description: string;
   args: S;
   /**
-   * Returns what the model is sent, as JSON. Throws ToolError for a failure the model should hear
-   * about (no such place). `signal` is the run's deadline, for a handler that waits on I/O.
+   * Returns what the model is sent: a plain JSON value, money as a number (JSON.stringify cannot
+   * write a BigInt, and that bug would end the run). Throws ToolError for a failure the model
+   * should hear about (no such place). `signal` is the run's deadline, for a handler that waits on
+   * I/O.
    */
   run(args: z.output<S>, session: AgentSession, signal: AbortSignal): unknown;
 }
 
 /**
- * Keeps the handler's argument type tied to the schema. Throws when the schema lets unknown keys
- * through (a plain z.object): zod's types cannot tell it from z.strictObject, so this is checked
- * when the tool is defined, and a tool with a loose schema never loads.
+ * Keeps the handler's argument type tied to the schema, and refuses, when the tool is defined so
+ * that it never loads:
+ * - an object anywhere in the arguments that lets unknown keys through (a plain z.object). zod's
+ *   types cannot tell it from z.strictObject, its JSON Schema tells the model it is strict all the
+ *   same, and parsing would silently drop a `userId` instead of refusing it;
+ * - arguments JSON Schema cannot describe (a transform), which could never be sent to the model.
  */
 export function defineTool<S extends ToolArgs>(tool: AgentTool<S>): AgentTool {
-  // A strict object's catchall is z.never(); a plain one has none, a loose one z.unknown().
-  if (tool.args.def.catchall?._zod.def.type !== 'never') {
-    throw new Error(`Tool ${tool.name}: its arguments must be a z.strictObject`);
+  const loose: string[] = [];
+  try {
+    z.toJSONSchema(tool.args, {
+      // Called for every schema inside the arguments. A strict object's catchall is z.never(); a
+      // plain one has none, a loose one z.unknown().
+      override: ({ zodSchema, path }) => {
+        const def = zodSchema._zod.def;
+        if (def.type !== 'object') return;
+        if ((def as z.core.$ZodObjectDef).catchall?._zod.def.type !== 'never') {
+          loose.push(path.join('.') || '(root)');
+        }
+      },
+    });
+  } catch (error) {
+    throw new Error(`Tool ${tool.name}: its arguments cannot be written as JSON Schema`, {
+      cause: error,
+    });
+  }
+  if (loose.length > 0) {
+    throw new Error(
+      `Tool ${tool.name}: its arguments must be a z.strictObject, objects inside them included; ` +
+        `not strict: ${loose.join(', ')}`,
+    );
   }
   return tool;
 }

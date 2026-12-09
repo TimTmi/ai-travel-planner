@@ -140,7 +140,9 @@ export class StageRun {
 
   /**
    * Talks with the model until it gives an answer the stage accepts, or a limit is reached. A
-   * reply with tool calls runs them in order; a reply without any is an answer.
+   * reply with tool calls runs them in order; a reply without any is an answer. The calls of a
+   * reply past the limit are answered "not run", never run nor recorded, and the model is asked
+   * for its answer; a reply that still asks for tools when none are left ends the stage.
    */
   async converse<T, P>(spec: StageSpec<T, P>): Promise<StageOutcome<T, P>> {
     const messages: ModelMessage[] = [];
@@ -164,14 +166,18 @@ export class StageRun {
       this.outputTokens += reply.usage.outputTokens;
 
       if (reply.toolCalls.length > 0) {
+        if (this.toolCallsLeft() === 0) {
+          return this.stop('tool-calls', best, reply.toolCalls.length);
+        }
         messages.push({ role: 'assistant', content: reply.text, toolCalls: reply.toolCalls });
-        for (const [i, call] of reply.toolCalls.entries()) {
-          if (this.toolCallsLeft() === 0) {
-            return this.stop('tool-calls', best, reply.toolCalls.length - i);
+        for (const call of reply.toolCalls) {
+          let content = NOT_RUN;
+          if (this.toolCallsLeft() > 0) {
+            if (this.signal.aborted) return this.stop('time', best);
+            content = await this.callTool(call);
+            if (this.signal.aborted) return this.stop('time', best);
           }
-          if (this.signal.aborted) return this.stop('time', best);
-          const content = await this.callTool(call);
-          if (this.signal.aborted) return this.stop('time', best);
+          // Every call id of the reply gets its tool message, as the model's API expects.
           this.send(messages, { role: 'tool', toolCallId: call.id, content });
         }
         if (this.toolCallsLeft() === 0)
@@ -239,13 +245,16 @@ export class StageRun {
   }
 }
 
+/** What the model is sent for a call of its reply past the limit: the call is not run. */
+const NOT_RUN = JSON.stringify({
+  error: `not run: the limit of ${LIMITS.toolCalls} tool calls was reached`,
+});
+
 function warningMessage(limit: AgentLimit, dropped: number): string {
   const best = 'This is the best result so far, still a draft.';
   switch (limit) {
     case 'tool-calls':
-      return `The agent reached its limit of ${LIMITS.toolCalls} tool calls${
-        dropped > 0 ? `; ${dropped} more were not made` : ''
-      }. ${best}`;
+      return `The agent reached its limit of ${LIMITS.toolCalls} tool calls; ${dropped} more were not made. ${best}`;
     case 'repair-rounds':
       return `The agent used its ${LIMITS.repairRounds} repair rounds and its answer still breaks rules. ${best}`;
     case 'time':
