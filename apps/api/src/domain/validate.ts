@@ -31,10 +31,23 @@ export interface ValidationContext {
 
 /** Every violation of the six rules and the label check, in a fixed order (see `byOrder`). */
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
+  const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
   const violations: Violation[] = [];
 
   schedule.stops.forEach((stop, stopIndex) => {
+    // The label check: only the run's labels may hold items. Their items are checked by no rule.
+    for (const label of Object.keys(stop.items) as MemberLabel[]) {
+      if (!labels.has(label)) {
+        violations.push({
+          rule: 'schema',
+          stopIndex,
+          member: label,
+          detail: `${label} is not a member of this run`,
+        });
+      }
+    }
+
     // Rule 1. An unknown place is the stop's only violation: no other rule can read it.
     const place = places[stopIndex];
     if (!place) {
