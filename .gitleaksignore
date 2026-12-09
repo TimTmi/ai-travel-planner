@@ -1,3 +1,5 @@
 # False positives: example placeholder inviteToken in API contract doc (not a real secret).
 b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key:24
 b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key:105
+# False positive: a made-up test key in the Fireworks client spec (A4), replaced by a low-entropy one in the next commit.
+4fb32667830674868f93138f073fd3113098ea4c:apps/api/src/model/fireworks.spec.ts:generic-api-key:8

@@ -5,7 +5,8 @@ import { ModelError, type ModelReply, type ModelRequest, type ModelTool } from '
 // Every client here gets a fake fetch: no test reaches Fireworks. The unit-test setup
 // (test/helpers/no-network.ts) also makes the global fetch fail, which "the key and the network" checks.
 
-const KEY = 'fw_TEST_key_0123456789abcdef';
+// Low entropy on purpose: a made-up key that secret scanners do not take for a real one.
+const KEY = 'test-key-test-key-test-key';
 /** Stands for prompt text: no error message may repeat it. */
 const PROMPT = 'PROMPT-TEXT-m1-likes-history';
 
