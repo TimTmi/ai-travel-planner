@@ -1,6 +1,6 @@
 import type { PlaceCatalog } from '../catalog/place-catalog';
 import { formatClock } from './clock';
-import { stopItem } from './cost';
+import { computeCost, stopItem } from './cost';
 import { isOpenDuring, weekdayOf } from './opening-hours';
 import {
   VIOLATION_RULES,
@@ -80,6 +80,7 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   });
 
   violations.push(...travelViolations(schedule, places, ctx.catalog));
+  violations.push(...spendingViolations(schedule, ctx));
   return violations.sort(byOrder);
 }
 
@@ -124,6 +125,37 @@ function travelViolations(
     else if (gap < 0) detail = `${b} starts ${-gap} min before ${a} ends`;
     else if (gap < needed) detail = `${a} to ${b} takes ${needed} min, the gap is ${gap} min`;
     if (detail) violations.push({ rule: 'travel-time', stopIndex: next.stopIndex, detail });
+  }
+  return violations;
+}
+
+/**
+ * Rule 4, priced by computeCost (A2). The lowest cap is the smallest cap anyone in the group set,
+ * so a member within it is within their own cap too: one violation per member at most. With no
+ * cap at all, only the group total applies (spending-cap.md §4).
+ */
+function spendingViolations(schedule: Schedule, ctx: ValidationContext): Violation[] {
+  const cost = computeCost(schedule, ctx.labels, ctx.catalog);
+  const caps = ctx.capsVnd.filter((cap): cap is number => cap !== null);
+  const violations: Violation[] = [];
+  if (caps.length > 0) {
+    const lowest = Math.min(...caps);
+    for (const member of ctx.labels) {
+      const spent = cost.perMemberVnd[member] ?? 0;
+      if (spent > lowest) {
+        violations.push({
+          rule: 'over-member-cap',
+          member,
+          detail: `${member} spends ${spent} VND, above lowest cap ${lowest} VND`,
+        });
+      }
+    }
+  }
+  if (cost.totalVnd > ctx.groupTotalVnd) {
+    violations.push({
+      rule: 'over-group-total',
+      detail: `the group spends ${cost.totalVnd} VND, above the group total ${ctx.groupTotalVnd} VND`,
+    });
   }
   return violations;
 }
