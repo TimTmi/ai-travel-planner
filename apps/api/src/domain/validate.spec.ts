@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
 import { validate, type ValidationContext } from './validate';
-import type { Stop } from './types';
+import type { HourlyWeather, Stop } from './types';
 
 const catalog = fixtureCatalog();
 
@@ -10,6 +10,9 @@ const catalog = fixtureCatalog();
 const MON = '2026-12-07';
 const SAT = '2026-12-12';
 const SUN = '2026-12-13';
+const NEW_YEAR_EVE = '2026-12-31';
+/** Friday, a public holiday, with 80% rain from 14:00 to 16:00 in the fixture's weather. */
+const NEW_YEAR = '2027-01-01';
 
 /** A stop at `placeId` on `date`, from `start` to `end` ("HH:MM", may pass 24). */
 function stop(
@@ -399,6 +402,133 @@ describe('validate', () => {
       const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1', 'p128-m99'] })];
       expect(check(stops, { capsVnd: [35000] })).toEqual([
         { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p128 has no item p128-m99' },
+      ]);
+    });
+  });
+
+  describe('rule 5: no outdoor stop in an hour with more than 60% chance of rain', () => {
+    /** The fixture's weather.json as rows: 40% from 13:00 to 17:00, 80% on New Year 14:00–16:00. */
+    const FORECAST: HourlyWeather[] = [NEW_YEAR_EVE, NEW_YEAR, '2027-01-02'].flatMap((date) =>
+      Array.from({ length: 24 }, (_, hour) => ({
+        date,
+        hour,
+        rainChancePct:
+          date === NEW_YEAR && hour >= 14 && hour <= 16 ? 80 : hour >= 13 && hour <= 17 ? 40 : 0,
+      })),
+    );
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reports p016 (outdoor) from 14:00 to 16:00 on New Year, naming the hour and the chance', () => {
+      expect(
+        check([stop('p016', NEW_YEAR, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2027-01-01 14:00 has 80% rain' },
+      ]);
+    });
+
+    it('reports p037 from 14:30 to 15:10: the stop covers hours 14 and 15', () => {
+      expect(
+        check([stop('p037', NEW_YEAR, '14:30', '15:10', { m1: ['p037-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p037 is outdoor; 2027-01-01 14:00 has 80% rain' },
+      ]);
+    });
+
+    it('accepts p016 from 13:00 to 14:00 (40%) and reports p098 from 16:00 to 17:00 (hour 16 is 80%)', () => {
+      expect(
+        check([stop('p016', NEW_YEAR, '13:00', '14:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+      expect(
+        check([stop('p098', NEW_YEAR, '16:00', '17:00', { m1: ['p098-m3'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p098 is outdoor; 2027-01-01 16:00 has 80% rain' },
+      ]);
+    });
+
+    it('accepts an indoor stop in the rain: p001 from 14:00 to 16:00 on New Year', () => {
+      expect(
+        check([stop('p001', NEW_YEAR, '14:00', '16:00', { m1: ['p001-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('accepts p016 on New Year’s Eve at the same hours (40%)', () => {
+      expect(
+        check([stop('p016', NEW_YEAR_EVE, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('reports above 60% only: 60% passes, 61% fails', () => {
+      const at = (pct: number) => [{ date: SAT, hour: 10, rainChancePct: pct }];
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
+      expect(check(stops, { weather: at(60) })).toEqual([]);
+      expect(check(stops, { weather: at(61) })).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 10:00 has 61% rain' },
+      ]);
+    });
+
+    it('does not read the hour the stop ends in: 14:00–16:00 covers 14 and 15, not 16', () => {
+      const weather = [{ date: SAT, hour: 16, rainChancePct: 90 }];
+      expect(
+        check([stop('p016', SAT, '14:00', '16:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([]);
+    });
+
+    it('names the worst covered hour when several are above 60%', () => {
+      const weather = [
+        { date: SAT, hour: 14, rainChancePct: 70 },
+        { date: SAT, hour: 15, rainChancePct: 90 },
+        { date: SAT, hour: 16, rainChancePct: 70 },
+      ];
+      expect(
+        check([stop('p016', SAT, '13:00', '17:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 15:00 has 90% rain' },
+      ]);
+    });
+
+    it('reads the next date’s hours for a stop past 24:00 on the evening’s date', () => {
+      const weather = [
+        { date: NEW_YEAR_EVE, hour: 1, rainChancePct: 0 },
+        { date: NEW_YEAR, hour: 1, rainChancePct: 80 },
+      ];
+      expect(
+        check([stop('p098', NEW_YEAR_EVE, '25:00', '26:00', { m1: ['p098-m3'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p098 is outdoor; 2027-01-01 01:00 has 80% rain' },
+      ]);
+    });
+
+    it('does not check an hour with no weather row: past the forecast, there is no check', () => {
+      expect(
+        check([stop('p016', '2027-01-10', '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('checks a row for 2027-01-01 whatever today’s date is: the forecast source sets the window', () => {
+      vi.useFakeTimers({ now: new Date('2027-03-01T05:00:00Z') });
+      expect(
+        check([stop('p016', NEW_YEAR, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2027-01-01 14:00 has 80% rain' },
       ]);
     });
   });
