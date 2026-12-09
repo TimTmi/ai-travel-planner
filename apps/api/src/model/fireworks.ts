@@ -18,6 +18,9 @@ export const FIREWORKS_URL = 'https://api.fireworks.ai/inference/v1/chat/complet
 /** The part of `fetch` the client uses. Tests pass a fake one, so no test reaches Fireworks. */
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
+/** How much of the provider's explanation of a 4xx is kept. */
+const DETAIL_LENGTH = 300;
+
 // Only the fields we read; anything else in the reply (reasoning_content, ids, …) is ignored.
 const wireReply = z.object({
   choices: z
@@ -44,6 +47,8 @@ const wireReply = z.object({
   }),
 });
 
+const wireError = z.object({ error: z.object({ message: z.string() }) });
+
 const FINISH_REASONS: readonly string[] = ['stop', 'tool_calls', 'length'];
 
 export class FireworksModelClient implements ModelClient {
@@ -57,16 +62,31 @@ export class FireworksModelClient implements ModelClient {
   }
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    const response = await this.fetch(FIREWORKS_URL, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.apiKey}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(requestBody(request)),
-      signal,
-    });
-    const text = await response.text();
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.fetch(FIREWORKS_URL, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${this.apiKey}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(requestBody(request)),
+        signal,
+      });
+      // Reading the body is part of the call: the signal can cut it too.
+      text = await response.text();
+    } catch (error) {
+      if (signal.aborted) throw new ModelError('aborted', 'The model call was aborted');
+      throw new ModelError('network', 'The model service did not answer', { cause: error });
+    }
+
+    if (!response.ok) {
+      throw new ModelError('http', `The model service answered HTTP ${response.status}`, {
+        status: response.status,
+        providerDetail: response.status < 500 ? this.providerDetail(text) : undefined,
+      });
+    }
 
     let json: unknown;
     try {
@@ -75,6 +95,19 @@ export class FireworksModelClient implements ModelClient {
       throw new ModelError('bad-response', 'The model reply is not JSON');
     }
     return parseReply(json);
+  }
+
+  /** The provider's `error.message`, without the key, then cut short (in that order, so no part of the key survives the cut). */
+  private providerDetail(text: string): string | undefined {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const parsed = wireError.safeParse(json);
+    if (!parsed.success) return undefined;
+    return parsed.data.error.message.split(this.apiKey).join('[redacted]').slice(0, DETAIL_LENGTH);
   }
 }
 
