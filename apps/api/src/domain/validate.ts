@@ -17,6 +17,8 @@ import {
 // violation upstream. Details carry place ids, item ids and member labels only, never a name.
 
 const DAY = 1440;
+/** Rule 5: an outdoor stop is refused when the chance of rain for a covered hour is above this. */
+const RAIN_LIMIT_PCT = 60;
 
 export interface ValidationContext {
   /** The run's memberMap labels: who may hold items, and who needs a ticket at a ticketed place. */
@@ -39,6 +41,7 @@ export interface ValidationContext {
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
   const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
+  const rain = new Map(ctx.weather.map((w) => [hourKey(w.date, w.hour), w.rainChancePct]));
   const violations: Violation[] = [];
 
   schedule.stops.forEach((stop, stopIndex) => {
@@ -76,6 +79,18 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     // Rule 2.
     if (!isOpenDuring(place, stop.date, stop.start, stop.end)) {
       violations.push({ rule: 'closed', stopIndex, detail: closedDetail(place, stop) });
+    }
+
+    // Rule 5.
+    if (place.indoorOutdoor === 'outdoor') {
+      const worst = worstRainHour(stop, rain);
+      if (worst && worst.pct > RAIN_LIMIT_PCT) {
+        violations.push({
+          rule: 'rain',
+          stopIndex,
+          detail: `${place.id} is outdoor; ${worst.date} ${formatClock(worst.hour * 60)} has ${worst.pct}% rain`,
+        });
+      }
     }
   });
 
@@ -160,10 +175,38 @@ function spendingViolations(schedule: Schedule, ctx: ValidationContext): Violati
   return violations;
 }
 
+/**
+ * Rule 5's worst covered hour that has a weather row. A stop covers the hours holding its minutes
+ * `start` to `end - 1`: 14:30–15:10 covers 14 and 15, 14:00–16:00 covers 14 and 15. A minute past
+ * 24:00 reads the next date's hours.
+ */
+function worstRainHour(
+  stop: Stop,
+  rain: ReadonlyMap<string, number>,
+): { date: string; hour: number; pct: number } | undefined {
+  let worst: { date: string; hour: number; pct: number } | undefined;
+  for (let h = Math.floor(stop.start / 60); h <= Math.floor((stop.end - 1) / 60); h++) {
+    const date = addDays(stop.date, Math.floor(h / 24));
+    const hour = h % 24;
+    const pct = rain.get(hourKey(date, hour));
+    if (pct !== undefined && (!worst || pct > worst.pct)) worst = { date, hour, pct };
+  }
+  return worst;
+}
+
+function hourKey(date: string, hour: number): string {
+  return `${date} ${hour}`;
+}
+
 /** Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. */
 function dayNumber(date: string): number {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   return Date.UTC(y, m - 1, d) / (DAY * 60_000);
+}
+
+function addDays(date: string, days: number): string {
+  if (days === 0) return date;
+  return new Date((dayNumber(date) + days) * DAY * 60_000).toISOString().slice(0, 10);
 }
 
 /** By rule (VIOLATION_RULES order), then stop (none first), then member number; else as found. */
