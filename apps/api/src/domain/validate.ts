@@ -8,6 +8,7 @@ import {
   type HourlyWeather,
   type MemberLabel,
   type Place,
+  type PlanRequest,
   type Schedule,
   type Stop,
   type Violation,
@@ -149,6 +150,20 @@ export function checkPins(
   });
   return violations;
 }
+
+/**
+ * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A draft
+ * with no stop, or a stop outside the dates and hours asked for, sends the agent into a repair
+ * round: validate() alone accepts both.
+ */
+/* eslint-disable @typescript-eslint/no-unused-vars -- stub until the code commit */
+export function checkRequest(
+  schedule: Schedule,
+  request: Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd'>,
+): Violation[] {
+  throw new Error('not implemented');
+}
+/* eslint-enable @typescript-eslint/no-unused-vars */
 
 /**
  * Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". A period of
