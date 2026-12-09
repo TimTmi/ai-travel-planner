@@ -125,6 +125,17 @@ describe('validate', () => {
         { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
       ]);
     });
+
+    it('reports m9 at every stop where it appears', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: [] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m2'], m9: [] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+        { rule: 'schema', stopIndex: 1, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
   });
 
   describe('rule 2: every stop is within opening hours', () => {
@@ -146,6 +157,16 @@ describe('validate', () => {
 
     it('accepts a visit at p002 that ends at the start of the midday break', () => {
       expect(check([stop('p002', SAT, '09:00', '11:30', { m1: ['p002-m1'] })])).toEqual([]);
+    });
+
+    it('reports a visit at p002 that runs one minute into the midday break', () => {
+      expect(check([stop('p002', SAT, '09:00', '11:31', { m1: ['p002-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p002 is open 08:00–11:30, 13:00–17:00 on Sat; the visit is 09:00–11:31',
+        },
+      ]);
     });
 
     it('accepts a stop past 24:00 on the evening’s date while p053 is still open (until 25:00)', () => {
@@ -223,6 +244,16 @@ describe('validate', () => {
           stopIndex: 0,
           detail: 'p001 to p098 takes 11 min, the gap is 10 min',
         },
+      ]);
+    });
+
+    it('keeps schedule order for two stops that start at the same time', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p001', SAT, '09:00', '09:30', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p001 starts 60 min before p128 ends' },
       ]);
     });
 
@@ -441,6 +472,18 @@ describe('validate', () => {
       ]);
     });
 
+    it('reads the last, partly covered hour: 14:30–15:10 with rain only at 15:00', () => {
+      const weather = [
+        { date: SAT, hour: 14, rainChancePct: 40 },
+        { date: SAT, hour: 15, rainChancePct: 80 },
+      ];
+      expect(
+        check([stop('p016', SAT, '14:30', '15:10', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 15:00 has 80% rain' },
+      ]);
+    });
+
     it('accepts p016 from 13:00 to 14:00 (40%) and reports p098 from 16:00 to 17:00 (hour 16 is 80%)', () => {
       expect(
         check([stop('p016', NEW_YEAR, '13:00', '14:00', { m1: ['p016-m1'] })], {
@@ -567,6 +610,11 @@ describe('validate', () => {
 
     it('asks nothing at a place with no ticket price: p128 with no item', () => {
       expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })])).toEqual([]);
+    });
+
+    it('asks no ticket at a free place that sells a 0 VND ticket item: p016, nothing for m2', () => {
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([]);
     });
 
     it('does not check a member who joined after the run: they have no label', () => {
