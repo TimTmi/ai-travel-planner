@@ -13,8 +13,9 @@ import {
 } from './types';
 
 // The backend validator (A3): plain code, no model. The agent's validate_plan tool, PUT and Save
-// all call validate(). Its input has already passed parseSchedule: a parse failure is a 'schema'
-// violation upstream. Details carry place ids, item ids and member labels only, never a name.
+// all call validate(); the agent's drafts also go through checkPins(), never Save (plan-runs.md §1).
+// Its input has already passed parseSchedule: a parse failure is a 'schema' violation upstream.
+// Details carry place ids, item ids and member labels only, never a name.
 
 const DAY = 1440;
 /** Rule 5: an outdoor stop is refused when the chance of rain for a covered hour is above this. */
@@ -118,16 +119,34 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   return violations.sort(byOrder);
 }
 
-/* eslint-disable @typescript-eslint/no-unused-vars -- a stub for the red commit; the code replaces it */
-/** The pin/removal check, on agent drafts only (never PUT or Save). */
+/**
+ * The pin/removal check, on agent drafts only (never PUT or Save: the user may remove a pinned
+ * place by hand). A violation sends the agent into a repair round.
+ */
 export function checkPins(
   schedule: Schedule,
   pins: readonly string[],
   removals: readonly string[],
 ): Violation[] {
-  throw new Error('not implemented');
+  const present = new Set(schedule.stops.map((stop) => stop.placeId));
+  const removed = new Set(removals);
+  const violations: Violation[] = pins
+    .filter((placeId) => !present.has(placeId))
+    .map((placeId) => ({
+      rule: 'pin-missing',
+      detail: `pinned ${placeId} is not in the schedule`,
+    }));
+  schedule.stops.forEach((stop, stopIndex) => {
+    if (removed.has(stop.placeId)) {
+      violations.push({
+        rule: 'removed-present',
+        stopIndex,
+        detail: `removed ${stop.placeId} is in the schedule`,
+      });
+    }
+  });
+  return violations;
 }
-/* eslint-enable @typescript-eslint/no-unused-vars */
 
 /** Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". */
 function closedDetail(place: Place, stop: Stop): string {
