@@ -33,6 +33,24 @@ describe('checkProposal', () => {
     expect(checkProposal(answer(), request, catalog).issues).toEqual([]);
   });
 
+  it('accepts a group of any size: 21 members, each scored', () => {
+    const labels = Array.from({ length: 21 }, (_, i) => `m${i + 1}` as const);
+    const big = {
+      dates: [SAT],
+      members: labels.map((label) => ({ label, capVnd: null, interests: [] })),
+    };
+    const places = PLACES.slice(0, 8);
+
+    const result = checkProposal(
+      { ...answer(places), candidates: places.map((id) => candidate(id, labels)) },
+      big,
+      catalog,
+    );
+
+    expect(result.issues).toEqual([]);
+    expect(result.proposal?.candidates[0]?.scores).toHaveLength(21);
+  });
+
   it('refuses fewer than 8 places, and keeps them', () => {
     const result = checkProposal(answer(PLACES.slice(0, 7)), request, catalog);
     expect(result.issues).toEqual(['candidates: 7 places, expected 8 to 12']);

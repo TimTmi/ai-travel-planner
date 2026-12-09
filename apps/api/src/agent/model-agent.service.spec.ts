@@ -313,9 +313,11 @@ describe('the tool-call limit: 12 over the whole run', () => {
     expect(result.candidates).toHaveLength(7);
   });
 
-  it('runs the calls of a reply up to the 12th, and neither runs nor records the rest', async () => {
+  it('runs the calls of a reply up to the 12th, answers the rest unrun and unrecorded, then asks for the answer', async () => {
     const run = vi.fn();
-    const { service } = setup([toolCalls(...looks(10)), toolCalls(...looks(4))], {
+    const first = toolCalls(...looks(10));
+    const second = toolCalls(...looks(4));
+    const { service, model } = setup([first, second, answer(proposalJson())], {
       tools: [lookTool([], run)],
     });
 
@@ -325,8 +327,53 @@ describe('the tool-call limit: 12 over the whole run', () => {
     expect(result.trace.toolCalls.map((r) => r.seq)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
-    expect(result.warning?.limit).toBe('tool-calls');
-    expect(result.warning?.message).toContain('2 more were not made');
+    expect(result.usage.toolCalls).toBe(12);
+    expect(result.warning).toBeUndefined();
+    expect(result.candidates).toHaveLength(8);
+    const last = model.requests[2];
+    expect(last?.tools).toEqual([]);
+    // Every call id of a reply gets its tool message, as the model's API expects.
+    const answered = last?.messages.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : []));
+    expect(answered).toEqual([...first.toolCalls, ...second.toolCalls].map((c) => c.id));
+    const notRun = JSON.stringify({ error: 'not run: the limit of 12 tool calls was reached' });
+    expect(last?.messages.slice(-3)).toEqual([
+      { role: 'tool', toolCallId: second.toolCalls[2]?.id, content: notRun },
+      { role: 'tool', toolCallId: second.toolCalls[3]?.id, content: notRun },
+      { role: 'user', content: 'You have no tool calls left. Give your final answer now.' },
+    ]);
+  });
+
+  it('does the same in stage 2, from the calls stage 1 left', async () => {
+    const run = vi.fn();
+    const { service, model } = setup([toolCalls(...looks(3)), answer(day())], {
+      tools: [lookTool([], run)],
+    });
+
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 10 }));
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(draft.trace.toolCalls.map((r) => r.seq)).toEqual([11, 12]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(model.requests[1]?.tools).toEqual([]);
+  });
+
+  it('records a call to a tool that is not there, even when the run has no tools at all', async () => {
+    const { service } = setup([toolCalls(look()), answer(proposalJson())], { tools: [] });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.toolCalls).toEqual([
+      {
+        seq: 1,
+        tool: 'look',
+        args: '{"placeId":"p001"}',
+        ok: false,
+        error: 'unknown tool "look"; the tools are: none',
+        durationMs: 0,
+      },
+    ]);
+    expect(result.warning).toBeUndefined();
   });
 
   it('counts rejected calls: an unknown tool and bad arguments use the budget too', async () => {
@@ -834,6 +881,48 @@ describe('records: every tool call as the model made it', () => {
     };
     expect(opening.role).toBe('user');
     expect(opening.content).toContain(JSON.stringify(REQUEST));
+  });
+});
+
+describe('what reaches the model: the fields it needs, by name', () => {
+  it('sends none of the other fields a request or a proposal may carry, nor the session', async () => {
+    const request = {
+      ...REQUEST,
+      groupId: 'group-secret',
+      start: { placeId: 'p001', note: 'Home of Nguyen Van An' },
+      members: REQUEST.members.map((m, i) => ({
+        ...m,
+        userId: `account-${i}`,
+        email: `member${i}@example.com`,
+        name: 'Nguyen Van An',
+      })),
+    } as PlanRequest;
+    const input = buildInput({ request });
+    const proposal = {
+      ...input.proposal,
+      candidates: input.proposal.candidates.map((c) => ({
+        ...c,
+        runId: 'run-secret',
+        scores: c.scores.map((score) => ({ ...score, userId: 'account-of-scorer' })),
+      })),
+      frame: input.proposal.frame.map((slot) => ({ ...slot, groupId: 'group-secret' })),
+    };
+    const { service } = setup([answer(proposalJson()), answer(day())]);
+
+    const stage1 = await service.propose(SESSION, request);
+    const stage2 = await service.build(SESSION, { ...input, proposal });
+
+    const prompts = [...stage1.trace.prompts, ...stage2.trace.prompts].join('\n');
+    const secrets = ['account-', '@example.com', 'Nguyen Van An', 'group-secret', 'run-secret'];
+    for (const secret of [...secrets, SESSION.userId, SESSION.groupId, SESSION.runId]) {
+      expect(prompts).not.toContain(secret);
+    }
+    const opening = (prompts: string[]) =>
+      (JSON.parse(prompts[1] ?? '{}') as { content: string }).content;
+    expect(opening(stage1.trace.prompts)).toContain(JSON.stringify(REQUEST));
+    expect(opening(stage2.trace.prompts)).toContain(JSON.stringify(REQUEST));
+    const { candidates, frame } = proposalJson();
+    expect(opening(stage2.trace.prompts)).toContain(JSON.stringify({ candidates, frame }));
   });
 });
 

@@ -66,6 +66,56 @@ describe('the tool seam', () => {
   });
 });
 
+describe('the tool seam: every object inside the arguments', () => {
+  const filters = z.strictObject({ district: z.string() });
+
+  it('defines a tool whose objects are strict at every level, and refuses a nested userId', async () => {
+    const run = vi.fn();
+    const tool = defineTool({
+      name: 'search',
+      description: 'Searches.',
+      args: z.strictObject({ filters, near: z.array(z.strictObject({ placeId: z.string() })) }),
+      run,
+    });
+
+    const outcome = await dispatchToolCall(
+      [tool],
+      call('search', '{"filters":{"district":"1","userId":"other"},"near":[]}'),
+      SESSION,
+      live(),
+    );
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: 'invalid arguments: filters: Unrecognized key: "userId"',
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tool with an object anywhere inside its arguments that lets unknown keys through', () => {
+    const nested = [
+      z.strictObject({ filters: z.object({ district: z.string() }) }),
+      z.strictObject({ near: z.array(z.object({ placeId: z.string() })).optional() }),
+      z.strictObject({ where: z.union([filters, z.looseObject({ ward: z.string() })]) }),
+      z.strictObject({ byPlace: z.record(z.string(), z.object({ n: z.int() })).nullable() }),
+    ];
+    for (const args of nested) {
+      expect(() =>
+        defineTool({ name: 'nested', description: 'Would drop a userId.', args, run: () => null }),
+      ).toThrow(
+        'Tool nested: its arguments must be a z.strictObject, objects inside them included',
+      );
+    }
+  });
+
+  it('refuses a tool whose arguments JSON Schema cannot describe, before any run', () => {
+    const args = z.strictObject({ limit: z.string().transform(Number) });
+    expect(() =>
+      defineTool({ name: 'odd', description: 'Transforms.', args, run: () => null }),
+    ).toThrow('Tool odd: its arguments cannot be written as JSON Schema');
+  });
+});
+
 describe('dispatchToolCall', () => {
   it('runs the handler with the checked arguments and the caller’s session, and sends JSON', async () => {
     const { tool, run } = echoTool();
