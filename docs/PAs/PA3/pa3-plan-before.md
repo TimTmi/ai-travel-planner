@@ -220,6 +220,7 @@ Tests first, with `FakeModel` and a fake clock, no network:
 ### A7 · Weather source (Wed)
 
 - `WeatherSource` with two implementations: Open-Meteo live (hourly precipitation probability for Ho Chi Minh City, 7 days, cached ~1 h) for the deployment, and a file source for tests and the CLI (the CLI must read weather from the data folder, not the live forecast). `data/` has no weather file, so the file format is our own fixture format for now and becomes the kit's when it arrives (after plan, T1.6). Public holidays: the committed list of D9.
+- Request `forecast_days=7` and no `past_days`. The validator checks every hour that has a row and has no clock of its own (A3), so this request is what keeps rule 5 to the 7-day forecast.
 
 ### A8 · Run log and the no-PII check (Wed)
 
