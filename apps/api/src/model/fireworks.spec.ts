@@ -356,3 +356,148 @@ describe('FireworksModelClient: the key and the network', () => {
     await expect(fetch('http://127.0.0.1:9/')).rejects.toThrow('Tests make no network calls');
   });
 });
+
+/** A fetch that behaves like the real one with its signal: it fails as soon as the signal fires. */
+function hangingFetch(init: RequestInit): Promise<Response> {
+  return new Promise((_, reject) => {
+    const signal = init.signal;
+    // Real fetch rejects with the signal's reason (a DOMException, which is an Error).
+    const fail = () =>
+      reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'));
+    if (signal?.aborted) return fail();
+    signal?.addEventListener('abort', fail, { once: true });
+  });
+}
+
+describe('FireworksModelClient: errors', () => {
+  it('passes the caller’s signal to fetch', async () => {
+    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const signal = live();
+    await model.complete(ask(), signal);
+
+    expect(sent[0]?.init.signal).toBe(signal);
+  });
+
+  it('is aborted when the signal has already fired', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { model } = client(hangingFetch);
+
+    expect((await failure(model, controller.signal)).kind).toBe('aborted');
+  });
+
+  it.each([
+    ['an abort', undefined],
+    ['a deadline (TimeoutError)', new DOMException('The operation timed out.', 'TimeoutError')],
+  ])('is aborted when the signal fires during the call: %s', async (_, reason) => {
+    const controller = new AbortController();
+    const { model } = client(hangingFetch);
+    const pending = failure(model, controller.signal);
+    controller.abort(reason);
+
+    expect((await pending).kind).toBe('aborted');
+  });
+
+  it('is aborted when the signal fires while the body is still arriving', async () => {
+    const controller = new AbortController();
+    let headersSent!: () => void;
+    const arrived = new Promise<void>((resolve) => (headersSent = resolve));
+    const { model } = client((init) => {
+      headersSent();
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('{"choices":'));
+          init.signal?.addEventListener('abort', () => stream.error(init.signal?.reason), {
+            once: true,
+          });
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    const pending = failure(model, controller.signal);
+    await arrived;
+    controller.abort();
+
+    expect((await pending).kind).toBe('aborted');
+  });
+
+  it('is a network error when fetch fails without an abort, and keeps the cause', async () => {
+    const cause = new TypeError('fetch failed');
+    const { model } = client(() => Promise.reject(cause));
+    const error = await failure(model);
+
+    expect(error.kind).toBe('network');
+    expect(error.cause).toBe(cause);
+    expect(error.name).toBe('ModelError');
+    expect(error).toBeInstanceOf(Error);
+  });
+
+  it.each([400, 401, 403, 404, 413, 429, 500, 502, 503])(
+    'is an http error with status %i, and its message holds no key, body or prompt',
+    async (status) => {
+      const { model } = client(() =>
+        json({ error: { message: `Rejected ${PROMPT} with key ${KEY}` }, body: PROMPT }, status),
+      );
+      const error = await failure(model);
+
+      expect(error.kind).toBe('http');
+      expect(error.status).toBe(status);
+      expect(error.message).toContain(String(status));
+      expect(error.message).not.toContain(KEY);
+      expect(error.message).not.toContain(PROMPT);
+      expect(error.message).not.toContain('Rejected');
+    },
+  );
+
+  it("keeps the provider's explanation of a 4xx apart from the message", async () => {
+    const { model } = client(() =>
+      json(
+        {
+          error: {
+            object: 'error',
+            type: 'invalid_request_error',
+            message: 'Invalid schema for function search_places',
+          },
+        },
+        400,
+      ),
+    );
+    const error = await failure(model);
+
+    expect(error.providerDetail).toBe('Invalid schema for function search_places');
+    expect(error.message).not.toContain('search_places');
+  });
+
+  it.each<[string, () => Response]>([
+    ['a 5xx', () => json({ error: { message: 'upstream overloaded' } }, 503)],
+    ['a 4xx body that is not JSON', () => new Response('Too Many Requests', { status: 429 })],
+    ['a 4xx whose error is a string', () => json({ error: 'quota exceeded' }, 429)],
+    ['a 4xx with no error', () => json({ detail: 'quota exceeded' }, 429)],
+  ])('has no provider detail for %s', async (_, response) => {
+    expect((await failure(client(response).model)).providerDetail).toBeUndefined();
+  });
+
+  it('removes the key from the provider detail', async () => {
+    const { model } = client(() =>
+      json({ error: { message: `Invalid API key ${KEY}, and again ${KEY}.` } }, 401),
+    );
+    const error = await failure(model);
+
+    expect(error.providerDetail).toBe('Invalid API key [redacted], and again [redacted].');
+    expect(error.message).not.toContain(KEY);
+  });
+
+  it('cuts the provider detail to 300 characters', async () => {
+    const { model } = client(() => json({ error: { message: 'x'.repeat(400) } }, 400));
+
+    expect((await failure(model)).providerDetail).toBe('x'.repeat(300));
+  });
+
+  it('removes the key before cutting, so no part of a key across the cut survives', async () => {
+    const { model } = client(() => json({ error: { message: `${'x'.repeat(290)}${KEY}` } }, 401));
+    const detail = (await failure(model)).providerDetail;
+
+    expect(detail).toBe(`${'x'.repeat(290)}[redacted]`);
+    expect(detail).not.toContain(KEY.slice(0, 6));
+  });
+});
