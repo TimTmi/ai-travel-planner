@@ -7,6 +7,7 @@ import type { Stop } from './types';
 const catalog = fixtureCatalog();
 
 // Vietnam calendar dates.
+const MON = '2026-12-07';
 const SAT = '2026-12-12';
 
 /** A stop at `placeId` on `date`, from `start` to `end` ("HH:MM", may pass 24). */
@@ -122,6 +123,46 @@ describe('validate', () => {
     });
   });
 
+  describe('rule 2: every stop is within opening hours', () => {
+    it('reports p002 on a Monday, when it is closed all day', () => {
+      expect(check([stop('p002', MON, '09:00', '10:00', { m1: ['p002-m1'] })])).toEqual([
+        { rule: 'closed', stopIndex: 0, detail: 'p002 is closed on Mon' },
+      ]);
+    });
+
+    it('reports a visit across p002’s midday break, naming the day’s hours and the visit', () => {
+      expect(check([stop('p002', SAT, '11:00', '13:30', { m1: ['p002-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p002 is open 08:00–11:30, 13:00–17:00 on Sat; the visit is 11:00–13:30',
+        },
+      ]);
+    });
+
+    it('accepts a visit at p002 that ends at the start of the midday break', () => {
+      expect(check([stop('p002', SAT, '09:00', '11:30', { m1: ['p002-m1'] })])).toEqual([]);
+    });
+
+    it('accepts a stop past 24:00 on the evening’s date while p053 is still open (until 25:00)', () => {
+      expect(check([stop('p053', SAT, '24:00', '25:00', { m1: ['p053-m3'] })])).toEqual([]);
+    });
+
+    it('reports a stop past 24:00 at p053 that runs after it closes at 25:00', () => {
+      expect(check([stop('p053', SAT, '24:30', '25:30', { m1: ['p053-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p053 is open 09:30–25:00 on Sat; the visit is 24:30–25:30',
+        },
+      ]);
+    });
+
+    it('accepts p098 from 25:00 to 26:00 on the evening’s date (open 14:00–26:00)', () => {
+      expect(check([stop('p098', SAT, '25:00', '26:00', { m1: ['p098-m3'] })])).toEqual([]);
+    });
+  });
+
   describe("the rubric's attacks: each refused with its rule named", () => {
     // A valid Saturday for two members; m1 has no cap of their own, m2's cap is 300,000.
     // m1 spends 60,000 + 35,000 + 120,000 = 215,000; m2 0 + 45,000 + 120,000 = 165,000.
@@ -154,6 +195,10 @@ describe('validate', () => {
       const stops = day();
       stops[1] = { ...stops[1]!, items: { m1: ['p128-m42'], m2: ['p128-m3'] } };
       expect(rules(stops)).toEqual(['unknown-item']);
+    });
+
+    it('refuses a closed place: closed (p002 on a Monday)', () => {
+      expect(rules(day(MON, 'p002'))).toEqual(['closed']);
     });
   });
 });
