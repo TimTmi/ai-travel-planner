@@ -9,6 +9,7 @@ const catalog = fixtureCatalog();
 // Vietnam calendar dates.
 const MON = '2026-12-07';
 const SAT = '2026-12-12';
+const SUN = '2026-12-13';
 
 /** A stop at `placeId` on `date`, from `start` to `end` ("HH:MM", may pass 24). */
 function stop(
@@ -163,6 +164,137 @@ describe('validate', () => {
     });
   });
 
+  describe('rule 3: the motorbike time from the previous stop fits the gap', () => {
+    it('reports p001 → p098 with a 10-minute gap: it takes 11 minutes that way', () => {
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 1,
+          detail: 'p001 to p098 takes 11 min, the gap is 10 min',
+        },
+      ]);
+    });
+
+    it('accepts p098 → p001 with the same 10-minute gap: the matrix is by direction (9 minutes)', () => {
+      const stops = [
+        stop('p098', SAT, '14:00', '15:00', { m1: ['p098-m3'] }),
+        stop('p001', SAT, '15:10', '16:00', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('accepts p001 → p098 with exactly the 11 minutes it takes', () => {
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p098', SAT, '14:11', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('reports p023 (Củ Chi, over an hour from anywhere) followed by p001 after 30 minutes', () => {
+      const stops = [
+        stop('p023', SAT, '09:00', '11:00', { m1: ['p023-m1'] }),
+        stop('p001', SAT, '11:30', '12:30', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 1,
+          detail: 'p023 to p001 takes 67 min, the gap is 30 min',
+        },
+      ]);
+    });
+
+    it('checks stops in time order, not schedule order, and names the arriving stop', () => {
+      const stops = [
+        stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 0,
+          detail: 'p001 to p098 takes 11 min, the gap is 10 min',
+        },
+      ]);
+    });
+
+    it('checks stops on different dates too: p053 until 25:00 Saturday, p016 at 01:05 Sunday', () => {
+      const stops = [
+        stop('p053', SAT, '23:00', '25:00', { m1: ['p053-m3'] }),
+        stop('p016', SUN, '01:05', '02:00', { m1: ['p016-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p053 to p016 takes 8 min, the gap is 5 min' },
+      ]);
+    });
+
+    it('accepts the next morning after an evening stop: the night is the gap', () => {
+      const stops = [
+        stop('p001', SAT, '16:00', '17:00', { m1: ['p001-m1'] }),
+        stop('p002', SUN, '08:00', '09:00', { m1: ['p002-m1'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('reports a stop that starts before the previous one ends', () => {
+      const stops = [
+        stop('p001', SAT, '09:00', '10:00', { m1: ['p001-m1'] }),
+        stop('p128', SAT, '09:30', '10:30', { m1: ['p128-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p128 starts 30 min before p001 ends' },
+      ]);
+    });
+
+    it('accepts the same place twice back to back (0 minutes), but not overlapping', () => {
+      const backToBack = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m2'] }),
+      ];
+      expect(check(backToBack)).toEqual([]);
+      const overlapping = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p128', SAT, '09:50', '11:00', { m1: ['p128-m2'] }),
+      ];
+      expect(check(overlapping)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p128 starts 10 min before p128 ends' },
+      ]);
+    });
+
+    it('reports a pair the matrix does not have, rather than passing a gap it cannot check', () => {
+      const noMatrix: ValidationContext['catalog'] = {
+        get: (id) => catalog.get(id),
+        item: (id) => catalog.item(id),
+        menu: (id) => catalog.menu(id),
+        travelMinutes: () => undefined,
+      };
+      const stops = [
+        stop('p001', SAT, '09:00', '10:00', { m1: ['p001-m1'] }),
+        stop('p128', SAT, '12:00', '13:00', { m1: ['p128-m1'] }),
+      ];
+      expect(check(stops, { catalog: noMatrix })).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'no travel time known from p001 to p128' },
+      ]);
+    });
+
+    it('checks neither leg next to an invented place, nor the leg that skips it (A → X → B)', () => {
+      // p001 → p098 takes 11 minutes and the whole gap is 6: still only unknown-place.
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p999', SAT, '14:01', '14:05', {}),
+        stop('p098', SAT, '14:06', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'unknown-place', stopIndex: 1, detail: 'no place p999' },
+      ]);
+    });
+  });
+
   describe("the rubric's attacks: each refused with its rule named", () => {
     // A valid Saturday for two members; m1 has no cap of their own, m2's cap is 300,000.
     // m1 spends 60,000 + 35,000 + 120,000 = 215,000; m2 0 + 45,000 + 120,000 = 165,000.
@@ -199,6 +331,12 @@ describe('validate', () => {
 
     it('refuses a closed place: closed (p002 on a Monday)', () => {
       expect(rules(day(MON, 'p002'))).toEqual(['closed']);
+    });
+
+    it('refuses a gap shorter than the travel time: travel-time (p001 → p128 takes 6 min)', () => {
+      const stops = day();
+      stops[1] = { ...stops[1]!, start: parseClock('11:03') };
+      expect(rules(stops)).toEqual(['travel-time']);
     });
   });
 });
