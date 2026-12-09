@@ -1,10 +1,14 @@
 import type { PlaceCatalog } from '../catalog/place-catalog';
+import { formatClock } from './clock';
 import { stopItem } from './cost';
+import { isOpenDuring, weekdayOf } from './opening-hours';
 import {
   VIOLATION_RULES,
   type HourlyWeather,
   type MemberLabel,
+  type Place,
   type Schedule,
+  type Stop,
   type Violation,
 } from './types';
 
@@ -66,9 +70,24 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
         }
       }
     }
+
+    // Rule 2.
+    if (!isOpenDuring(place, stop.date, stop.start, stop.end)) {
+      violations.push({ rule: 'closed', stopIndex, detail: closedDetail(place, stop) });
+    }
   });
 
   return violations.sort(byOrder);
+}
+
+/** Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". */
+function closedDetail(place: Place, stop: Stop): string {
+  const weekday = weekdayOf(stop.date);
+  const day = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  const periods = place.openingHours[weekday];
+  if (periods.length === 0) return `${place.id} is closed on ${day}`;
+  const hours = periods.map((p) => `${formatClock(p.opens)}–${formatClock(p.closes)}`).join(', ');
+  return `${place.id} is open ${hours} on ${day}; the visit is ${formatClock(stop.start)}–${formatClock(stop.end)}`;
 }
 
 /** By rule (VIOLATION_RULES order), then stop (none first), then member number; else as found. */

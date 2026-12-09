@@ -22,7 +22,7 @@ function covers(hours: WeeklyHours, weekday: Weekday, from: number, to: number):
 }
 
 /** The weekday of a YYYY-MM-DD calendar date, from the date itself, never the server's zone. */
-function weekdayOf(date: string): Weekday {
+export function weekdayOf(date: string): Weekday {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   // getUTCDay() counts from Sunday (0); WEEKDAYS starts on Monday.
   return WEEKDAYS[(new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7] as Weekday;
