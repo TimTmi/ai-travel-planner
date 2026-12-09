@@ -1,6 +1,12 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- a stub for the red commit; the code replaces it */
 import type { PlaceCatalog } from '../catalog/place-catalog';
-import type { HourlyWeather, MemberLabel, Schedule, Violation } from './types';
+import { stopItem } from './cost';
+import {
+  VIOLATION_RULES,
+  type HourlyWeather,
+  type MemberLabel,
+  type Schedule,
+  type Violation,
+} from './types';
 
 // The backend validator (A3): plain code, no model. The agent's validate_plan tool, PUT and Save
 // all call validate(). Its input has already passed parseSchedule: a parse failure is a 'schema'
@@ -23,7 +29,44 @@ export interface ValidationContext {
   weather: readonly HourlyWeather[];
 }
 
-/** Every violation of the six rules and the label check, in a fixed order. */
+/** Every violation of the six rules and the label check, in a fixed order (see `byOrder`). */
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
-  throw new Error('not implemented');
+  const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
+  const violations: Violation[] = [];
+
+  schedule.stops.forEach((stop, stopIndex) => {
+    // Rule 1. An unknown place is the stop's only violation: no other rule can read it.
+    const place = places[stopIndex];
+    if (!place) {
+      violations.push({ rule: 'unknown-place', stopIndex, detail: `no place ${stop.placeId}` });
+      return;
+    }
+    for (const member of ctx.labels) {
+      for (const itemId of stop.items[member] ?? []) {
+        if (!stopItem(ctx.catalog, stop, itemId)) {
+          violations.push({
+            rule: 'unknown-item',
+            stopIndex,
+            member,
+            detail: `${place.id} has no item ${itemId}`,
+          });
+        }
+      }
+    }
+  });
+
+  return violations.sort(byOrder);
+}
+
+/** By rule (VIOLATION_RULES order), then stop (none first), then member number; else as found. */
+function byOrder(a: Violation, b: Violation): number {
+  return (
+    VIOLATION_RULES.indexOf(a.rule) - VIOLATION_RULES.indexOf(b.rule) ||
+    (a.stopIndex ?? -1) - (b.stopIndex ?? -1) ||
+    memberNumber(a.member) - memberNumber(b.member)
+  );
+}
+
+function memberNumber(member: MemberLabel | undefined): number {
+  return member ? Number(member.slice(1)) : 0;
 }
