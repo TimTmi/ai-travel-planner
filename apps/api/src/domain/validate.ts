@@ -1,5 +1,5 @@
 import type { PlaceCatalog } from '../catalog/place-catalog';
-import { formatClock } from './clock';
+import { formatClock, parseClock } from './clock';
 import { computeCost, stopItem } from './cost';
 import { isOpenDuring, weekdayOf } from './opening-hours';
 import {
@@ -16,7 +16,8 @@ import {
 } from './types';
 
 // The backend validator (A3): plain code, no model. The agent's validate_plan tool, PUT and Save
-// all call validate(); the agent's drafts also go through checkPins(), never Save (plan-runs.md §1).
+// all call validate(); the agent's drafts also go through checkPins() and checkRequest(), never
+// PUT or Save (plan-runs.md §1).
 // Its input has already passed parseSchedule: a parse failure is a 'schema' violation upstream.
 // Details carry place ids, item ids and member labels only, never a name.
 
@@ -154,16 +155,31 @@ export function checkPins(
 /**
  * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A draft
  * with no stop, or a stop outside the dates and hours asked for, sends the agent into a repair
- * round: validate() alone accepts both.
+ * round: validate() alone accepts both. A stop past midnight is written on the day it belongs to
+ * ("25:00"), so every stop is compared with the same dayStart–dayEnd.
  */
-/* eslint-disable @typescript-eslint/no-unused-vars -- stub until the code commit */
 export function checkRequest(
   schedule: Schedule,
   request: Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd'>,
 ): Violation[] {
-  throw new Error('not implemented');
+  if (schedule.stops.length === 0) {
+    return [{ rule: 'no-stops', detail: 'the schedule has no stop' }];
+  }
+  const dates = new Set(request.dates);
+  const dayStart = parseClock(request.dayStart);
+  const dayEnd = parseClock(request.dayEnd);
+  const violations: Violation[] = [];
+  schedule.stops.forEach((stop, stopIndex) => {
+    let detail: string | undefined;
+    if (!dates.has(stop.date)) {
+      detail = `${stop.placeId} is on ${stop.date}, not a date of the request`;
+    } else if (stop.start < dayStart || stop.end > dayEnd) {
+      detail = `${stop.placeId} is ${span(stop.start, stop.end)}, outside the day ${span(dayStart, dayEnd)}`;
+    }
+    if (detail) violations.push({ rule: 'outside-request', stopIndex, detail });
+  });
+  return violations;
 }
-/* eslint-enable @typescript-eslint/no-unused-vars */
 
 /**
  * Rule 2's detail: the hours of the stop's weekday, or the contract's "closed on Mon". A period of
