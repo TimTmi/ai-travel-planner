@@ -63,7 +63,8 @@ export interface AgentUsage {
 export interface ToolCallRecord {
   seq: number;
   tool: string;
-  args: unknown;
+  /** The arguments exactly as the model wrote them: a JSON string, or text that is not JSON. */
+  args: string;
   ok: boolean;
   error?: string;
   durationMs: number;
