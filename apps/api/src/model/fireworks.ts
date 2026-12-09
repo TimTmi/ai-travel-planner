@@ -52,26 +52,36 @@ const wireError = z.object({ error: z.object({ message: z.string() }) });
 const FINISH_REASONS: readonly string[] = ['stop', 'tool_calls', 'length'];
 
 export class FireworksModelClient implements ModelClient {
-  private readonly apiKey: string;
-  private readonly fetch: Fetch;
+  // Private fields, not TypeScript `private`: they stay out of JSON.stringify and util.inspect, so
+  // logging the client (or anything holding it) never prints the key.
+  readonly #apiKey: string;
+  readonly #fetch: Fetch;
 
   constructor(options: { apiKey: string; fetch: Fetch }) {
-    if (!options.apiKey) throw new Error('FireworksModelClient needs an API key');
-    this.apiKey = options.apiKey;
-    this.fetch = options.fetch;
+    // fetch trims the header it sends, so the key is trimmed here too, or a key echoed by the
+    // provider would escape the redaction. Anything else outside visible ASCII would make fetch
+    // throw an error that quotes the header; the message here never quotes the key.
+    const apiKey = options.apiKey.trim();
+    if (!/^[\x21-\x7E]+$/.test(apiKey)) {
+      throw new Error('FireworksModelClient needs an API key of visible ASCII characters');
+    }
+    this.#apiKey = apiKey;
+    this.#fetch = options.fetch;
   }
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    // Outside the try: a request that cannot be serialised is our bug, not the service failing.
+    const body = JSON.stringify(requestBody(request));
     let response: Response;
     let text: string;
     try {
-      response = await this.fetch(FIREWORKS_URL, {
+      response = await this.#fetch(FIREWORKS_URL, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${this.apiKey}`,
+          authorization: `Bearer ${this.#apiKey}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify(requestBody(request)),
+        body,
         signal,
       });
       // Reading the body is part of the call: the signal can cut it too.
@@ -107,7 +117,7 @@ export class FireworksModelClient implements ModelClient {
     }
     const parsed = wireError.safeParse(json);
     if (!parsed.success) return undefined;
-    return parsed.data.error.message.split(this.apiKey).join('[redacted]').slice(0, DETAIL_LENGTH);
+    return parsed.data.error.message.split(this.#apiKey).join('[redacted]').slice(0, DETAIL_LENGTH);
   }
 }
 

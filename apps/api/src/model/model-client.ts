@@ -80,7 +80,8 @@ export class ModelError extends Error {
     message: string,
     options: { status?: number; providerDetail?: string; cause?: unknown } = {},
   ) {
-    super(message, { cause: options.cause });
+    // Only a real cause: `{ cause: undefined }` would add an empty `cause` to every error.
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.status = options.status;
     this.providerDetail = options.providerDetail;
   }
