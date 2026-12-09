@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { AgentSession } from './agent-service';
@@ -175,6 +176,28 @@ describe('dispatchToolCall', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it('leaves no listener on the run’s signal, whatever the handler did', async () => {
+    const signal = live();
+    const { tool } = echoTool();
+    const failing = toolRunning(() => {
+      throw new ToolError('no place p999');
+    });
+    const buggy = defineTool({
+      name: 'buggy',
+      description: 'Has a bug.',
+      args: z.strictObject({}),
+      run: () => Promise.reject(new TypeError('a bug')),
+    });
+
+    for (let i = 0; i < 20; i++) {
+      await dispatchToolCall([tool], call('echo', '{"placeId":"p001"}'), SESSION, signal);
+      await dispatchToolCall([failing], call('work', '{}'), SESSION, signal);
+      await dispatchToolCall([buggy], call('buggy', '{}'), SESSION, signal).catch(() => null);
+    }
+
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 
   it('does not run a handler once the deadline has passed', async () => {

@@ -244,6 +244,24 @@ describe('stage 1: propose', () => {
     expect(result.usage.repairRounds).toBe(2);
   });
 
+  it('reads a reply by its tool calls, never by its finish reason', async () => {
+    const run = vi.fn();
+    const { service } = setup(
+      [
+        { ...toolCalls(look()), text: 'Let me look first.', finishReason: 'stop' },
+        { ...answer(proposalJson()), finishReason: 'tool_calls' },
+      ],
+      { tools: [lookTool([], run)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result.trace.toolCalls).toHaveLength(1);
+    expect(result.candidates).toHaveLength(8);
+    expect(result.warning).toBeUndefined();
+  });
+
   it('proposes nothing when a limit comes before any proposal', async () => {
     const clock = new FakeClock();
     const { service } = setup([hangAndAdvance(clock, 90_000)], { clock });
@@ -633,6 +651,44 @@ describe('the time limit: 90 s over the whole run', () => {
     expect(result.usage.toolCalls).toBe(1);
   });
 
+  it('runs and records no call of a reply that came after the deadline', async () => {
+    const clock = new FakeClock();
+    const run = vi.fn();
+    const { service } = setup(
+      [
+        () => {
+          clock.advance(90_000);
+          return toolCalls(look());
+        },
+      ],
+      { clock, tools: [lookTool([], run)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(run).not.toHaveBeenCalled();
+    expect(result.trace.toolCalls).toEqual([]);
+    expect(result.usage.toolCalls).toBe(0);
+    expect(result.warning?.limit).toBe('time');
+  });
+
+  it('sends nothing once a tool is cut: its result is in no prompt', async () => {
+    const clock = new FakeClock();
+    const slow = lookTool([], () => {
+      clock.advance(95_000);
+      return { late: true };
+    });
+    const { service } = setup([toolCalls(look())], { clock, tools: [slow] });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.toolCalls).toHaveLength(1);
+    expect(result.trace.prompts.map((p) => (JSON.parse(p) as { role: string }).role)).toEqual([
+      'system',
+      'user',
+    ]);
+  });
+
   it('cuts a tool that never answers', async () => {
     const clock = new FakeClock();
     const stuck = lookTool([], () => {
@@ -661,6 +717,15 @@ describe('the time limit: 90 s over the whole run', () => {
 
     expect(draft.warning?.limit).toBe('time');
     expect(draft.schedule).toEqual({ stops: [] });
+  });
+
+  it('lets a weather source failure that is not the deadline through as it is', async () => {
+    const weather: WeatherSource = {
+      hourly: () => Promise.reject(new Error('Open-Meteo answered 502')),
+    };
+    const { service } = setup([], { weather });
+
+    await expect(service.build(SESSION, buildInput())).rejects.toThrow('Open-Meteo answered 502');
   });
 
   it('counts the time of tools and of the model, and treats any abort as the time limit', async () => {
@@ -832,6 +897,7 @@ describe('the session comes from the caller, never from the model', () => {
 describe('AgentFailure: the model service failing is not a limit', () => {
   const failures: [string, ModelError, boolean][] = [
     ['a 429', new ModelError('http', 'HTTP 429', { status: 429 }), true],
+    ['a 500', new ModelError('http', 'HTTP 500', { status: 500 }), true],
     ['a 503', new ModelError('http', 'HTTP 503', { status: 503 }), true],
     ['a 408', new ModelError('http', 'HTTP 408', { status: 408 }), true],
     ['no answer', new ModelError('network', 'No answer'), true],
