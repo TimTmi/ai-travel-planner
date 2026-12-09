@@ -92,6 +92,25 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
         });
       }
     }
+
+    // Rule 6.
+    if (place.ticketPriceVnd > 0) {
+      const sellsTicket = ctx.catalog.menu(place.id).some((item) => item.kind === 'ticket');
+      for (const member of ctx.labels) {
+        const hasEntry = (stop.items[member] ?? []).some((itemId) => {
+          const item = stopItem(ctx.catalog, stop, itemId);
+          return item !== undefined && (!sellsTicket || item.kind === 'ticket');
+        });
+        if (!hasEntry) {
+          violations.push({
+            rule: 'missing-ticket',
+            stopIndex,
+            member,
+            detail: `${member} has no ticket for ${place.id}`,
+          });
+        }
+      }
+    }
   });
 
   violations.push(...travelViolations(schedule, places, ctx.catalog));
