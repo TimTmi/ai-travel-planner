@@ -295,6 +295,114 @@ describe('validate', () => {
     });
   });
 
+  describe('rule 4: each member within the lowest cap in the group, the group within its total', () => {
+    // At p128: p128-m1 35,000, p128-m3 45,000, p128-m5 59,000.
+    it('reports a member with no cap of their own who spends above the lowest cap another set', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: ['p128-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, 50000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 50000 VND',
+        },
+      ]);
+    });
+
+    it('counts the cap of a member who joined after the run: no label, but their cap is the lowest', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { labels: ['m1'], capsVnd: [100000, 50000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 50000 VND',
+        },
+      ]);
+    });
+
+    it('reports a member over both their own cap and the lowest cap once, against the lowest', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: [] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [40000, 30000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 30000 VND',
+        },
+      ]);
+    });
+
+    it('accepts spending exactly at the lowest cap', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { capsVnd: [59000] })).toEqual([]);
+    });
+
+    it('accepts a cap of 0 when the member spends nothing, and reports any spending above it', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })], { capsVnd: [0] })).toEqual(
+        [],
+      );
+      expect(
+        check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] })], { capsVnd: [0] }),
+      ).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 35000 VND, above lowest cap 0 VND',
+        },
+      ]);
+    });
+
+    it('holds an individual budget (a group of one) to its total, with no cap of its own', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { capsVnd: [null], groupTotalVnd: 50000 })).toEqual([
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 59000 VND, above the group total 50000 VND',
+        },
+      ]);
+    });
+
+    it('checks only the group total when nobody set a cap', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: ['p128-m1'] })];
+      const noCaps = (groupTotalVnd: number) =>
+        check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null, null], groupTotalVnd });
+      expect(noCaps(94000)).toEqual([]);
+      expect(noCaps(93999)).toEqual([
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 94000 VND, above the group total 93999 VND',
+        },
+      ]);
+    });
+
+    it('reports members by member number, then the group total once, with no stop or member', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m10: ['p128-m1'], m2: ['p128-m3'] })];
+      expect(
+        check(stops, { labels: ['m10', 'm2'], capsVnd: [30000, null], groupTotalVnd: 60000 }),
+      ).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm2',
+          detail: 'm2 spends 45000 VND, above lowest cap 30000 VND',
+        },
+        {
+          rule: 'over-member-cap',
+          member: 'm10',
+          detail: 'm10 spends 35000 VND, above lowest cap 30000 VND',
+        },
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 80000 VND, above the group total 60000 VND',
+        },
+      ]);
+    });
+
+    it('prices spending with compute_cost: an invented item adds nothing, it is unknown-item', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1', 'p128-m99'] })];
+      expect(check(stops, { capsVnd: [35000] })).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p128 has no item p128-m99' },
+      ]);
+    });
+  });
+
   describe("the rubric's attacks: each refused with its rule named", () => {
     // A valid Saturday for two members; m1 has no cap of their own, m2's cap is 300,000.
     // m1 spends 60,000 + 35,000 + 120,000 = 215,000; m2 0 + 45,000 + 120,000 = 165,000.
@@ -337,6 +445,12 @@ describe('validate', () => {
       const stops = day();
       stops[1] = { ...stops[1]!, start: parseClock('11:03') };
       expect(rules(stops)).toEqual(['travel-time']);
+    });
+
+    it('refuses a member over the lowest cap: over-member-cap (m1, with no cap of their own)', () => {
+      const stops = day();
+      stops[2] = { ...stops[2]!, items: { m1: ['p098-m3', 'p098-m1'], m2: ['p098-m4'] } };
+      expect(rules(stops)).toEqual(['over-member-cap']);
     });
   });
 });
