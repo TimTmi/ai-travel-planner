@@ -16,6 +16,8 @@ import {
 // all call validate(). Its input has already passed parseSchedule: a parse failure is a 'schema'
 // violation upstream. Details carry place ids, item ids and member labels only, never a name.
 
+const DAY = 1440;
+
 export interface ValidationContext {
   /** The run's memberMap labels: who may hold items, and who needs a ticket at a ticketed place. */
   labels: readonly MemberLabel[];
@@ -77,6 +79,7 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     }
   });
 
+  violations.push(...travelViolations(schedule, places, ctx.catalog));
   return violations.sort(byOrder);
 }
 
@@ -88,6 +91,47 @@ function closedDetail(place: Place, stop: Stop): string {
   if (periods.length === 0) return `${place.id} is closed on ${day}`;
   const hours = periods.map((p) => `${formatClock(p.opens)}–${formatClock(p.closes)}`).join(', ');
   return `${place.id} is open ${hours} on ${day}; the visit is ${formatClock(stop.start)}–${formatClock(stop.end)}`;
+}
+
+/**
+ * Rule 3. Stops in time order (date and start, ties in schedule order), each against the one
+ * before: the gap must fit the motorbike time, by direction. A leg that touches an unknown place
+ * is not checked (rule 1 reports it), and neither is the leg from the start point (D8).
+ */
+function travelViolations(
+  schedule: Schedule,
+  places: readonly (Place | undefined)[],
+  catalog: Pick<PlaceCatalog, 'travelMinutes'>,
+): Violation[] {
+  const timed = schedule.stops
+    .map((stop, stopIndex) => {
+      const day = dayNumber(stop.date) * DAY;
+      return { stop, stopIndex, from: day + stop.start, to: day + stop.end };
+    })
+    .sort((a, b) => a.from - b.from || a.stopIndex - b.stopIndex);
+
+  const violations: Violation[] = [];
+  for (let k = 1; k < timed.length; k++) {
+    const prev = timed[k - 1]!;
+    const next = timed[k]!;
+    if (!places[prev.stopIndex] || !places[next.stopIndex]) continue;
+    const a = prev.stop.placeId;
+    const b = next.stop.placeId;
+    const gap = next.from - prev.to;
+    const needed = catalog.travelMinutes(a, b);
+    let detail: string | undefined;
+    if (needed === undefined) detail = `no travel time known from ${a} to ${b}`;
+    else if (gap < 0) detail = `${b} starts ${-gap} min before ${a} ends`;
+    else if (gap < needed) detail = `${a} to ${b} takes ${needed} min, the gap is ${gap} min`;
+    if (detail) violations.push({ rule: 'travel-time', stopIndex: next.stopIndex, detail });
+  }
+  return violations;
+}
+
+/** Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. */
+function dayNumber(date: string): number {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d) / (DAY * 60_000);
 }
 
 /** By rule (VIOLATION_RULES order), then stop (none first), then member number; else as found. */
