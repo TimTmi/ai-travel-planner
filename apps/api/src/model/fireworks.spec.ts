@@ -361,9 +361,9 @@ describe('FireworksModelClient: the key and the network', () => {
 function hangingFetch(init: RequestInit): Promise<Response> {
   return new Promise((_, reject) => {
     const signal = init.signal;
-    // Real fetch rejects with the signal's reason (a DOMException, which is an Error).
-    const fail = () =>
-      reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'));
+    // Real fetch rejects with the signal's reason as it is, whatever it is (a string included).
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    const fail = () => reject(signal?.reason);
     if (signal?.aborted) return fail();
     signal?.addEventListener('abort', fail, { once: true });
   });
@@ -499,5 +499,85 @@ describe('FireworksModelClient: errors', () => {
 
     expect(detail).toBe(`${'x'.repeat(290)}[redacted]`);
     expect(detail).not.toContain(KEY.slice(0, 6));
+  });
+});
+
+/** A reply whose body stops after its first bytes and fails when the signal fires, as fetch's does. */
+function stalledReply(init: RequestInit, status: number): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(stream) {
+      stream.enqueue(new TextEncoder().encode('{"error":'));
+      init.signal?.addEventListener('abort', () => stream.error(init.signal?.reason), {
+        once: true,
+      });
+    },
+  });
+  return new Response(body, { status });
+}
+
+describe('FireworksModelClient, review fixes: tests the code already passed', () => {
+  it.each([
+    ['a string', 'run-deadline'],
+    ['an Error of its own', new Error('run deadline')],
+  ])('is aborted whatever the abort reason: %s', async (_, reason) => {
+    const controller = new AbortController();
+    const { model } = client(hangingFetch);
+    const pending = failure(model, controller.signal);
+    controller.abort(reason);
+
+    expect((await pending).kind).toBe('aborted');
+  });
+
+  it('is aborted when the signal fires while an error reply is still arriving', async () => {
+    const controller = new AbortController();
+    let headersSent!: () => void;
+    const arrived = new Promise<void>((resolve) => (headersSent = resolve));
+    const { model } = client((init) => {
+      headersSent();
+      return stalledReply(init, 429);
+    });
+    const pending = failure(model, controller.signal);
+    await arrived;
+    controller.abort();
+
+    expect((await pending).kind).toBe('aborted');
+  });
+
+  it('is a network error when an error reply breaks off without an abort', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('{"error":'));
+        stream.error(new TypeError('terminated'));
+      },
+    });
+    const { model } = client(() => new Response(body, { status: 503 }));
+
+    expect((await failure(model)).kind).toBe('network');
+  });
+
+  it.each([
+    ['input tokens that are a fraction', { prompt_tokens: 1.5, completion_tokens: 64 }],
+    ['input tokens below zero', { prompt_tokens: -1, completion_tokens: 64 }],
+    ['output tokens that are a fraction', { prompt_tokens: 812, completion_tokens: 1.5 }],
+    ['output tokens below zero', { prompt_tokens: 812, completion_tokens: -1 }],
+  ])('rejects %s as a bad response', async (_, tokens) => {
+    const { model } = client(() => json({ ...completion({ content: 'ok' }), usage: tokens }));
+
+    expect((await failure(model)).kind).toBe('bad-response');
+  });
+
+  it('reads the input and output tokens, not the total', async () => {
+    const reply = await replyTo(
+      json({
+        ...completion({ content: 'ok' }),
+        usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 900 },
+      }),
+    );
+
+    expect(reply.usage).toStrictEqual({ inputTokens: 500, outputTokens: 20 });
+  });
+
+  it('keeps an empty text as an empty string', async () => {
+    expect((await replyTo(json(completion({ content: '' })))).text).toBe('');
   });
 });

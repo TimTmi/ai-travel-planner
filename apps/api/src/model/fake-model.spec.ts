@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { FakeModel } from '../../test/helpers/fake-model';
 import { ModelError, type ModelReply, type ModelRequest } from './model-client';
@@ -145,5 +146,53 @@ describe('FakeModel', () => {
     controller.abort();
     await settle();
     await expect(model.complete(ask('b'), controller.signal)).rejects.toBeInstanceOf(ModelError);
+  });
+});
+
+describe('FakeModel, review fixes', () => {
+  it('records a deep copy: changing a message or the tools afterwards changes no record', async () => {
+    const model = new FakeModel([reply('1')]);
+    const first = { role: 'user' as const, content: 'a' };
+    const parameters: Record<string, unknown> = { type: 'object' };
+    const request: ModelRequest = {
+      messages: [first],
+      tools: [{ name: 't', description: 'd', parameters }],
+    };
+    await model.complete(request, live());
+    first.content = 'changed';
+    parameters['type'] = 'string';
+    request.tools.push({ name: 'u', description: 'e', parameters: {} });
+
+    expect(model.requests[0]).toEqual({
+      messages: [{ role: 'user', content: 'a' }],
+      tools: [{ name: 't', description: 'd', parameters: { type: 'object' } }],
+    });
+  });
+
+  it('throws the plain Error for a call past the script even when the signal has fired', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const model = new FakeModel([]);
+
+    const error = await model.complete(ask('a'), controller.signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ModelError);
+    expect((error as Error).message).toContain('call 1');
+  });
+
+  it('leaves no abort listener on the signal after its calls, a failed one included', async () => {
+    const signal = live();
+    const failure = new ModelError('http', 'The model service answered HTTP 429', { status: 429 });
+    const model = new FakeModel([
+      reply('1'),
+      () => Promise.reject(failure),
+      () => Promise.resolve(reply('3')),
+    ]);
+    await model.complete(ask('a'), signal);
+    await model.complete(ask('b'), signal).catch(() => undefined);
+    await model.complete(ask('c'), signal);
+    await settle();
+
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 });
