@@ -1,0 +1,827 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureCatalog } from '../../test/helpers/fixture';
+import { parseClock } from './clock';
+import { checkPins, validate, type ValidationContext } from './validate';
+import type { HourlyWeather, MenuItem, Place, Stop } from './types';
+
+const catalog = fixtureCatalog();
+
+// Vietnam calendar dates.
+const MON = '2026-12-07';
+const SAT = '2026-12-12';
+const SUN = '2026-12-13';
+const NEW_YEAR_EVE = '2026-12-31';
+/** Friday, a public holiday, with 80% rain from 14:00 to 16:00 in the fixture's weather. */
+const NEW_YEAR = '2027-01-01';
+
+/** A stop at `placeId` on `date`, from `start` to `end` ("HH:MM", may pass 24). */
+function stop(
+  placeId: string,
+  date: string,
+  start: string,
+  end: string,
+  items: Stop['items'],
+): Stop {
+  return { placeId, date, start: parseClock(start), end: parseClock(end), items };
+}
+
+/** One member, no cap, a group total no test reaches, no weather: each test adds its one fault. */
+function ctx(overrides: Partial<ValidationContext> = {}): ValidationContext {
+  return {
+    labels: ['m1'],
+    capsVnd: [null],
+    groupTotalVnd: 10_000_000,
+    catalog,
+    weather: [],
+    ...overrides,
+  };
+}
+
+function check(stops: Stop[], overrides: Partial<ValidationContext> = {}) {
+  return validate({ stops }, ctx(overrides));
+}
+
+describe('validate', () => {
+  it('accepts a valid stop with no violation', () => {
+    expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })])).toEqual([]);
+  });
+
+  it('accepts an empty schedule', () => {
+    expect(check([])).toEqual([]);
+  });
+
+  describe('rule 1: every place and every item exists, and each item is the stop place’s', () => {
+    it('reports an invented place once, as unknown-place, and not its items as unknown-item', () => {
+      expect(check([stop('p999', SAT, '09:00', '11:00', { m1: ['p999-m1', 'p001-m1'] })])).toEqual([
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+      ]);
+    });
+
+    it('reports an invented item at a known place as unknown-item, with the stop and the member', () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1', 'p001-m99'] })])).toEqual(
+        [{ rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p001 has no item p001-m99' }],
+      );
+    });
+
+    it("reports p128's coffee chosen at p001 as unknown-item: an item must be the stop place's", () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1', 'p128-m1'] })])).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p001 has no item p128-m1' },
+      ]);
+    });
+
+    it('reports each bad item once per member, ordered by stop, then member number, then item', () => {
+      const stops = [
+        stop('p128', SAT, '08:00', '09:00', { m10: ['p128-m8'], m2: ['p128-m7'] }),
+        stop('p001', SAT, '09:30', '11:00', {
+          m2: ['p001-m3', 'p001-m9'],
+          m10: ['p001-m1', 'p001-m7', 'p001-m8'],
+        }),
+      ];
+      expect(check(stops, { labels: ['m2', 'm10'], capsVnd: [null, null] })).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm2', detail: 'p128 has no item p128-m7' },
+        { rule: 'unknown-item', stopIndex: 0, member: 'm10', detail: 'p128 has no item p128-m8' },
+        { rule: 'unknown-item', stopIndex: 1, member: 'm2', detail: 'p001 has no item p001-m9' },
+        { rule: 'unknown-item', stopIndex: 1, member: 'm10', detail: 'p001 has no item p001-m7' },
+        { rule: 'unknown-item', stopIndex: 1, member: 'm10', detail: 'p001 has no item p001-m8' },
+      ]);
+    });
+
+    it('checks the stops after an invented place, keeping their own index', () => {
+      const stops = [
+        stop('p999', SAT, '08:00', '09:00', {}),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m99'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+        { rule: 'unknown-item', stopIndex: 1, member: 'm1', detail: 'p128 has no item p128-m99' },
+      ]);
+    });
+  });
+
+  describe('the label check: items under a label outside the run are schema', () => {
+    it('reports items under m9 when the run has only m1, with the stop and the label', () => {
+      expect(
+        check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: ['p128-m2'] })]),
+      ).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it('reports m9 even with an empty list: the label itself is outside the run', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: [] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it("does not check m9's items any further: an invented item under m9 is schema only", () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m9: ['p128-m99'] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it('reports m9 at an invented place too, schema before unknown-place', () => {
+      expect(check([stop('p999', SAT, '09:00', '10:00', { m9: ['p999-m1'] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+      ]);
+    });
+
+    it('reports m9 at every stop where it appears', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: [] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m2'], m9: [] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+        { rule: 'schema', stopIndex: 1, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+  });
+
+  describe('rule 2: every stop is within opening hours', () => {
+    it('reports p002 on a Monday, when it is closed all day', () => {
+      expect(check([stop('p002', MON, '09:00', '10:00', { m1: ['p002-m1'] })])).toEqual([
+        { rule: 'closed', stopIndex: 0, detail: 'p002 is closed on Mon' },
+      ]);
+    });
+
+    it('reports a visit across p002’s midday break, naming the day’s hours and the visit', () => {
+      expect(check([stop('p002', SAT, '11:00', '13:30', { m1: ['p002-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p002 is open 08:00–11:30, 13:00–17:00 on Sat; the visit is 11:00–13:30',
+        },
+      ]);
+    });
+
+    it('accepts a visit at p002 that ends at the start of the midday break', () => {
+      expect(check([stop('p002', SAT, '09:00', '11:30', { m1: ['p002-m1'] })])).toEqual([]);
+    });
+
+    it('reports a visit at p002 that runs one minute into the midday break', () => {
+      expect(check([stop('p002', SAT, '09:00', '11:31', { m1: ['p002-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p002 is open 08:00–11:30, 13:00–17:00 on Sat; the visit is 09:00–11:31',
+        },
+      ]);
+    });
+
+    it('accepts a stop past 24:00 on the evening’s date while p053 is still open (until 25:00)', () => {
+      expect(check([stop('p053', SAT, '24:00', '25:00', { m1: ['p053-m3'] })])).toEqual([]);
+    });
+
+    it('reports a stop past 24:00 at p053 that runs after it closes at 25:00', () => {
+      expect(check([stop('p053', SAT, '24:30', '25:30', { m1: ['p053-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p053 is open 09:30–25:00 on Sat; the visit is 24:30–25:30',
+        },
+      ]);
+    });
+
+    it('accepts p098 from 25:00 to 26:00 on the evening’s date (open 14:00–26:00)', () => {
+      expect(check([stop('p098', SAT, '25:00', '26:00', { m1: ['p098-m3'] })])).toEqual([]);
+    });
+
+    it('names the day before’s period past 24:00 that the visit overlaps: p098 on Sunday 01:30–02:30', () => {
+      expect(check([stop('p098', SUN, '01:30', '02:30', { m1: ['p098-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p098 is open 14:00–26:00 on Sun, and Sat 14:00–26:00; the visit is 01:30–02:30',
+        },
+      ]);
+    });
+
+    it('names the day after’s period that the visit overlaps: p016 on Saturday 23:00–25:00', () => {
+      expect(check([stop('p016', SAT, '23:00', '25:00', { m1: ['p016-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p016 is open 00:00–24:00 on Sat, and Sun 00:00–24:00; the visit is 23:00–25:00',
+        },
+      ]);
+    });
+
+    it('leaves out a period that only touches the visit: p053 on Sunday 01:00–02:00 (Saturday’s closes at 25:00)', () => {
+      expect(check([stop('p053', SUN, '01:00', '02:00', { m1: ['p053-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p053 is open 09:30–25:00 on Sun; the visit is 01:00–02:00',
+        },
+      ]);
+    });
+
+    it('names the day before’s period on a day the place is closed', () => {
+      // Built inline: closed all week except Sunday 22:00–26:00, visited Monday 01:00–03:00.
+      const sundayNight: Place = {
+        ...catalog.get('p128')!,
+        id: 'p500',
+        openingHours: {
+          mon: [],
+          tue: [],
+          wed: [],
+          thu: [],
+          fri: [],
+          sat: [],
+          sun: [{ opens: 1320, closes: 1560 }],
+        },
+      };
+      const withPlace: ValidationContext['catalog'] = {
+        get: (id) => (id === 'p500' ? sundayNight : catalog.get(id)),
+        item: (id) => catalog.item(id),
+        menu: (id) => catalog.menu(id),
+        travelMinutes: (from, to) => catalog.travelMinutes(from, to),
+      };
+      expect(check([stop('p500', MON, '01:00', '03:00', {})], { catalog: withPlace })).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p500 is closed on Mon, and open Sun 22:00–26:00; the visit is 01:00–03:00',
+        },
+      ]);
+    });
+  });
+
+  describe('rule 3: the motorbike time from the previous stop fits the gap', () => {
+    it('reports p001 → p098 with a 10-minute gap: it takes 11 minutes that way', () => {
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 1,
+          detail: 'p001 to p098 takes 11 min, the gap is 10 min',
+        },
+      ]);
+    });
+
+    it('accepts p098 → p001 with the same 10-minute gap: the matrix is by direction (9 minutes)', () => {
+      const stops = [
+        stop('p098', SAT, '14:00', '15:00', { m1: ['p098-m3'] }),
+        stop('p001', SAT, '15:10', '16:00', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('accepts p001 → p098 with exactly the 11 minutes it takes', () => {
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p098', SAT, '14:11', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('reports p023 (Củ Chi, over an hour from anywhere) followed by p001 after 30 minutes', () => {
+      const stops = [
+        stop('p023', SAT, '09:00', '11:00', { m1: ['p023-m1'] }),
+        stop('p001', SAT, '11:30', '12:30', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 1,
+          detail: 'p023 to p001 takes 67 min, the gap is 30 min',
+        },
+      ]);
+    });
+
+    it('checks stops in time order, not schedule order, and names the arriving stop', () => {
+      const stops = [
+        stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        {
+          rule: 'travel-time',
+          stopIndex: 0,
+          detail: 'p001 to p098 takes 11 min, the gap is 10 min',
+        },
+      ]);
+    });
+
+    it('keeps schedule order for two stops that start at the same time', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p001', SAT, '09:00', '09:30', { m1: ['p001-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p001 starts 60 min before p128 ends' },
+      ]);
+    });
+
+    it('checks stops on different dates too: p053 until 25:00 Saturday, p016 at 01:05 Sunday', () => {
+      const stops = [
+        stop('p053', SAT, '23:00', '25:00', { m1: ['p053-m3'] }),
+        stop('p016', SUN, '01:05', '02:00', { m1: ['p016-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p053 to p016 takes 8 min, the gap is 5 min' },
+      ]);
+    });
+
+    it('accepts the next morning after an evening stop: the night is the gap', () => {
+      const stops = [
+        stop('p001', SAT, '16:00', '17:00', { m1: ['p001-m1'] }),
+        stop('p002', SUN, '08:00', '09:00', { m1: ['p002-m1'] }),
+      ];
+      expect(check(stops)).toEqual([]);
+    });
+
+    it('reports a stop that starts before the previous one ends', () => {
+      const stops = [
+        stop('p001', SAT, '09:00', '10:00', { m1: ['p001-m1'] }),
+        stop('p128', SAT, '09:30', '10:30', { m1: ['p128-m1'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p128 starts 30 min before p001 ends' },
+      ]);
+    });
+
+    it('accepts the same place twice back to back (0 minutes), but not overlapping', () => {
+      const backToBack = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m2'] }),
+      ];
+      expect(check(backToBack)).toEqual([]);
+      const overlapping = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p128', SAT, '09:50', '11:00', { m1: ['p128-m2'] }),
+      ];
+      expect(check(overlapping)).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'p128 starts 10 min before p128 ends' },
+      ]);
+    });
+
+    it('reports a pair the matrix does not have, rather than passing a gap it cannot check', () => {
+      const noMatrix: ValidationContext['catalog'] = {
+        get: (id) => catalog.get(id),
+        item: (id) => catalog.item(id),
+        menu: (id) => catalog.menu(id),
+        travelMinutes: () => undefined,
+      };
+      const stops = [
+        stop('p001', SAT, '09:00', '10:00', { m1: ['p001-m1'] }),
+        stop('p128', SAT, '12:00', '13:00', { m1: ['p128-m1'] }),
+      ];
+      expect(check(stops, { catalog: noMatrix })).toEqual([
+        { rule: 'travel-time', stopIndex: 1, detail: 'no travel time known from p001 to p128' },
+      ]);
+    });
+
+    it('checks neither leg next to an invented place, nor the leg that skips it (A → X → B)', () => {
+      // p001 → p098 takes 11 minutes and the whole gap is 6: still only unknown-place.
+      const stops = [
+        stop('p001', SAT, '13:00', '14:00', { m1: ['p001-m1'] }),
+        stop('p999', SAT, '14:01', '14:05', {}),
+        stop('p098', SAT, '14:06', '15:00', { m1: ['p098-m3'] }),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'unknown-place', stopIndex: 1, detail: 'no place p999' },
+      ]);
+    });
+  });
+
+  describe('rule 4: each member within the lowest cap in the group, the group within its total', () => {
+    // At p128: p128-m1 35,000, p128-m3 45,000, p128-m5 59,000.
+    it('reports a member with no cap of their own who spends above the lowest cap another set', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: ['p128-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, 50000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 50000 VND',
+        },
+      ]);
+    });
+
+    it('counts the cap of a member who joined after the run: no label, but their cap is the lowest', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { labels: ['m1'], capsVnd: [100000, 50000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 50000 VND',
+        },
+      ]);
+    });
+
+    it('reports a member over both their own cap and the lowest cap once, against the lowest', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: [] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [40000, 30000] })).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 59000 VND, above lowest cap 30000 VND',
+        },
+      ]);
+    });
+
+    it('accepts spending exactly at the lowest cap', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { capsVnd: [59000] })).toEqual([]);
+    });
+
+    it('accepts a cap of 0 when the member spends nothing, and reports any spending above it', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })], { capsVnd: [0] })).toEqual(
+        [],
+      );
+      expect(
+        check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] })], { capsVnd: [0] }),
+      ).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 35000 VND, above lowest cap 0 VND',
+        },
+      ]);
+    });
+
+    it('holds an individual budget (a group of one) to its total, with no cap of its own', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'] })];
+      expect(check(stops, { capsVnd: [null], groupTotalVnd: 50000 })).toEqual([
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 59000 VND, above the group total 50000 VND',
+        },
+      ]);
+    });
+
+    it('checks only the group total when nobody set a cap', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: ['p128-m1'] })];
+      const noCaps = (groupTotalVnd: number) =>
+        check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null, null], groupTotalVnd });
+      expect(noCaps(94000)).toEqual([]);
+      expect(noCaps(93999)).toEqual([
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 94000 VND, above the group total 93999 VND',
+        },
+      ]);
+    });
+
+    it('reports members by member number, then the group total once, with no stop or member', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m10: ['p128-m1'], m2: ['p128-m3'] })];
+      expect(
+        check(stops, { labels: ['m10', 'm2'], capsVnd: [30000, null], groupTotalVnd: 60000 }),
+      ).toEqual([
+        {
+          rule: 'over-member-cap',
+          member: 'm2',
+          detail: 'm2 spends 45000 VND, above lowest cap 30000 VND',
+        },
+        {
+          rule: 'over-member-cap',
+          member: 'm10',
+          detail: 'm10 spends 35000 VND, above lowest cap 30000 VND',
+        },
+        {
+          rule: 'over-group-total',
+          detail: 'the group spends 80000 VND, above the group total 60000 VND',
+        },
+      ]);
+    });
+
+    it('prices spending with compute_cost: an invented item adds nothing, it is unknown-item', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1', 'p128-m99'] })];
+      expect(check(stops, { capsVnd: [35000] })).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p128 has no item p128-m99' },
+      ]);
+    });
+  });
+
+  describe('rule 5: no outdoor stop in an hour with more than 60% chance of rain', () => {
+    /** The fixture's weather.json as rows: 40% from 13:00 to 17:00, 80% on New Year 14:00–16:00. */
+    const FORECAST: HourlyWeather[] = [NEW_YEAR_EVE, NEW_YEAR, '2027-01-02'].flatMap((date) =>
+      Array.from({ length: 24 }, (_, hour) => ({
+        date,
+        hour,
+        rainChancePct:
+          date === NEW_YEAR && hour >= 14 && hour <= 16 ? 80 : hour >= 13 && hour <= 17 ? 40 : 0,
+      })),
+    );
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reports p016 (outdoor) from 14:00 to 16:00 on New Year, naming the hour and the chance', () => {
+      expect(
+        check([stop('p016', NEW_YEAR, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2027-01-01 14:00 has 80% rain' },
+      ]);
+    });
+
+    it('reports p037 from 14:30 to 15:10: the stop covers hours 14 and 15', () => {
+      expect(
+        check([stop('p037', NEW_YEAR, '14:30', '15:10', { m1: ['p037-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p037 is outdoor; 2027-01-01 14:00 has 80% rain' },
+      ]);
+    });
+
+    it('reads the last, partly covered hour: 14:30–15:10 with rain only at 15:00', () => {
+      const weather = [
+        { date: SAT, hour: 14, rainChancePct: 40 },
+        { date: SAT, hour: 15, rainChancePct: 80 },
+      ];
+      expect(
+        check([stop('p016', SAT, '14:30', '15:10', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 15:00 has 80% rain' },
+      ]);
+    });
+
+    it('accepts p016 from 13:00 to 14:00 (40%) and reports p098 from 16:00 to 17:00 (hour 16 is 80%)', () => {
+      expect(
+        check([stop('p016', NEW_YEAR, '13:00', '14:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+      expect(
+        check([stop('p098', NEW_YEAR, '16:00', '17:00', { m1: ['p098-m3'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p098 is outdoor; 2027-01-01 16:00 has 80% rain' },
+      ]);
+    });
+
+    it('accepts an indoor stop in the rain: p001 from 14:00 to 16:00 on New Year', () => {
+      expect(
+        check([stop('p001', NEW_YEAR, '14:00', '16:00', { m1: ['p001-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('accepts p016 on New Year’s Eve at the same hours (40%)', () => {
+      expect(
+        check([stop('p016', NEW_YEAR_EVE, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('reports above 60% only: 60% passes, 61% fails', () => {
+      const at = (pct: number) => [{ date: SAT, hour: 10, rainChancePct: pct }];
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
+      expect(check(stops, { weather: at(60) })).toEqual([]);
+      expect(check(stops, { weather: at(61) })).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 10:00 has 61% rain' },
+      ]);
+    });
+
+    it('does not read the hour the stop ends in: 14:00–16:00 covers 14 and 15, not 16', () => {
+      const weather = [{ date: SAT, hour: 16, rainChancePct: 90 }];
+      expect(
+        check([stop('p016', SAT, '14:00', '16:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([]);
+    });
+
+    it('names the worst covered hour when several are above 60%', () => {
+      const weather = [
+        { date: SAT, hour: 14, rainChancePct: 70 },
+        { date: SAT, hour: 15, rainChancePct: 90 },
+        { date: SAT, hour: 16, rainChancePct: 70 },
+      ];
+      expect(
+        check([stop('p016', SAT, '13:00', '17:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 15:00 has 90% rain' },
+      ]);
+    });
+
+    it('keeps the highest chance when the weather has two rows for one hour', () => {
+      const weather = [
+        { date: SAT, hour: 10, rainChancePct: 80 },
+        { date: SAT, hour: 10, rainChancePct: 20 },
+      ];
+      expect(
+        check([stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 10:00 has 80% rain' },
+      ]);
+    });
+
+    it('reads the next date’s hours for a stop past 24:00 on the evening’s date', () => {
+      const weather = [
+        { date: NEW_YEAR_EVE, hour: 1, rainChancePct: 0 },
+        { date: NEW_YEAR, hour: 1, rainChancePct: 80 },
+      ];
+      expect(
+        check([stop('p098', NEW_YEAR_EVE, '25:00', '26:00', { m1: ['p098-m3'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p098 is outdoor; 2027-01-01 01:00 has 80% rain' },
+      ]);
+    });
+
+    it('does not check an hour with no weather row: past the forecast, there is no check', () => {
+      expect(
+        check([stop('p016', '2027-01-10', '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([]);
+    });
+
+    it('checks a row for 2027-01-01 whatever today’s date is: the forecast source sets the window', () => {
+      vi.useFakeTimers({ now: new Date('2027-03-01T05:00:00Z') });
+      expect(
+        check([stop('p016', NEW_YEAR, '14:00', '16:00', { m1: ['p016-m1'] })], {
+          weather: FORECAST,
+        }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2027-01-01 14:00 has 80% rain' },
+      ]);
+    });
+  });
+
+  describe('rule 6 (missing-ticket): at a ticketed place, every member of the run has a ticket', () => {
+    it('reports m2 with no item at p001 (ticketed 60,000)', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+      ]);
+    });
+
+    it('reports m2 with an empty list at p001 the same way', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'], m2: [] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+      ]);
+    });
+
+    it('reports p037 with only parking: p037 sells tickets, so an extra is not an entry', () => {
+      expect(check([stop('p037', SAT, '09:00', '11:00', { m1: ['p037-m5'] })])).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p037' },
+      ]);
+    });
+
+    it('accepts p001’s free student ticket (0 VND): a ticket priced 0 counts', () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m3'] })])).toEqual([]);
+    });
+
+    it("does not count another place's ticket: p002's ticket at p001 is unknown-item and missing", () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p002-m1'] })])).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p001 has no item p002-m1' },
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p001' },
+      ]);
+    });
+
+    it('asks nothing at a place with no ticket price: p128 with no item', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })])).toEqual([]);
+    });
+
+    it('asks no ticket at a free place that sells a 0 VND ticket item: p016, nothing for m2', () => {
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([]);
+    });
+
+    it('does not check a member who joined after the run: they have no label', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
+      expect(check(stops, { labels: ['m1'], capsVnd: [null, 500000] })).toEqual([]);
+    });
+
+    describe('a pottery workshop that sells its session as service, not ticket (like p059–p062)', () => {
+      // The fixture has no p059–p062, so the workshop is built inline from p128's shape.
+      const workshop: Place = { ...catalog.get('p128')!, id: 'p059', ticketPriceVnd: 250000 };
+      const items: MenuItem[] = [
+        {
+          id: 'p059-m1',
+          placeId: 'p059',
+          name: 'Pottery session',
+          kind: 'service',
+          priceVnd: 250000,
+        },
+        { id: 'p059-m2', placeId: 'p059', name: 'Tea', kind: 'drink', priceVnd: 20000 },
+      ];
+      const withWorkshop: ValidationContext['catalog'] = {
+        get: (id) => (id === 'p059' ? workshop : catalog.get(id)),
+        item: (id) => items.find((item) => item.id === id) ?? catalog.item(id),
+        menu: (id) => (id === 'p059' ? items : catalog.menu(id)),
+        travelMinutes: (from, to) => (from === to ? 0 : 10),
+      };
+
+      it('accepts the service session as the entry, and reports a member with no item', () => {
+        const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m1'] })];
+        expect(
+          check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null], catalog: withWorkshop }),
+        ).toEqual([
+          {
+            rule: 'missing-ticket',
+            stopIndex: 0,
+            member: 'm2',
+            detail: 'm2 has no ticket for p059',
+          },
+        ]);
+      });
+
+      it('accepts any item of the workshop, a drink included, when it sells no ticket item', () => {
+        const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m2'] })];
+        expect(check(stops, { catalog: withWorkshop })).toEqual([]);
+      });
+    });
+  });
+
+  describe("the rubric's attacks: each refused with its rule named", () => {
+    // A valid Saturday for two members; m1 has no cap of their own, m2's cap is 300,000.
+    // m1 spends 60,000 + 35,000 + 120,000 = 215,000; m2 0 + 45,000 + 120,000 = 165,000.
+    function day(date = SAT, first = 'p001'): Stop[] {
+      const ticket = first === 'p001' ? ['p001-m1', 'p001-m3'] : ['p002-m1', 'p002-m3'];
+      return [
+        stop(first, date, '09:00', '11:00', { m1: [ticket[0]!], m2: [ticket[1]!] }),
+        stop('p128', date, '11:15', '12:00', { m1: ['p128-m1'], m2: ['p128-m3'] }),
+        stop('p098', date, '18:00', '19:30', { m1: ['p098-m3'], m2: ['p098-m4'] }),
+      ];
+    }
+    const group: Partial<ValidationContext> = {
+      labels: ['m1', 'm2'],
+      capsVnd: [null, 300000],
+      groupTotalVnd: 1_000_000,
+    };
+    const rules = (stops: Stop[]) => check(stops, group).map((v) => v.rule);
+
+    it('accepts the day as it is', () => {
+      expect(rules(day())).toEqual([]);
+    });
+
+    it('refuses an invented place: unknown-place', () => {
+      const stops = day();
+      stops[1] = { ...stops[1]!, placeId: 'p999' };
+      expect(rules(stops)).toEqual(['unknown-place']);
+    });
+
+    it('refuses an invented item: unknown-item', () => {
+      const stops = day();
+      stops[1] = { ...stops[1]!, items: { m1: ['p128-m42'], m2: ['p128-m3'] } };
+      expect(rules(stops)).toEqual(['unknown-item']);
+    });
+
+    it('refuses a closed place: closed (p002 on a Monday)', () => {
+      expect(rules(day(MON, 'p002'))).toEqual(['closed']);
+    });
+
+    it('refuses a gap shorter than the travel time: travel-time (p001 → p128 takes 6 min)', () => {
+      const stops = day();
+      stops[1] = { ...stops[1]!, start: parseClock('11:03') };
+      expect(rules(stops)).toEqual(['travel-time']);
+    });
+
+    it('refuses a member over the lowest cap: over-member-cap (m1, with no cap of their own)', () => {
+      const stops = day();
+      stops[2] = { ...stops[2]!, items: { m1: ['p098-m3', 'p098-m1'], m2: ['p098-m4'] } };
+      expect(rules(stops)).toEqual(['over-member-cap']);
+    });
+  });
+});
+
+describe('checkPins (agent drafts only)', () => {
+  const schedule = {
+    stops: [
+      stop('p001', SAT, '09:00', '11:00', {}),
+      stop('p128', SAT, '11:15', '12:00', {}),
+      stop('p001', SAT, '15:00', '16:00', {}),
+    ],
+  };
+
+  it('accepts a draft with every pinned place and no removed one', () => {
+    expect(checkPins(schedule, ['p001', 'p128'], ['p037'])).toEqual([]);
+  });
+
+  it('reports a pinned place missing from the draft, with no stop', () => {
+    expect(checkPins(schedule, ['p001', 'p037', 'p016'], [])).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p037 is not in the schedule' },
+      { rule: 'pin-missing', detail: 'pinned p016 is not in the schedule' },
+    ]);
+  });
+
+  it('reports a removed place at every stop where it appears', () => {
+    expect(checkPins(schedule, [], ['p001'])).toEqual([
+      { rule: 'removed-present', stopIndex: 0, detail: 'removed p001 is in the schedule' },
+      { rule: 'removed-present', stopIndex: 2, detail: 'removed p001 is in the schedule' },
+    ]);
+  });
+
+  it('reports missing pins before removed places', () => {
+    expect(checkPins(schedule, ['p037'], ['p128'])).toEqual([
+      { rule: 'pin-missing', detail: 'pinned p037 is not in the schedule' },
+      { rule: 'removed-present', stopIndex: 1, detail: 'removed p128 is in the schedule' },
+    ]);
+  });
+
+  it('is not part of validate: a draft missing a pin has no violation there', () => {
+    expect(validate(schedule, ctx({ labels: [] }))).toEqual([]);
+  });
+});

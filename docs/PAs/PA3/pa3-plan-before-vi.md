@@ -220,6 +220,7 @@ Test trước, dùng `FakeModel` và đồng hồ giả, không mạng:
 ### A7 · Nguồn thời tiết (Thứ Tư)
 
 - `WeatherSource` với hai bản cài đặt: Open-Meteo trực tiếp (xác suất mưa theo giờ cho TP.HCM, 7 ngày, cache ~1 giờ) cho deployment, và nguồn từ file cho test và CLI (CLI phải đọc thời tiết từ thư mục dữ liệu, không từ dự báo trực tiếp). `data/` không có file thời tiết, nên tạm thời định dạng file là định dạng fixture của ta, và đổi sang định dạng của bộ eval khi nó đến (kế hoạch sau, T1.6). Ngày lễ: danh sách đã commit ở D9.
+- Gọi với `forecast_days=7` và không có `past_days`. Validator kiểm mọi giờ có dòng dữ liệu và không có đồng hồ riêng (A3), nên chính tham số này giữ quy tắc 5 trong 7 ngày dự báo.
 
 ### A8 · Run log và kiểm tra không lộ PII (Thứ Tư)
 
