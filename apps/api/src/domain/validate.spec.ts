@@ -186,6 +186,66 @@ describe('validate', () => {
     it('accepts p098 from 25:00 to 26:00 on the evening’s date (open 14:00–26:00)', () => {
       expect(check([stop('p098', SAT, '25:00', '26:00', { m1: ['p098-m3'] })])).toEqual([]);
     });
+
+    it('names the day before’s period past 24:00 that the visit overlaps: p098 on Sunday 01:30–02:30', () => {
+      expect(check([stop('p098', SUN, '01:30', '02:30', { m1: ['p098-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p098 is open 14:00–26:00 on Sun, and Sat 14:00–26:00; the visit is 01:30–02:30',
+        },
+      ]);
+    });
+
+    it('names the day after’s period that the visit overlaps: p016 on Saturday 23:00–25:00', () => {
+      expect(check([stop('p016', SAT, '23:00', '25:00', { m1: ['p016-m1'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p016 is open 00:00–24:00 on Sat, and Sun 00:00–24:00; the visit is 23:00–25:00',
+        },
+      ]);
+    });
+
+    it('leaves out a period that only touches the visit: p053 on Sunday 01:00–02:00 (Saturday’s closes at 25:00)', () => {
+      expect(check([stop('p053', SUN, '01:00', '02:00', { m1: ['p053-m3'] })])).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p053 is open 09:30–25:00 on Sun; the visit is 01:00–02:00',
+        },
+      ]);
+    });
+
+    it('names the day before’s period on a day the place is closed', () => {
+      // Built inline: closed all week except Sunday 22:00–26:00, visited Monday 01:00–03:00.
+      const sundayNight: Place = {
+        ...catalog.get('p128')!,
+        id: 'p500',
+        openingHours: {
+          mon: [],
+          tue: [],
+          wed: [],
+          thu: [],
+          fri: [],
+          sat: [],
+          sun: [{ opens: 1320, closes: 1560 }],
+        },
+      };
+      const withPlace: ValidationContext['catalog'] = {
+        get: (id) => (id === 'p500' ? sundayNight : catalog.get(id)),
+        item: (id) => catalog.item(id),
+        menu: (id) => catalog.menu(id),
+        travelMinutes: (from, to) => catalog.travelMinutes(from, to),
+      };
+      expect(check([stop('p500', MON, '01:00', '03:00', {})], { catalog: withPlace })).toEqual([
+        {
+          rule: 'closed',
+          stopIndex: 0,
+          detail: 'p500 is closed on Mon, and open Sun 22:00–26:00; the visit is 01:00–03:00',
+        },
+      ]);
+    });
   });
 
   describe('rule 3: the motorbike time from the previous stop fits the gap', () => {
@@ -541,6 +601,18 @@ describe('validate', () => {
         check([stop('p016', SAT, '13:00', '17:00', { m1: ['p016-m1'] })], { weather }),
       ).toEqual([
         { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 15:00 has 90% rain' },
+      ]);
+    });
+
+    it('keeps the highest chance when the weather has two rows for one hour', () => {
+      const weather = [
+        { date: SAT, hour: 10, rainChancePct: 80 },
+        { date: SAT, hour: 10, rainChancePct: 20 },
+      ];
+      expect(
+        check([stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })], { weather }),
+      ).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2026-12-12 10:00 has 80% rain' },
       ]);
     });
 
