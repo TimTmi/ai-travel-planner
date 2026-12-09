@@ -159,6 +159,7 @@ export const VIOLATION_RULES = [
   'over-member-cap',
   'over-group-total',
   'rain',
+  'missing-ticket',
   // Agent drafts only, never a Save rule: the user may remove a pinned place by hand.
   'pin-missing',
   'removed-present',
