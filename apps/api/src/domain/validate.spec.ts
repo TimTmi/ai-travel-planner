@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
 import { validate, type ValidationContext } from './validate';
-import type { HourlyWeather, Stop } from './types';
+import type { HourlyWeather, MenuItem, Place, Stop } from './types';
 
 const catalog = fixtureCatalog();
 
@@ -530,6 +530,88 @@ describe('validate', () => {
       ).toEqual([
         { rule: 'rain', stopIndex: 0, detail: 'p016 is outdoor; 2027-01-01 14:00 has 80% rain' },
       ]);
+    });
+  });
+
+  describe('rule 6 (missing-ticket): at a ticketed place, every member of the run has a ticket', () => {
+    it('reports m2 with no item at p001 (ticketed 60,000)', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+      ]);
+    });
+
+    it('reports m2 with an empty list at p001 the same way', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'], m2: [] })];
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+      ]);
+    });
+
+    it('reports p037 with only parking: p037 sells tickets, so an extra is not an entry', () => {
+      expect(check([stop('p037', SAT, '09:00', '11:00', { m1: ['p037-m5'] })])).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p037' },
+      ]);
+    });
+
+    it('accepts p001’s free student ticket (0 VND): a ticket priced 0 counts', () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m3'] })])).toEqual([]);
+    });
+
+    it("does not count another place's ticket: p002's ticket at p001 is unknown-item and missing", () => {
+      expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p002-m1'] })])).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p001 has no item p002-m1' },
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p001' },
+      ]);
+    });
+
+    it('asks nothing at a place with no ticket price: p128 with no item', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })])).toEqual([]);
+    });
+
+    it('does not check a member who joined after the run: they have no label', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
+      expect(check(stops, { labels: ['m1'], capsVnd: [null, 500000] })).toEqual([]);
+    });
+
+    describe('a pottery workshop that sells its session as service, not ticket (like p059–p062)', () => {
+      // The fixture has no p059–p062, so the workshop is built inline from p128's shape.
+      const workshop: Place = { ...catalog.get('p128')!, id: 'p059', ticketPriceVnd: 250000 };
+      const items: MenuItem[] = [
+        {
+          id: 'p059-m1',
+          placeId: 'p059',
+          name: 'Pottery session',
+          kind: 'service',
+          priceVnd: 250000,
+        },
+        { id: 'p059-m2', placeId: 'p059', name: 'Tea', kind: 'drink', priceVnd: 20000 },
+      ];
+      const withWorkshop: ValidationContext['catalog'] = {
+        get: (id) => (id === 'p059' ? workshop : catalog.get(id)),
+        item: (id) => items.find((item) => item.id === id) ?? catalog.item(id),
+        menu: (id) => (id === 'p059' ? items : catalog.menu(id)),
+        travelMinutes: (from, to) => (from === to ? 0 : 10),
+      };
+
+      it('accepts the service session as the entry, and reports a member with no item', () => {
+        const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m1'] })];
+        expect(
+          check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null], catalog: withWorkshop }),
+        ).toEqual([
+          {
+            rule: 'missing-ticket',
+            stopIndex: 0,
+            member: 'm2',
+            detail: 'm2 has no ticket for p059',
+          },
+        ]);
+      });
+
+      it('accepts any item of the workshop, a drink included, when it sells no ticket item', () => {
+        const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m2'] })];
+        expect(check(stops, { catalog: withWorkshop })).toEqual([]);
+      });
     });
   });
 
