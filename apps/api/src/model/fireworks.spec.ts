@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIREWORKS_URL, FireworksModelClient, MODEL_ID, fireworksFromEnv } from './fireworks';
 import { ModelError, type ModelReply, type ModelRequest, type ModelTool } from './model-client';
@@ -579,5 +580,75 @@ describe('FireworksModelClient, review fixes: tests the code already passed', ()
 
   it('keeps an empty text as an empty string', async () => {
     expect((await replyTo(json(completion({ content: '' })))).text).toBe('');
+  });
+});
+
+describe('FireworksModelClient, review fixes: the key, our own errors and the cause', () => {
+  const noFetch = () => Promise.reject(new Error('not called'));
+
+  it('never shows the key when the client, or something holding it, is printed or serialised', () => {
+    const { model } = client(() => json(completion({ content: 'ok' })));
+
+    expect(JSON.stringify(model)).not.toContain(KEY);
+    expect(JSON.stringify({ model })).not.toContain(KEY);
+    expect(inspect(model)).not.toContain(KEY);
+    expect(inspect({ model }, { showHidden: true, depth: 5 })).not.toContain(KEY);
+  });
+
+  it.each([
+    ['a line break inside', 'test-key\ntest-key'],
+    ['a space inside', 'test-key test-key'],
+    ['a letter outside ASCII', 'test-key-té'],
+    ['nothing but spaces', '   '],
+  ])('refuses a key with %s, without quoting it', (_, apiKey) => {
+    let message = '';
+    try {
+      new FireworksModelClient({ apiKey, fetch: noFetch });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('API key');
+    expect(message).not.toContain('test-key');
+  });
+
+  it('trims spaces and line breaks around the key, so it is sent and removed as fetch sends it', async () => {
+    const sent: Sent[] = [];
+    const model = new FireworksModelClient({
+      apiKey: ` ${KEY}\n`,
+      fetch: (url, init) => {
+        sent.push({ url, init });
+        return Promise.resolve(json({ error: { message: `Invalid API key ${KEY}` } }, 401));
+      },
+    });
+    const error = await failure(model);
+
+    expect((sent[0]?.init.headers as Record<string, string>)['authorization']).toBe(
+      `Bearer ${KEY}`,
+    );
+    expect(error.providerDetail).toBe('Invalid API key [redacted]');
+  });
+
+  it('lets a request that cannot be serialised fail as our own error, before any call', async () => {
+    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const request: ModelRequest = {
+      ...ask(),
+      tools: [{ name: 't', description: 'd', parameters: { maximum: 10n } }],
+    };
+    const error = await model.complete(request, live()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error).not.toBeInstanceOf(ModelError);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('has a cause only when there is one', async () => {
+    const http = await failure(client(() => json({}, 500)).model);
+    const network = await failure(
+      client(() => Promise.reject(new TypeError('fetch failed'))).model,
+    );
+
+    expect(Object.hasOwn(http, 'cause')).toBe(false);
+    expect(Object.hasOwn(network, 'cause')).toBe(true);
   });
 });
