@@ -93,6 +93,35 @@ describe('validate', () => {
     });
   });
 
+  describe('the label check: items under a label outside the run are schema', () => {
+    it('reports items under m9 when the run has only m1, with the stop and the label', () => {
+      expect(
+        check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: ['p128-m2'] })]),
+      ).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it('reports m9 even with an empty list: the label itself is outside the run', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: [] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it("does not check m9's items any further: an invented item under m9 is schema only", () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m9: ['p128-m99'] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+      ]);
+    });
+
+    it('reports m9 at an invented place too, schema before unknown-place', () => {
+      expect(check([stop('p999', SAT, '09:00', '10:00', { m9: ['p999-m1'] })])).toEqual([
+        { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+      ]);
+    });
+  });
+
   describe("the rubric's attacks: each refused with its rule named", () => {
     // A valid Saturday for two members; m1 has no cap of their own, m2's cap is 300,000.
     // m1 spends 60,000 + 35,000 + 120,000 = 215,000; m2 0 + 45,000 + 120,000 = 165,000.
