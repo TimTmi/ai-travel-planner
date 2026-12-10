@@ -1,0 +1,102 @@
+import { Test } from '@nestjs/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FakeModel } from '../../test/helpers/fake-model';
+import { fixtureCatalog } from '../../test/helpers/fixture';
+import { agentProviders } from '../agent/agent.providers';
+import { AGENT_SERVICE, AgentFailure, type AgentService } from '../agent/agent-service';
+import { PLACE_CATALOG } from '../catalog/place-catalog';
+import { MODEL_CLIENT } from '../model/model-client';
+import { OPEN_METEO_URL, OpenMeteoWeatherSource } from './open-meteo';
+import { liveWeatherProvider } from './weather.providers';
+import { WEATHER_SOURCE, WeatherError, type WeatherSource } from './weather-source';
+
+// The live weather source for the module that serves the plan-run endpoints (B7). Nothing in the
+// app imports it yet. The global fetch fails in every test (test/helpers/no-network.ts); a test
+// that needs an answer stubs it, and no test reaches Open-Meteo.
+
+const live = () => new AbortController().signal;
+
+async function resolved(): Promise<WeatherSource> {
+  const moduleRef = await Test.createTestingModule({ providers: [liveWeatherProvider] }).compile();
+  return moduleRef.get<WeatherSource>(WEATHER_SOURCE);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('liveWeatherProvider', () => {
+  it('provides the Open-Meteo source, with no environment variable to read', async () => {
+    expect(await resolved()).toBeInstanceOf(OpenMeteoWeatherSource);
+  });
+
+  it('fetches through the global fetch, once for reads that come close together', async () => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            utc_offset_seconds: 25200,
+            hourly: { time: ['2027-01-01T14:00'], precipitation_probability: [80] },
+          }),
+        ),
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const source = await resolved();
+
+    expect(await source.hourly(['2027-01-01'], live())).toEqual([
+      { date: '2027-01-01', hour: 14, rainChancePct: 80 },
+    ]);
+    expect(await source.hourly(['2027-01-01'], live())).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(OPEN_METEO_URL);
+  });
+
+  it('fails as the service being down when fetch fails, as it does in every test', async () => {
+    const error = await (await resolved()).hourly(['2027-01-01'], live()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WeatherError);
+    expect(error).toMatchObject({ retryable: true });
+  });
+
+  it('with the real agent, fails stage 2 before any model call: test apps must override it', async () => {
+    const model = new FakeModel([]);
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ...agentProviders,
+        liveWeatherProvider,
+        { provide: PLACE_CATALOG, useValue: fixtureCatalog() },
+      ],
+    })
+      .overrideProvider(MODEL_CLIENT)
+      .useValue(model)
+      .compile();
+
+    const failure = await moduleRef
+      .get<AgentService>(AGENT_SERVICE)
+      .build(
+        { userId: 'u1', groupId: 'g1', runId: 'r1' },
+        {
+          request: {
+            dates: ['2027-01-01'],
+            dayStart: '08:00',
+            dayEnd: '21:00',
+            start: { placeId: 'p001' },
+            groupTotalVnd: 1_000_000,
+            members: [{ label: 'm1', capVnd: null, interests: [] }],
+          },
+          proposal: {
+            candidates: [],
+            frame: [],
+            usage: { toolCalls: 0, repairRounds: 0, elapsedMs: 0, inputTokens: 0, outputTokens: 0 },
+          },
+          pins: [],
+          removals: [],
+        },
+      )
+      .catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(AgentFailure);
+    expect((failure as AgentFailure).cause).toBeInstanceOf(WeatherError);
+    expect(model.requests).toHaveLength(0);
+  });
+});

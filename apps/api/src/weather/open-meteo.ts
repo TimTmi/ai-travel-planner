@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RunClock } from '../agent/run-clock';
+import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
@@ -170,4 +170,12 @@ export class OpenMeteoWeatherSource implements WeatherSource {
       throw new WeatherError((error as Error).message, true);
     }
   }
+}
+
+/** The source the app uses: the global fetch, looked up on each call, and the system clock. */
+export function openMeteoWeatherSource(): OpenMeteoWeatherSource {
+  return new OpenMeteoWeatherSource({
+    fetch: (url, init) => fetch(url, init),
+    clock: systemClock,
+  });
 }
