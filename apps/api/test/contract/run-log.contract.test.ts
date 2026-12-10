@@ -318,9 +318,9 @@ describe('RunLogService on the database', () => {
   it('refuses a stage whose tool calls reuse a number, and stores none of that stage', async () => {
     const runId = await startRun();
     await record(runId, 'propose', STAGE1);
-    // Stage 2 built from a stale usage (0 tool calls): its first call is numbered 1 again.
-    const stale = {
-      usage: usage({ toolCalls: 1, repairRounds: 1, inputTokens: 50 }),
+    // Its usage continues the run's, but its call is numbered 1 again: the (run_id, seq) key refuses it.
+    const reused = {
+      usage: usage({ ...STAGE1.usage, toolCalls: 3, inputTokens: 1_050 }),
       trace: trace({
         prompts: ['p2 system'],
         toolCalls: [{ seq: 1, tool: 'compute_cost', args: '{}', ok: true, durationMs: 1 }],
@@ -328,7 +328,7 @@ describe('RunLogService on the database', () => {
       }),
     };
 
-    await expect(record(runId, 'build', stale)).rejects.toThrow();
+    await expect(record(runId, 'build', reused)).rejects.toMatchObject({ code: 'P2002' });
 
     expect(await prompts(runId)).toHaveLength(4);
     expect(await toolCalls(runId)).toHaveLength(2);
@@ -337,6 +337,66 @@ describe('RunLogService on the database', () => {
       inputTokens: 1_000,
       violationsBlocked: [
         { stage: 'propose', problems: ['candidates: 7 places, expected 8 to 12'] },
+      ],
+    });
+  });
+
+  it('refuses a retry built from stale usage that makes no tool call, and stores none of it', async () => {
+    const runId = await startRun();
+    await record(runId, 'propose', STAGE1);
+    // The failed stage 2 made no tool call: one answer refused and repaired, then HTTP 503.
+    const failure = new AgentFailure(
+      'build',
+      usage({
+        ...STAGE1.usage,
+        repairRounds: 2,
+        elapsedMs: 6_000,
+        inputTokens: 1_600,
+        outputTokens: 150,
+      }),
+      trace({ prompts: ['p2 system', 'p2 repair'], repairRounds: 1, blocked: [[MISSING_P128]] }),
+      true,
+      new ModelError('http', 'HTTP 503', { status: 503 }),
+    );
+    await record(runId, 'build', failure);
+    // The retry starts from stage 1's usage, not the run's, and repairs once: 2 rounds, where the
+    // run has had 3, with fewer tokens than the run has used.
+    const stale = {
+      usage: usage({
+        ...STAGE1.usage,
+        repairRounds: 2,
+        elapsedMs: 5_000,
+        inputTokens: 1_500,
+        outputTokens: 130,
+      }),
+      trace: trace({ prompts: ['p3 system', 'p3 repair'], repairRounds: 1, blocked: [['late']] }),
+    };
+
+    await expect(record(runId, 'build', stale)).rejects.toThrow(
+      'The build stage does not continue the run’s stored usage: ' +
+        'repair rounds 2, expected 2 stored + 1 in this stage; ' +
+        'elapsedMs 5000 is below the stored 6000; ' +
+        'inputTokens 1500 is below the stored 1600; ' +
+        'outputTokens 130 is below the stored 150',
+    );
+
+    expect((await prompts(runId)).map((p) => p.content)).toEqual([
+      'p1 system',
+      'p1 user',
+      'p1 tool',
+      'p1 repair',
+      'p2 system',
+      'p2 repair',
+    ]);
+    expect(await runRow(runId)).toMatchObject({
+      toolCalls: 2,
+      repairRounds: 2,
+      durationMs: 6_000,
+      inputTokens: 1_600,
+      outputTokens: 150,
+      violationsBlocked: [
+        { stage: 'propose', problems: ['candidates: 7 places, expected 8 to 12'] },
+        { stage: 'build', problems: [MISSING_P128] },
       ],
     });
   });

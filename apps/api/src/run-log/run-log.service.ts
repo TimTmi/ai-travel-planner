@@ -52,8 +52,8 @@ export class RunLogService {
   /**
    * Logs one stage: a Proposal, a Draft or an AgentFailure. `tx` is the transaction that changes
    * the run's stage, so a run never moves on with its log missing, and a retried confirm never
-   * starts from counts without the failed attempt. A tool call whose number the run already has
-   * (a stage built from stale usage) fails the whole transaction.
+   * starts from counts without the failed attempt. A stage whose usage does not continue the run's
+   * stored counters (one built from stale usage) is refused, and fails the whole transaction.
    */
   async record(
     runId: string,
@@ -68,10 +68,25 @@ export class RunLogService {
 
     const run = await tx.agentRun.findUniqueOrThrow({
       where: { id: runId },
-      select: { warning: true, violationsBlocked: true },
+      select: {
+        toolCalls: true,
+        repairRounds: true,
+        durationMs: true,
+        inputTokens: true,
+        outputTokens: true,
+        warning: true,
+        violationsBlocked: true,
+      },
     });
     const last = await tx.modelPrompt.aggregate({ where: { runId }, _max: { seq: true } });
     const rows = runLogRows(runId, stage, outcome, {
+      usage: {
+        toolCalls: run.toolCalls,
+        repairRounds: run.repairRounds,
+        elapsedMs: run.durationMs,
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+      },
       lastPromptSeq: last._max.seq ?? 0,
       // Written only by this service, in these shapes.
       warning: run.warning as StageWarnings | null,

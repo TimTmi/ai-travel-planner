@@ -12,7 +12,19 @@ import { runLogRows, type StoredRun } from './run-log-rows';
 // rows. Every value is written out here, so a mapping that drops, reorders or rewrites a record fails.
 
 const RUN = 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
-const NOTHING_YET: StoredRun = { lastPromptSeq: 0, warning: null, violationsBlocked: [] };
+const ZERO: AgentUsage = {
+  toolCalls: 0,
+  repairRounds: 0,
+  elapsedMs: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+};
+const NOTHING_YET: StoredRun = {
+  usage: ZERO,
+  lastPromptSeq: 0,
+  warning: null,
+  violationsBlocked: [],
+};
 
 const STAGE1_USAGE: AgentUsage = {
   toolCalls: 3,
@@ -118,6 +130,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
 
   it('tags each blocked answer with its stage, after those already stored', () => {
     const before: StoredRun = {
+      usage: { ...ZERO, toolCalls: 3 },
       lastPromptSeq: 3,
       warning: null,
       violationsBlocked: [
@@ -158,15 +171,16 @@ describe('runLogRows: one stage of a run, as rows', () => {
   });
 
   it('numbers prompts after the run’s last one, so a later stage never reuses a number', () => {
-    const before: StoredRun = { lastPromptSeq: 7, warning: null, violationsBlocked: [] };
+    const before: StoredRun = { ...NOTHING_YET, usage: STAGE1_USAGE, lastPromptSeq: 7 };
     const trace: AgentTrace = {
       prompts: ['{"role":"system","content":"Build."}', '{"role":"user","content":"Go."}'],
       toolCalls: [{ seq: 4, tool: 'compute_cost', args: '{}', ok: true, durationMs: 2 }],
       repairRounds: 0,
       blocked: [],
     };
+    const usage = { ...STAGE1_USAGE, toolCalls: 4 };
 
-    const rows = runLogRows(RUN, 'build', { usage: STAGE1_USAGE, trace }, before);
+    const rows = runLogRows(RUN, 'build', { usage, trace }, before);
 
     expect(rows.prompts.map((p) => p.seq)).toEqual([8, 9]);
     expect(rows.toolCalls.map((c) => c.seq)).toEqual([4]);
@@ -219,6 +233,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
 
   it('logs a failed stage from its AgentFailure: its trace and the run’s usage, no warning', () => {
     const before: StoredRun = {
+      usage: STAGE1_USAGE,
       lastPromptSeq: 3,
       warning: { propose: TIME },
       violationsBlocked: [],
@@ -262,8 +277,96 @@ describe('runLogRows: one stage of a run, as rows', () => {
     });
   });
 
+  describe('a stage must continue the usage the run has stored, or nothing of it is logged', () => {
+    // After stage 1 (2 calls, 1 repair round) and a failed stage 2 (1 repair round, no call).
+    const stored: StoredRun = {
+      ...NOTHING_YET,
+      usage: {
+        toolCalls: 2,
+        repairRounds: 2,
+        elapsedMs: 6_000,
+        inputTokens: 1_600,
+        outputTokens: 150,
+      },
+      lastPromptSeq: 6,
+    };
+    const retry = (usage: Partial<AgentUsage>, trace: Partial<AgentTrace> = {}) => ({
+      usage: { ...stored.usage, ...usage },
+      trace: { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], ...trace },
+    });
+
+    it('refuses a retry built from stale usage that makes no tool call: its repair rounds do not add up', () => {
+      // Built from stage 1's usage (1 repair round), the retry repairs once more: 2, where the run
+      // has had 3. Its tokens are below the run's too.
+      const stale = retry(
+        { repairRounds: 2, elapsedMs: 5_000, inputTokens: 1_500, outputTokens: 130 },
+        { repairRounds: 1 },
+      );
+
+      expect(() => runLogRows(RUN, 'build', stale, stored)).toThrow(
+        'The build stage does not continue the run’s stored usage: ' +
+          'repair rounds 2, expected 2 stored + 1 in this stage; ' +
+          'elapsedMs 5000 is below the stored 6000; ' +
+          'inputTokens 1500 is below the stored 1600; ' +
+          'outputTokens 130 is below the stored 150',
+      );
+    });
+
+    it('refuses tool calls that do not add up, even with no call in the stage', () => {
+      const stale = retry({ toolCalls: 1 });
+
+      expect(() => runLogRows(RUN, 'build', stale, stored)).toThrow(
+        'The build stage does not continue the run’s stored usage: ' +
+          'tool calls 1, expected 2 stored + 0 in this stage',
+      );
+    });
+
+    it('refuses a count one too many as well as one too few', () => {
+      const call = { seq: 3, tool: 'look', args: '{}', ok: true, durationMs: 0 };
+
+      expect(() =>
+        runLogRows(RUN, 'build', retry({ toolCalls: 4 }, { toolCalls: [call] }), stored),
+      ).toThrow('tool calls 4, expected 2 stored + 1 in this stage');
+      expect(() =>
+        runLogRows(RUN, 'build', retry({ repairRounds: 4 }, { repairRounds: 1 }), stored),
+      ).toThrow('repair rounds 4, expected 2 stored + 1 in this stage');
+    });
+
+    it.each(['elapsedMs', 'inputTokens', 'outputTokens'] as const)(
+      'refuses %s below what the run has stored',
+      (key) => {
+        const stale = retry({ [key]: stored.usage[key] - 1 });
+
+        expect(() => runLogRows(RUN, 'build', stale, stored)).toThrow(
+          `${key} ${stored.usage[key] - 1} is below the stored ${stored.usage[key]}`,
+        );
+      },
+    );
+
+    it('accepts a stage that continues it, and one that added no time or token (no answer came)', () => {
+      const call = { seq: 3, tool: 'look', args: '{}', ok: true, durationMs: 0 };
+      const next = retry(
+        { toolCalls: 3, repairRounds: 3, elapsedMs: 7_000, inputTokens: 1_700, outputTokens: 160 },
+        { toolCalls: [call], repairRounds: 1 },
+      );
+
+      expect(runLogRows(RUN, 'build', next, stored).run).toMatchObject({
+        toolCalls: 3,
+        repairRounds: 3,
+        durationMs: 7_000,
+      });
+      expect(runLogRows(RUN, 'build', retry({}), stored).run).toMatchObject({
+        toolCalls: 2,
+        repairRounds: 2,
+        durationMs: 6_000,
+        inputTokens: 1_600,
+      });
+    });
+  });
+
   it('leaves what it was given as it was', () => {
     const before: StoredRun = {
+      usage: ZERO,
       lastPromptSeq: 3,
       warning: { propose: REPAIRS },
       violationsBlocked: [{ stage: 'propose', problems: ['an issue'] }],

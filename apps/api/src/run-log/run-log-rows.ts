@@ -31,6 +31,8 @@ export interface StageLog {
 
 /** What the run already holds, read with the run's row locked. */
 export interface StoredRun {
+  /** The run's counters (agent_runs), the usage of every stage logged so far. */
+  usage: AgentUsage;
   /** The highest model_prompts.seq of the run, 0 when it has none. */
   lastPromptSeq: number;
   warning: StageWarnings | null;
@@ -67,6 +69,12 @@ export function runLogRows(
   stored: StoredRun,
 ): RunLogRows {
   const { usage, trace, warning } = outcome;
+  const gaps = usageGaps(stored.usage, usage, trace);
+  if (gaps.length > 0) {
+    throw new Error(
+      `The ${stage} stage does not continue the run’s stored usage: ${gaps.join('; ')}`,
+    );
+  }
   return {
     prompts: trace.prompts.map((content, i) => ({
       runId,
@@ -96,4 +104,31 @@ export function runLogRows(
       ],
     },
   };
+}
+
+/**
+ * Why a stage's usage cannot follow what the run has stored, or nothing when it can. Usage covers
+ * the whole run, so a stage started from stale counts (a retry built from the proposal's usage, not
+ * the run's) would set the counters back and lose the failed attempt. Tool calls and repair rounds
+ * must add up exactly: every answer the model gives either makes a tool call, earns a repair round
+ * or ends the stage, so stale usage that lost an answer's tokens is refused here too. Time and
+ * tokens can only be checked not to go back: a failed attempt that got no answer adds time alone.
+ */
+function usageGaps(stored: AgentUsage, usage: AgentUsage, trace: AgentTrace): string[] {
+  const gaps: string[] = [];
+  const counts = [
+    ['tool calls', usage.toolCalls, stored.toolCalls, trace.toolCalls.length],
+    ['repair rounds', usage.repairRounds, stored.repairRounds, trace.repairRounds],
+  ] as const;
+  for (const [name, got, before, added] of counts) {
+    if (got !== before + added) {
+      gaps.push(`${name} ${got}, expected ${before} stored + ${added} in this stage`);
+    }
+  }
+  for (const key of ['elapsedMs', 'inputTokens', 'outputTokens'] as const) {
+    if (usage[key] < stored[key]) {
+      gaps.push(`${key} ${usage[key]} is below the stored ${stored[key]}`);
+    }
+  }
+  return gaps;
 }
