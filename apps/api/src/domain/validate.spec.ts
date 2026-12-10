@@ -5,6 +5,7 @@ import {
   checkPins,
   checkRequest,
   draftViolations,
+  entryNeeded,
   validate,
   weatherDates,
   type ValidationContext,
@@ -949,5 +950,22 @@ describe('weatherDates (the rows rule 5 reads for a draft)', () => {
       NEW_YEAR_EVE,
       NEW_YEAR,
     ]);
+  });
+});
+
+describe('entryNeeded (rule 6, and get_menu’s entry)', () => {
+  it('asks for a ticket item at a ticketed place that sells one', () => {
+    expect(entryNeeded({ ticketPriceVnd: 60000 }, [{ kind: 'food' }, { kind: 'ticket' }])).toBe(
+      'ticket',
+    );
+  });
+
+  it('asks for any item at a ticketed place that sells no ticket item', () => {
+    expect(entryNeeded({ ticketPriceVnd: 250000 }, [{ kind: 'service' }])).toBe('any-item');
+  });
+
+  it('asks for nothing at a free place, even one that sells ticket items', () => {
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [{ kind: 'ticket' }])).toBe('none');
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [])).toBe('none');
   });
 });

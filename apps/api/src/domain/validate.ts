@@ -7,6 +7,7 @@ import {
   WEEKDAYS,
   type HourlyWeather,
   type MemberLabel,
+  type MenuItem,
   type Place,
   type PlanRequest,
   type Schedule,
@@ -99,12 +100,12 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     }
 
     // Rule 6.
-    if (place.ticketPriceVnd > 0) {
-      const sellsTicket = ctx.catalog.menu(place.id).some((item) => item.kind === 'ticket');
+    const need = entryNeeded(place, ctx.catalog.menu(place.id));
+    if (need !== 'none') {
       for (const member of ctx.labels) {
         const hasEntry = (stop.items[member] ?? []).some((itemId) => {
           const item = stopItem(ctx.catalog, stop, itemId);
-          return item !== undefined && (!sellsTicket || item.kind === 'ticket');
+          return item !== undefined && (need === 'any-item' || item.kind === 'ticket');
         });
         if (!hasEntry) {
           violations.push({
@@ -121,6 +122,22 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   violations.push(...travelViolations(schedule, places, ctx.catalog));
   violations.push(...spendingViolations(schedule, ctx));
   return violations.sort(byOrder);
+}
+
+/**
+ * Rule 6: what each member needs at a stop of this place. `ticket`: one ticket item (the place has
+ * a ticket price and sells ticket items); `any-item`: any item (a ticket price, but no ticket item,
+ * like the workshops p059–p062); `none`: nothing (no ticket price, even if it sells ticket items).
+ * get_menu tells the model the same, so the tool and the rule cannot disagree.
+ */
+export type EntryNeed = 'ticket' | 'any-item' | 'none';
+
+export function entryNeeded(
+  place: Pick<Place, 'ticketPriceVnd'>,
+  menu: readonly Pick<MenuItem, 'kind'>[],
+): EntryNeed {
+  if (place.ticketPriceVnd <= 0) return 'none';
+  return menu.some((item) => item.kind === 'ticket') ? 'ticket' : 'any-item';
 }
 
 /** What an agent draft is checked against: the run's request, the user's pins and removals. */

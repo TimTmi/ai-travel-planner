@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../../test/helpers/fixture';
 import { errorOf, itBehavesAsATool, resultOf } from '../../../test/helpers/tool-harness';
+import { InMemoryPlaceCatalog } from '../../catalog/place-catalog';
+import type { MenuItem, Place } from '../../domain/types';
 import { getMenuTool } from './get-menu';
 
 const catalog = fixtureCatalog();
@@ -19,6 +21,8 @@ describe('get_menu', () => {
       menus: [
         {
           placeId: 'p016',
+          // Free: its ticket item costs 0 and nobody needs it.
+          entry: 'none',
           items: [
             {
               itemId: 'p016-m1',
@@ -31,6 +35,7 @@ describe('get_menu', () => {
         {
           // Ticketed at 60,000 VND: the ticket is one of the items, never a price of its own.
           placeId: 'p001',
+          entry: 'ticket',
           items: [
             {
               itemId: 'p001-m1',
@@ -83,5 +88,30 @@ describe('get_menu', () => {
     expect(await resultOf(tool, { placeIds: thirteen.slice(1) })).toMatchObject({
       menus: [{ placeId: 'p001' }],
     });
+  });
+
+  it('says what every member needs, as rule 6 reads it: a ticket, any item, or nothing', async () => {
+    // A workshop with a ticket price that sells its session as service (like p059–p062), and a
+    // free place that sells a paid ticket item (like p150).
+    const workshop: Place = { ...catalog.get('p128')!, id: 'p059', ticketPriceVnd: 250000 };
+    const freeView: Place = { ...catalog.get('p128')!, id: 'p150', ticketPriceVnd: 0 };
+    const items: MenuItem[] = [
+      { id: 'p059-m1', placeId: 'p059', name: 'Session', kind: 'service', priceVnd: 250000 },
+      { id: 'p150-m1', placeId: 'p150', name: 'Deck', kind: 'ticket', priceVnd: 100000 },
+    ];
+    const places = [...catalog.places(), workshop, freeView];
+    const menu = [...places.flatMap((p) => catalog.menu(p.id)), ...items];
+    const mixed = new InMemoryPlaceCatalog(places, menu, { placeIds: [], minutes: [] });
+
+    const result = (await resultOf(getMenuTool(mixed), {
+      placeIds: ['p001', 'p059', 'p150', 'p128'],
+    })) as { menus: { placeId: string; entry: string }[] };
+
+    expect(result.menus.map((m) => [m.placeId, m.entry])).toEqual([
+      ['p001', 'ticket'],
+      ['p059', 'any-item'],
+      ['p150', 'none'],
+      ['p128', 'none'],
+    ]);
   });
 });
