@@ -31,6 +31,13 @@ export interface NewRun {
   memberMap: MemberMapEntry[];
 }
 
+/**
+ * The caller's interactive transaction, the `tx` that `$transaction(async (tx) => …)` gives. The
+ * client itself has `$connect`, which a transaction lacks, so passing it (and writing the log
+ * outside the stage change's transaction) does not compile.
+ */
+export type RunLogTx = Prisma.TransactionClient & { $connect?: never };
+
 @Injectable()
 export class RunLogService {
   constructor(private readonly prisma: PrismaService) {}
@@ -55,12 +62,7 @@ export class RunLogService {
    * starts from counts without the failed attempt. A stage whose usage does not continue the run's
    * stored counters (one built from stale usage) is refused, and fails the whole transaction.
    */
-  async record(
-    runId: string,
-    stage: RunStage,
-    outcome: StageLog,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  async record(runId: string, stage: RunStage, outcome: StageLog, tx: RunLogTx): Promise<void> {
     // Holds the run's row until the caller's transaction ends: a second record on the same run
     // waits, then reads what this one wrote, so no number is reused and no entry is lost. A run
     // that does not exist locks nothing, and findUniqueOrThrow refuses it.
