@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeClock } from '../../test/helpers/fake-clock';
 import { FIXTURE_DATA_DIR } from '../../test/helpers/fixture';
 import { OPEN_METEO_URL, OpenMeteoWeatherSource, parseOpenMeteoHourly } from './open-meteo';
 import { WeatherError } from './weather-source';
@@ -182,16 +183,18 @@ interface Sent {
   init: RequestInit;
 }
 
-/** A live source whose fetch answers with `respond`, and every request it sent. */
-function liveSource(respond: () => Response | Promise<Response>) {
+/** A live source on a FakeClock whose fetch answers with `respond`, and every request it sent. */
+function liveSource(respond: (init: RequestInit) => Response | Promise<Response>) {
   const sent: Sent[] = [];
+  const clock = new FakeClock();
   const source = new OpenMeteoWeatherSource({
     fetch: (url, init) => {
       sent.push({ url, init });
-      return Promise.resolve().then(respond);
+      return Promise.resolve().then(() => respond(init));
     },
+    clock,
   });
-  return { source, sent };
+  return { source, sent, clock };
 }
 
 function reply(body: unknown, status = 200): Response {
@@ -221,7 +224,7 @@ describe('OpenMeteoWeatherSource', () => {
     expect(query.has('past_days')).toBe(false);
   });
 
-  it('sends one GET to that URL with the caller’s signal, and answers the dates asked', async () => {
+  it('sends one GET to that URL, and answers the dates asked', async () => {
     const { source, sent } = liveSource(() => reply(answer()));
     const signal = live();
     const rows = await source.hourly(['2027-01-01'], signal);
@@ -233,7 +236,6 @@ describe('OpenMeteoWeatherSource', () => {
     expect(sent[0]?.url).toBe(OPEN_METEO_URL);
     expect(sent[0]?.init.method ?? 'GET').toBe('GET');
     expect(sent[0]?.init.body).toBeUndefined();
-    expect(sent[0]?.init.signal).toBe(signal);
   });
 
   it('answers only the dates asked, and nothing for a date beyond the forecast', async () => {
@@ -323,5 +325,202 @@ describe('OpenMeteoWeatherSource', () => {
     const error = await failure(source.hourly(['2027-01-01'], controller.signal));
     expect(error).not.toBeInstanceOf(WeatherError);
     expect(error).toBe(controller.signal.reason);
+  });
+});
+
+describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every run', () => {
+  const HOUR = '2027-01-01';
+  const ONE_HOUR_MS = 60 * 60 * 1000;
+  const TEN_SECONDS_MS = 10 * 1000;
+  const unhandled = vi.fn();
+
+  beforeEach(() => {
+    unhandled.mockReset();
+    process.on('unhandledRejection', unhandled);
+  });
+
+  afterEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  /** A fetch the test answers by hand, one call at a time; it fails when its signal is cut. */
+  function heldSource() {
+    const calls: {
+      init: RequestInit;
+      answer: (r: Response) => void;
+      fail: (e: Error) => void;
+    }[] = [];
+    const { source, sent, clock } = liveSource(
+      (init) =>
+        new Promise<Response>((answer, fail) => {
+          calls.push({ init, answer, fail });
+          // As fetch does when its signal is cut.
+          init.signal?.addEventListener(
+            'abort',
+            () => fail(new DOMException('This operation was aborted', 'AbortError')),
+            { once: true },
+          );
+        }),
+    );
+    /** Lets the source reach its fetch. */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return { source, sent, clock, calls, settle };
+  }
+
+  it('answers every read within the hour from one fetch, for any dates', async () => {
+    const hourly = {
+      time: ['2027-01-01T14:00', '2027-01-02T14:00'],
+      precipitation_probability: [80, 30],
+    };
+    const { source, sent, clock } = liveSource(() => reply(answer({}, hourly)));
+    expect(await source.hourly([HOUR], live())).toEqual([
+      { date: HOUR, hour: 14, rainChancePct: 80 },
+    ]);
+    clock.advance(ONE_HOUR_MS - 1);
+    expect(await source.hourly(['2027-01-02'], live())).toEqual([
+      { date: '2027-01-02', hour: 14, rainChancePct: 30 },
+    ]);
+    expect(sent).toHaveLength(1);
+    expect(clock.pendingTimers).toBe(0);
+  });
+
+  it('fetches again once the answer is an hour old, and answers with the new one', async () => {
+    let pct = 10;
+    const { source, sent, clock } = liveSource(() =>
+      reply(answer({}, { time: ['2027-01-01T14:00'], precipitation_probability: [pct] })),
+    );
+    await source.hourly([HOUR], live());
+    pct = 90;
+    clock.advance(ONE_HOUR_MS);
+    expect(await source.hourly([HOUR], live())).toEqual([
+      { date: HOUR, hour: 14, rainChancePct: 90 },
+    ]);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('shares one fetch between reads that come while it is on its way', async () => {
+    const { source, sent, calls, settle } = heldSource();
+    const first = source.hourly([HOUR], live());
+    const second = source.hourly([HOUR], live());
+    await settle();
+    expect(sent).toHaveLength(1);
+    calls[0]?.answer(reply(answer()));
+    expect(await first).toHaveLength(2);
+    expect(await second).toHaveLength(2);
+  });
+
+  it('never caches a failure: every reader of it fails, and the next read fetches again', async () => {
+    const { source, sent, calls, settle } = heldSource();
+    const first = source.hourly([HOUR], live());
+    const second = source.hourly([HOUR], live());
+    await settle();
+    calls[0]?.answer(reply({ error: true }, 503));
+    await expect(first).rejects.toBeInstanceOf(WeatherError);
+    await expect(second).rejects.toBeInstanceOf(WeatherError);
+
+    const third = source.hourly([HOUR], live());
+    await settle();
+    expect(sent).toHaveLength(2);
+    calls[1]?.answer(reply(answer()));
+    expect(await third).toHaveLength(2);
+  });
+
+  it('never answers from an old forecast when fetching a new one fails', async () => {
+    let status = 200;
+    const { source, clock } = liveSource(() => reply(answer(), status));
+    await source.hourly([HOUR], live());
+    status = 502;
+    clock.advance(ONE_HOUR_MS);
+    await expect(source.hourly([HOUR], live())).rejects.toBeInstanceOf(WeatherError);
+  });
+
+  it('gives the fetch a signal of its own: one caller’s abort ends only that caller’s wait', async () => {
+    const { source, sent, calls, settle } = heldSource();
+    const leaving = new AbortController();
+    const first = source.hourly([HOUR], leaving.signal);
+    const second = source.hourly([HOUR], live());
+    await settle();
+    const fetchSignal = sent[0]?.init.signal;
+    expect(fetchSignal).toBeInstanceOf(AbortSignal);
+    expect(fetchSignal).not.toBe(leaving.signal);
+
+    leaving.abort();
+    await expect(first).rejects.toBe(leaving.signal.reason);
+    expect(fetchSignal?.aborted).toBe(false);
+
+    calls[0]?.answer(reply(answer()));
+    expect(await second).toHaveLength(2);
+    // The answer the leaving caller did not wait for is cached all the same.
+    expect(await source.hourly([HOUR], live())).toHaveLength(2);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('caches the answer when the only caller left before it came', async () => {
+    const { source, sent, calls, settle } = heldSource();
+    const leaving = new AbortController();
+    const read = source.hourly([HOUR], leaving.signal);
+    await settle();
+    leaving.abort();
+    await expect(read).rejects.toBe(leaving.signal.reason);
+    calls[0]?.answer(reply(answer()));
+    await settle();
+    expect(await source.hourly([HOUR], live())).toHaveLength(2);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('handles a failure that comes after its only caller left', async () => {
+    const { source, calls, settle } = heldSource();
+    const leaving = new AbortController();
+    const read = source.hourly([HOUR], leaving.signal);
+    await settle();
+    leaving.abort();
+    await expect(read).rejects.toBe(leaving.signal.reason);
+    calls[0]?.fail(new Error('ECONNRESET'));
+    // afterEach: no unhandled rejection.
+  });
+
+  it('starts no fetch for a caller whose signal is already cut', async () => {
+    const { source, sent } = liveSource(() => reply(answer()));
+    const gone = new AbortController();
+    gone.abort();
+    await expect(source.hourly([HOUR], gone.signal)).rejects.toBe(gone.signal.reason);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('cuts a fetch after 10 s: a retryable WeatherError, not cached', async () => {
+    const { source, sent, clock, calls, settle } = heldSource();
+    const read = source.hourly([HOUR], live());
+    await settle();
+    clock.advance(TEN_SECONDS_MS - 1);
+    expect(sent[0]?.init.signal?.aborted).toBe(false);
+    clock.advance(1);
+    expect(sent[0]?.init.signal?.aborted).toBe(true);
+    const error = await read.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WeatherError);
+    expect(error).toMatchObject({ retryable: true });
+
+    const again = source.hourly([HOUR], live());
+    await settle();
+    expect(sent).toHaveLength(2);
+    calls[1]?.answer(reply(answer()));
+    expect(await again).toHaveLength(2);
+    expect(clock.pendingTimers).toBe(0);
+  });
+
+  it('leaves no timer behind once a fetch has answered or failed', async () => {
+    const { source, clock, calls, settle } = heldSource();
+    const ok = source.hourly([HOUR], live());
+    await settle();
+    calls[0]?.answer(reply(answer()));
+    await ok;
+    expect(clock.pendingTimers).toBe(0);
+    clock.advance(ONE_HOUR_MS);
+    const failed = source.hourly([HOUR], live());
+    await settle();
+    calls[1]?.fail(new Error('ECONNRESET'));
+    await expect(failed).rejects.toBeInstanceOf(WeatherError);
+    expect(clock.pendingTimers).toBe(0);
   });
 });

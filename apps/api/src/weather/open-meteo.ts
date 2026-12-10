@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { RunClock } from '../agent/run-clock';
+import { CUT, untilAborted } from '../agent/tool';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
 import { WeatherError, type WeatherSource } from './weather-source';
@@ -14,6 +16,12 @@ import { WeatherError, type WeatherSource } from './weather-source';
 export const OPEN_METEO_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=10.78&longitude=106.7' +
   '&hourly=precipitation_probability&timezone=Asia%2FHo_Chi_Minh&forecast_days=7';
+
+/** How long one answer is used: the agent's reads, the tools' and Save's in that hour share it. */
+const FORECAST_TTL_MS = 60 * 60 * 1000;
+
+/** A fetch is cut after this long. It is shared, so no caller's own signal can cut it. */
+const FETCH_TIMEOUT_MS = 10 * 1000;
 
 /** Vietnam's offset from UTC, in seconds. Vietnam has no daylight saving time. */
 const VIETNAM_OFFSET_SECONDS = 7 * 3600;
@@ -75,30 +83,71 @@ export function parseOpenMeteoHourly(json: unknown): HourlyWeather[] {
   return rows;
 }
 
-/** The live forecast, for the deployment. Tests pass a fake fetch, so no test reaches Open-Meteo. */
+/**
+ * The live forecast, for the deployment. One answer serves every read for an hour, across runs; a
+ * fetch on its way is shared, and a failed one is never kept, so the next read fetches again. An
+ * old answer is never used once its hour is up, even if a new fetch fails. Tests pass a fake fetch
+ * and a FakeClock, so no test reaches Open-Meteo.
+ */
 export class OpenMeteoWeatherSource implements WeatherSource {
   readonly #fetch: Fetch;
+  readonly #clock: RunClock;
+  #cached: { at: number; rows: HourlyWeather[] } | undefined;
+  #pending: Promise<HourlyWeather[]> | undefined;
 
-  constructor(options: { fetch: Fetch }) {
+  constructor(options: { fetch: Fetch; clock: RunClock }) {
     this.#fetch = options.fetch;
+    this.#clock = options.clock;
   }
 
+  /** `signal` ends only this caller's wait: the shared fetch goes on, and its answer is kept. */
   async hourly(dates: readonly string[], signal: AbortSignal): Promise<HourlyWeather[]> {
+    signal.throwIfAborted();
+    const rows = await untilAborted(this.forecast(), signal);
+    if (rows === CUT) {
+      // CUT comes only once the signal is aborted: this throws its abort.
+      signal.throwIfAborted();
+      return [];
+    }
     const wanted = new Set(dates);
-    return (await this.forecast(signal)).filter((row) => wanted.has(row.date));
+    return rows.filter((row) => wanted.has(row.date));
   }
 
-  /** Every row of the 7-day answer. A cut by `signal` fails with its abort, as it is. */
-  private async forecast(signal: AbortSignal): Promise<HourlyWeather[]> {
+  /** The answer of the last hour, the fetch on its way, or a new fetch. */
+  private forecast(): Promise<HourlyWeather[]> {
+    const cached = this.#cached;
+    if (cached && this.#clock.now() - cached.at < FORECAST_TTL_MS) {
+      return Promise.resolve(cached.rows);
+    }
+    if (!this.#pending) {
+      const controller = new AbortController();
+      const cancelTimer = this.#clock.setTimer(() => controller.abort(), FETCH_TIMEOUT_MS);
+      this.#pending = this.fetchForecast(controller.signal)
+        .then((rows) => {
+          this.#cached = { at: this.#clock.now(), rows };
+          return rows;
+        })
+        .finally(() => {
+          cancelTimer();
+          this.#pending = undefined;
+        });
+    }
+    return this.#pending;
+  }
+
+  /** Every row of the 7-day answer. `signal` is the fetch's own timeout. */
+  private async fetchForecast(signal: AbortSignal): Promise<HourlyWeather[]> {
     let response: Response;
     let text: string;
     try {
       response = await this.#fetch(OPEN_METEO_URL, { signal });
-      // Reading the body is part of the call: the signal can cut it too.
+      // Reading the body is part of the call: the timeout can cut it too.
       text = await response.text();
     } catch (error) {
-      signal.throwIfAborted();
-      throw new WeatherError('The weather service did not answer', true, { cause: error });
+      const message = signal.aborted
+        ? `The weather service did not answer within ${FETCH_TIMEOUT_MS / 1000} s`
+        : 'The weather service did not answer';
+      throw new WeatherError(message, true, { cause: error });
     }
     if (!response.ok) {
       const { status } = response;
