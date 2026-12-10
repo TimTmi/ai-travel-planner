@@ -8,7 +8,6 @@ import {
 import {
   AgentFailure,
   type AgentLimit,
-  type AgentSession,
   type AgentTrace,
   type AgentUsage,
   type AgentWarning,
@@ -16,7 +15,14 @@ import {
 } from './agent-service';
 import { NO_TOOLS_LEFT, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
-import { CUT, dispatchToolCall, toModelTool, untilAborted, type AgentTool } from './tool';
+import {
+  CUT,
+  dispatchToolCall,
+  toModelTool,
+  untilAborted,
+  type AgentTool,
+  type ToolContext,
+} from './tool';
 
 // One stage of a run (D1: code fixes the stages, the model calls tools inside each). The limits
 // cover the whole run: a stage starts from the usage the run had so far. Every tool call goes
@@ -76,7 +82,7 @@ export class StageRun {
   constructor(
     private readonly deps: LoopDeps,
     private readonly stage: 'propose' | 'build',
-    private readonly session: AgentSession,
+    private readonly ctx: ToolContext,
     private readonly start: AgentUsage,
   ) {
     this.startedAt = deps.clock.now();
@@ -210,7 +216,7 @@ export class StageRun {
    */
   async callTool(call: ModelToolCall): Promise<string> {
     const started = this.deps.clock.now();
-    const outcome = await dispatchToolCall(this.deps.tools, call, this.session, this.signal);
+    const outcome = await dispatchToolCall(this.deps.tools, call, this.ctx, this.signal);
     this.records.push({
       seq: this.start.toolCalls + this.records.length + 1,
       tool: call.name,

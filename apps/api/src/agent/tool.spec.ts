@@ -1,10 +1,28 @@
 import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type { AgentSession } from './agent-service';
-import { CUT_BY_TIME_LIMIT, ToolError, defineTool, dispatchToolCall, toModelTool } from './tool';
+import {
+  CUT_BY_TIME_LIMIT,
+  ToolError,
+  defineTool,
+  dispatchToolCall,
+  toModelTool,
+  type ToolContext,
+} from './tool';
 
-const SESSION: AgentSession = { userId: 'user-from-auth', groupId: 'group-1', runId: 'run-1' };
+const CTX: ToolContext = {
+  session: { userId: 'user-from-auth', groupId: 'group-1', runId: 'run-1' },
+  request: {
+    dates: ['2026-12-12'],
+    dayStart: '08:00',
+    dayEnd: '21:00',
+    start: { placeId: 'p001' },
+    groupTotalVnd: 1_000_000,
+    members: [{ label: 'm1', capVnd: null, interests: ['history'] }],
+  },
+  pins: [],
+  removals: [],
+};
 const live = () => new AbortController().signal;
 
 function call(name: string, args: string) {
@@ -13,9 +31,9 @@ function call(name: string, args: string) {
 
 /** A tool that answers with what it was given, and counts its runs. */
 function echoTool() {
-  const run = vi.fn((args: { placeId: string; limit?: number }, session: AgentSession) => ({
+  const run = vi.fn((args: { placeId: string; limit?: number }, ctx: ToolContext) => ({
     args,
-    userId: session.userId,
+    userId: ctx.session.userId,
   }));
   const tool = defineTool({
     name: 'echo',
@@ -81,7 +99,7 @@ describe('the tool seam: every object inside the arguments', () => {
     const outcome = await dispatchToolCall(
       [tool],
       call('search', '{"filters":{"district":"1","userId":"other"},"near":[]}'),
-      SESSION,
+      CTX,
       live(),
     );
 
@@ -117,28 +135,23 @@ describe('the tool seam: every object inside the arguments', () => {
 });
 
 describe('dispatchToolCall', () => {
-  it('runs the handler with the checked arguments and the caller’s session, and sends JSON', async () => {
+  it('runs the handler with the checked arguments and the caller’s context, and sends JSON', async () => {
     const { tool, run } = echoTool();
 
-    const outcome = await dispatchToolCall(
-      [tool],
-      call('echo', '{"placeId":"p001"}'),
-      SESSION,
-      live(),
-    );
+    const outcome = await dispatchToolCall([tool], call('echo', '{"placeId":"p001"}'), CTX, live());
 
     expect(outcome).toEqual({
       ok: true,
       content: '{"args":{"placeId":"p001"},"userId":"user-from-auth"}',
     });
-    expect(run).toHaveBeenCalledWith({ placeId: 'p001' }, SESSION, expect.any(AbortSignal));
+    expect(run).toHaveBeenCalledWith({ placeId: 'p001' }, CTX, expect.any(AbortSignal));
   });
 
   it('sends null when the handler returns nothing', async () => {
     const outcome = await dispatchToolCall(
       [toolRunning(() => undefined)],
       call('work', '{}'),
-      SESSION,
+      CTX,
       live(),
     );
     expect(outcome).toEqual({ ok: true, content: 'null' });
@@ -147,7 +160,7 @@ describe('dispatchToolCall', () => {
   it('refuses an unknown tool, naming the tools there are', async () => {
     const { tool, run } = echoTool();
 
-    expect(await dispatchToolCall([tool], call('get_secrets', '{}'), SESSION, live())).toEqual({
+    expect(await dispatchToolCall([tool], call('get_secrets', '{}'), CTX, live())).toEqual({
       ok: false,
       error: 'unknown tool "get_secrets"; the tools are: echo',
     });
@@ -157,7 +170,7 @@ describe('dispatchToolCall', () => {
   it('refuses arguments that are not JSON, without running the handler', async () => {
     const { tool, run } = echoTool();
 
-    expect(await dispatchToolCall([tool], call('echo', '{"placeId":'), SESSION, live())).toEqual({
+    expect(await dispatchToolCall([tool], call('echo', '{"placeId":'), CTX, live())).toEqual({
       ok: false,
       error: 'the arguments are not JSON',
     });
@@ -170,7 +183,7 @@ describe('dispatchToolCall', () => {
     const outcome = await dispatchToolCall(
       [tool],
       call('echo', '{"placeId":"p001","userId":"someone-else"}'),
-      SESSION,
+      CTX,
       live(),
     );
 
@@ -184,7 +197,7 @@ describe('dispatchToolCall', () => {
   it('refuses arguments of the wrong type, naming each field', async () => {
     const { tool, run } = echoTool();
 
-    const outcome = await dispatchToolCall([tool], call('echo', '{"limit":1.5}'), SESSION, live());
+    const outcome = await dispatchToolCall([tool], call('echo', '{"limit":1.5}'), CTX, live());
 
     expect(outcome.ok).toBe(false);
     expect(!outcome.ok && outcome.error).toMatch(/^invalid arguments: placeId: .*; limit: /);
@@ -195,7 +208,7 @@ describe('dispatchToolCall', () => {
     const tool = toolRunning(() => {
       throw new ToolError('no place p999');
     });
-    expect(await dispatchToolCall([tool], call('work', '{}'), SESSION, live())).toEqual({
+    expect(await dispatchToolCall([tool], call('work', '{}'), CTX, live())).toEqual({
       ok: false,
       error: 'no place p999',
     });
@@ -205,7 +218,7 @@ describe('dispatchToolCall', () => {
     const tool = toolRunning(() => {
       throw new TypeError('cannot read properties of undefined');
     });
-    await expect(dispatchToolCall([tool], call('work', '{}'), SESSION, live())).rejects.toThrow(
+    await expect(dispatchToolCall([tool], call('work', '{}'), CTX, live())).rejects.toThrow(
       TypeError,
     );
   });
@@ -217,7 +230,7 @@ describe('dispatchToolCall', () => {
     let fail: (error: Error) => void = () => {};
     const tool = toolRunning(() => new Promise((_, reject) => (fail = reject)));
 
-    const pending = dispatchToolCall([tool], call('work', '{}'), SESSION, controller.signal);
+    const pending = dispatchToolCall([tool], call('work', '{}'), CTX, controller.signal);
     await Promise.resolve();
     controller.abort();
 
@@ -242,9 +255,9 @@ describe('dispatchToolCall', () => {
     });
 
     for (let i = 0; i < 20; i++) {
-      await dispatchToolCall([tool], call('echo', '{"placeId":"p001"}'), SESSION, signal);
-      await dispatchToolCall([failing], call('work', '{}'), SESSION, signal);
-      await dispatchToolCall([buggy], call('buggy', '{}'), SESSION, signal).catch(() => null);
+      await dispatchToolCall([tool], call('echo', '{"placeId":"p001"}'), CTX, signal);
+      await dispatchToolCall([failing], call('work', '{}'), CTX, signal);
+      await dispatchToolCall([buggy], call('buggy', '{}'), CTX, signal).catch(() => null);
     }
 
     expect(getEventListeners(signal, 'abort')).toHaveLength(0);
@@ -256,7 +269,7 @@ describe('dispatchToolCall', () => {
     const run = vi.fn();
 
     expect(
-      await dispatchToolCall([toolRunning(run)], call('work', '{}'), SESSION, controller.signal),
+      await dispatchToolCall([toolRunning(run)], call('work', '{}'), CTX, controller.signal),
     ).toEqual({
       ok: false,
       error: CUT_BY_TIME_LIMIT,

@@ -7,6 +7,7 @@ import {
   WEEKDAYS,
   type HourlyWeather,
   type MemberLabel,
+  type MenuItem,
   type Place,
   type PlanRequest,
   type Schedule,
@@ -23,7 +24,7 @@ import {
 
 const DAY = 1440;
 /** Rule 5: an outdoor stop is refused when the chance of rain for a covered hour is above this. */
-const RAIN_LIMIT_PCT = 60;
+export const RAIN_LIMIT_PCT = 60;
 
 export interface ValidationContext {
   /** The run's memberMap labels: who may hold items, and who needs a ticket at a ticketed place. */
@@ -99,12 +100,12 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     }
 
     // Rule 6.
-    if (place.ticketPriceVnd > 0) {
-      const sellsTicket = ctx.catalog.menu(place.id).some((item) => item.kind === 'ticket');
+    const need = entryNeeded(place, ctx.catalog.menu(place.id));
+    if (need !== 'none') {
       for (const member of ctx.labels) {
         const hasEntry = (stop.items[member] ?? []).some((itemId) => {
           const item = stopItem(ctx.catalog, stop, itemId);
-          return item !== undefined && (!sellsTicket || item.kind === 'ticket');
+          return item !== undefined && (need === 'any-item' || item.kind === 'ticket');
         });
         if (!hasEntry) {
           violations.push({
@@ -121,6 +122,53 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   violations.push(...travelViolations(schedule, places, ctx.catalog));
   violations.push(...spendingViolations(schedule, ctx));
   return violations.sort(byOrder);
+}
+
+/**
+ * Rule 6: what each member needs at a stop of this place. `ticket`: one ticket item (the place has
+ * a ticket price and sells ticket items); `any-item`: any item (a ticket price, but no ticket item,
+ * like the workshops p059–p062); `none`: nothing (no ticket price, even if it sells ticket items).
+ * get_menu tells the model the same, so the tool and the rule cannot disagree.
+ */
+export type EntryNeed = 'ticket' | 'any-item' | 'none';
+
+export function entryNeeded(
+  place: Pick<Place, 'ticketPriceVnd'>,
+  menu: readonly Pick<MenuItem, 'kind'>[],
+): EntryNeed {
+  if (place.ticketPriceVnd <= 0) return 'none';
+  return menu.some((item) => item.kind === 'ticket') ? 'ticket' : 'any-item';
+}
+
+/** What an agent draft is checked against: the run's request, the user's pins and removals. */
+export interface DraftContext {
+  request: PlanRequest;
+  pins: readonly string[];
+  removals: readonly string[];
+}
+
+/**
+ * Every check an agent draft goes through, in one place: the loop's check of each answer and the
+ * validate_plan tool both call it, so the tool tells the model exactly what code will check.
+ */
+export function draftViolations(
+  schedule: Schedule,
+  draft: DraftContext,
+  catalog: ValidationContext['catalog'],
+  weather: readonly HourlyWeather[],
+): Violation[] {
+  const { request, pins, removals } = draft;
+  return [
+    ...validate(schedule, {
+      labels: request.members.map((m) => m.label),
+      capsVnd: request.members.map((m) => m.capVnd),
+      groupTotalVnd: request.groupTotalVnd,
+      catalog,
+      weather,
+    }),
+    ...checkPins(schedule, pins, removals),
+    ...checkRequest(schedule, request),
+  ];
 }
 
 /**
@@ -279,6 +327,17 @@ function spendingViolations(schedule: Schedule, ctx: ValidationContext): Violati
     });
   }
   return violations;
+}
+
+/**
+ * The dates whose weather rule 5 reads for a draft of this request: each date, and the next one too
+ * when the day ends past 24:00, since a minute past 24:00 reads the next date's hours. In order,
+ * each once. The agent reads these rows, and get_weather shows the model the same ones.
+ */
+export function weatherDates(request: Pick<PlanRequest, 'dates' | 'dayEnd'>): string[] {
+  const spills = parseClock(request.dayEnd) > DAY;
+  const dates = request.dates.flatMap((date) => (spills ? [date, addDays(date, 1)] : [date]));
+  return [...new Set(dates)].sort();
 }
 
 /**

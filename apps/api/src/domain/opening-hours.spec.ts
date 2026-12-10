@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
-import { isOpenAt, isOpenDuring } from './opening-hours';
+import { isOpenAt, isOpenDuring, openingPeriods } from './opening-hours';
 import { WEEKDAYS, type Place, type Weekday, type WeeklyHours } from './types';
 
 const catalog = fixtureCatalog();
@@ -177,5 +177,48 @@ describe('isOpenAt (the openAt search filter)', () => {
   it('does not match the closing minute itself: sat-17:30 at p001', () => {
     expect(openAt('p001', 'sat', '17:29')).toBe(true);
     expect(openAt('p001', 'sat', '17:30')).toBe(false);
+  });
+});
+
+describe('openingPeriods: the periods a visit on a day can fall in, in that day’s minutes', () => {
+  const span = (opens: string, closes: string) => ({
+    opens: parseClock(opens),
+    closes: parseClock(closes),
+  });
+
+  it('adds the previous day’s period past 24:00 from 00:00, and the next day’s up to 48:00', () => {
+    // p098 opens 14:00–26:00 every day.
+    expect(openingPeriods(place('p098').openingHours, 'sat')).toEqual([
+      span('00:00', '02:00'),
+      span('14:00', '26:00'),
+      { opens: parseClock('38:00'), closes: 2880 },
+    ]);
+  });
+
+  it('keeps two all-day periods apart: a visit cannot run from one into the other', () => {
+    expect(openingPeriods(place('p016').openingHours, 'sat')).toEqual([
+      { opens: 0, closes: 1440 },
+      { opens: 1440, closes: 2880 },
+    ]);
+  });
+
+  it('keeps a midday break, and gives only the next day’s periods on a closed day', () => {
+    // p002 is closed on Mondays; on Tuesdays it opens 08:00–11:30 and 13:00–17:00.
+    expect(openingPeriods(place('p002').openingHours, 'mon')).toEqual([
+      span('32:00', '35:30'),
+      span('37:00', '41:00'),
+    ]);
+    expect(openingPeriods(place('p002').openingHours, 'tue').slice(0, 2)).toEqual([
+      span('08:00', '11:30'),
+      span('13:00', '17:00'),
+    ]);
+  });
+
+  it('lists the periods by opening even when the data lists them otherwise', () => {
+    const hours: WeeklyHours = {
+      ...Object.fromEntries(WEEKDAYS.map((d) => [d, []])),
+      sat: [span('13:00', '17:00'), span('08:00', '11:30')],
+    } as WeeklyHours;
+    expect(openingPeriods(hours, 'sat')).toEqual([span('08:00', '11:30'), span('13:00', '17:00')]);
   });
 });

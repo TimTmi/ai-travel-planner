@@ -2,7 +2,7 @@ import type { PlaceCatalog } from '../catalog/place-catalog';
 import { computeCost } from '../domain/cost';
 import { parseSchedule } from '../domain/schedule.schema';
 import type { HourlyWeather, PlanRequest, Schedule, Violation } from '../domain/types';
-import { checkPins, checkRequest, validate } from '../domain/validate';
+import { draftViolations, weatherDates } from '../domain/validate';
 import type { ModelClient } from '../model/model-client';
 import type { WeatherSource } from '../weather/weather-source';
 import { StageRun, ZERO_USAGE, type Checked } from './agent-loop';
@@ -19,7 +19,7 @@ import { readAnswer } from './answer';
 import { checkProposal } from './proposal.schema';
 import { BUILD_SYSTEM, PROPOSE_SYSTEM, buildOpening, proposeOpening } from './prompts';
 import type { RunClock } from './run-clock';
-import type { AgentTool } from './tool';
+import type { AgentTool, ToolContext } from './tool';
 
 // The AgentService on top of a model (A5). Stage 1 proposes, stage 2 builds; code checks every
 // answer the model gives, whatever the model says about it, and computes every cost. Nothing here
@@ -39,7 +39,8 @@ export class ModelAgentService implements AgentService {
   constructor(private readonly deps: ModelAgentDeps) {}
 
   async propose(session: AgentSession, request: PlanRequest): Promise<Proposal> {
-    const run = new StageRun(this.deps, 'propose', session, ZERO_USAGE);
+    const ctx: ToolContext = { session, request, pins: [], removals: [] };
+    const run = new StageRun(this.deps, 'propose', ctx, ZERO_USAGE);
     try {
       const outcome = await run.converse<ProposalResult, string>({
         system: PROPOSE_SYSTEM,
@@ -60,10 +61,12 @@ export class ModelAgentService implements AgentService {
   }
 
   async build(session: AgentSession, input: BuildInput): Promise<Draft> {
-    const run = new StageRun(this.deps, 'build', session, input.proposal.usage);
+    const { request, pins, removals } = input;
+    const ctx: ToolContext = { session, request, pins, removals };
+    const run = new StageRun(this.deps, 'build', ctx, input.proposal.usage);
     try {
       const weather = await run.within((signal) =>
-        this.deps.weather.hourly(input.request.dates, signal),
+        this.deps.weather.hourly(weatherDates(request), signal),
       );
       const outcome =
         weather === undefined
@@ -76,7 +79,8 @@ export class ModelAgentService implements AgentService {
       // No schedule passed the schema before a limit: an empty one, with what is wrong with it.
       const schedule = outcome.best?.result ?? { stops: [] };
       const violations =
-        outcome.best?.problems ?? this.violations(schedule, input, weather?.value ?? []);
+        outcome.best?.problems ??
+        draftViolations(schedule, input, this.deps.catalog, weather?.value ?? []);
       const labels = input.request.members.map((m) => m.label);
       return {
         schedule,
@@ -113,25 +117,9 @@ export class ModelAgentService implements AgentService {
     if (!parsed.ok) {
       return { problems: parsed.issues.map((detail) => ({ rule: 'schema', detail })) };
     }
-    return { result: parsed.schedule, problems: this.violations(parsed.schedule, input, weather) };
-  }
-
-  private violations(
-    schedule: Schedule,
-    input: BuildInput,
-    weather: readonly HourlyWeather[],
-  ): Violation[] {
-    const { request, pins, removals } = input;
-    return [
-      ...validate(schedule, {
-        labels: request.members.map((m) => m.label),
-        capsVnd: request.members.map((m) => m.capVnd),
-        groupTotalVnd: request.groupTotalVnd,
-        catalog: this.deps.catalog,
-        weather,
-      }),
-      ...checkPins(schedule, pins, removals),
-      ...checkRequest(schedule, request),
-    ];
+    return {
+      result: parsed.schedule,
+      problems: draftViolations(parsed.schedule, input, this.deps.catalog, weather),
+    };
   }
 }

@@ -1,8 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
-import { checkPins, checkRequest, validate, type ValidationContext } from './validate';
-import type { HourlyWeather, MenuItem, Place, Stop } from './types';
+import {
+  checkPins,
+  checkRequest,
+  draftViolations,
+  entryNeeded,
+  validate,
+  weatherDates,
+  type ValidationContext,
+} from './validate';
+import type { HourlyWeather, MenuItem, Place, PlanRequest, Stop } from './types';
 
 const catalog = fixtureCatalog();
 
@@ -883,5 +891,91 @@ describe('checkRequest (agent drafts only)', () => {
     const stops = [stop('p128', MON, '09:00', '10:00', { m1: ['p128-m1'] })];
     expect(checkRequest({ stops }, request)).toHaveLength(1);
     expect(validate({ stops }, ctx())).toEqual([]);
+  });
+});
+
+describe('draftViolations (agent drafts: the loop’s check and validate_plan)', () => {
+  it('checks the draft against every part of the run: labels, caps, total, weather, pins, request', () => {
+    const request: PlanRequest = {
+      dates: [SAT],
+      dayStart: '08:00',
+      dayEnd: '12:00',
+      start: { placeId: 'p128' },
+      groupTotalVnd: 100_000,
+      members: [
+        { label: 'm1', capVnd: 50_000, interests: [] },
+        { label: 'm2', capVnd: null, interests: [] },
+      ],
+    };
+    const stops = [
+      // 60,000 each: both over m1's 50,000, which m2 is held to; 120,000 over the 100,000 total.
+      stop('p001', SAT, '09:00', '10:00', {
+        m1: ['p001-m1'],
+        m2: ['p001-m1'],
+        m3: ['p001-m3'],
+      }),
+      // Outdoor, 80% rain at 11:00, and ends after dayEnd.
+      stop('p016', SAT, '11:00', '13:00', { m1: ['p016-m1'], m2: ['p016-m1'] }),
+    ];
+    const weather: HourlyWeather[] = [{ date: SAT, hour: 11, rainChancePct: 80 }];
+
+    const violations = draftViolations(
+      { stops },
+      { request, pins: ['p128'], removals: ['p001'] },
+      catalog,
+      weather,
+    );
+
+    expect(violations.map(({ rule, stopIndex, member }) => ({ rule, stopIndex, member }))).toEqual([
+      { rule: 'schema', stopIndex: 0, member: 'm3' },
+      { rule: 'over-member-cap', stopIndex: undefined, member: 'm1' },
+      { rule: 'over-member-cap', stopIndex: undefined, member: 'm2' },
+      { rule: 'over-group-total', stopIndex: undefined, member: undefined },
+      { rule: 'rain', stopIndex: 1, member: undefined },
+      { rule: 'pin-missing', stopIndex: undefined, member: undefined },
+      { rule: 'removed-present', stopIndex: 0, member: undefined },
+      { rule: 'outside-request', stopIndex: 1, member: undefined },
+    ]);
+  });
+});
+
+describe('weatherDates (the rows rule 5 reads for a draft)', () => {
+  it('adds the day after each date, not only the last, when the dates are not consecutive', () => {
+    // Saturday and Monday: Sunday's early hours belong to Saturday's evening, Tuesday's to Monday's.
+    expect(weatherDates({ dates: [SAT, '2026-12-14'], dayEnd: '25:00' })).toEqual([
+      SAT,
+      SUN,
+      '2026-12-14',
+      '2026-12-15',
+    ]);
+  });
+
+  it('is the request’s dates, in order and each once, when the day ends by 24:00', () => {
+    expect(weatherDates({ dates: [SUN, SAT], dayEnd: '24:00' })).toEqual([SAT, SUN]);
+  });
+
+  it('adds the day after each date when the day ends past 24:00', () => {
+    expect(weatherDates({ dates: [SUN, SAT], dayEnd: '24:01' })).toEqual([SAT, SUN, '2026-12-14']);
+    expect(weatherDates({ dates: [NEW_YEAR_EVE], dayEnd: '47:59' })).toEqual([
+      NEW_YEAR_EVE,
+      NEW_YEAR,
+    ]);
+  });
+});
+
+describe('entryNeeded (rule 6, and get_menu’s entry)', () => {
+  it('asks for a ticket item at a ticketed place that sells one', () => {
+    expect(entryNeeded({ ticketPriceVnd: 60000 }, [{ kind: 'food' }, { kind: 'ticket' }])).toBe(
+      'ticket',
+    );
+  });
+
+  it('asks for any item at a ticketed place that sells no ticket item', () => {
+    expect(entryNeeded({ ticketPriceVnd: 250000 }, [{ kind: 'service' }])).toBe('any-item');
+  });
+
+  it('asks for nothing at a free place, even one that sells ticket items', () => {
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [{ kind: 'ticket' }])).toBe('none');
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [])).toBe('none');
   });
 });

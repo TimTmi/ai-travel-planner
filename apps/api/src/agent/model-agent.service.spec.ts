@@ -16,7 +16,7 @@ import {
   type ToolCallRecord,
 } from './agent-service';
 import { ModelAgentService } from './model-agent.service';
-import { ToolError, defineTool, type AgentTool } from './tool';
+import { ToolError, defineTool, type AgentTool, type ToolContext } from './tool';
 
 // The agent loop and its limits (A5), with FakeModel, fake tools and a fake clock: no network, no
 // model. Every FakeModel script is exact: a loop that calls the model once too often gets the
@@ -119,14 +119,14 @@ function toolCalls(...calls: [name: string, args: string][]): ModelReply {
 const look = (placeId = 'p001'): [string, string] => ['look', JSON.stringify({ placeId })];
 const looks = (n: number) => Array.from({ length: n }, () => look());
 
-/** A tool that answers with the place it was asked about, and keeps every session it got. */
-function lookTool(sessions: AgentSession[] = [], onRun: () => unknown = () => undefined) {
+/** A tool that answers with the place it was asked about, and keeps every context it got. */
+function lookTool(contexts: ToolContext[] = [], onRun: () => unknown = () => undefined) {
   return defineTool({
     name: 'look',
     description: 'Looks at a place.',
     args: z.strictObject({ placeId: z.string() }),
-    run: (args, session) => {
-      sessions.push(session);
+    run: (args, ctx) => {
+      contexts.push(ctx);
       return onRun() ?? { placeId: args.placeId, ok: true };
     },
   });
@@ -584,6 +584,33 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(draft.trace.repairRounds).toBe(1);
     expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
   });
+  it('reads the next date’s weather too when the day ends past 24:00, and checks those hours', async () => {
+    // p098 is outdoor and open until 26:00; 90% rain at 00:00 on Sunday.
+    const late = { ...STOPS.p098, start: '23:30', end: '24:30' };
+    const rows: HourlyWeather[] = [{ date: SUN, hour: 0, rainChancePct: 90 }];
+    // A source that, like the real ones, has rows only for the dates it is asked for.
+    const weather = {
+      hourly: vi.fn<WeatherSource['hourly']>((dates) =>
+        Promise.resolve(rows.filter((r) => dates.includes(r.date))),
+      ),
+    };
+    const { service, model } = setup([answer({ stops: [late] }), answer(day('p001', 'p128'))], {
+      weather,
+    });
+
+    const draft = await service.build(
+      SESSION,
+      buildInput({ request: { ...REQUEST, dayEnd: '25:00' } }),
+    );
+
+    expect(weather.hourly).toHaveBeenCalledWith([SAT, SUN], expect.any(AbortSignal));
+    expect(draft.trace.repairRounds).toBe(1);
+    const repair = model.requests[1]?.messages.at(-1);
+    expect(repair?.role === 'user' && repair.content).toContain(
+      '{"rule":"rain","stopIndex":0,"detail":"p098 is outdoor; 2026-12-13 00:00 has 90% rain"}',
+    );
+    expect(draft.violations).toEqual([]);
+  });
 });
 
 describe('cost comes from code, never from the model', () => {
@@ -962,9 +989,9 @@ describe('usage: carried from stage 1 into stage 2', () => {
   });
 });
 
-describe('the session comes from the caller, never from the model', () => {
+describe('the session and the run come from the caller, never from the model', () => {
   it('gives every tool the caller’s session, and refuses a userId in the arguments', async () => {
-    const sessions: AgentSession[] = [];
+    const contexts: ToolContext[] = [];
     const { service } = setup(
       [
         toolCalls(
@@ -973,13 +1000,38 @@ describe('the session comes from the caller, never from the model', () => {
         ),
         answer(day()),
       ],
-      { tools: [lookTool(sessions)] },
+      { tools: [lookTool(contexts)] },
     );
 
     const draft = await service.build(SESSION, buildInput());
 
-    expect(sessions).toEqual([SESSION]);
+    expect(contexts.map((c) => c.session)).toEqual([SESSION]);
     expect(draft.trace.toolCalls.map((r) => r.ok)).toEqual([false, true]);
+  });
+
+  it('gives every tool of stage 1 the request, with no pins or removals yet', async () => {
+    const contexts: ToolContext[] = [];
+    const { service } = setup([toolCalls(look()), answer(proposalJson())], {
+      tools: [lookTool(contexts)],
+    });
+
+    await service.propose(SESSION, REQUEST);
+
+    expect(contexts).toEqual([{ session: SESSION, request: REQUEST, pins: [], removals: [] }]);
+  });
+
+  it('gives every tool of stage 2 the request, the pins and the removals', async () => {
+    const contexts: ToolContext[] = [];
+    const { service } = setup([toolCalls(look()), answer(day())], {
+      tools: [lookTool(contexts)],
+    });
+    const input = buildInput({ pins: ['p128'], removals: ['p002'] });
+
+    await service.build(SESSION, input);
+
+    expect(contexts).toEqual([
+      { session: SESSION, request: REQUEST, pins: ['p128'], removals: ['p002'] },
+    ]);
   });
 });
 
