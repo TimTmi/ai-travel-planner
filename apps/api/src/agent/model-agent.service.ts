@@ -4,16 +4,17 @@ import { parseSchedule } from '../domain/schedule.schema';
 import type { HourlyWeather, PlanRequest, Schedule, Violation } from '../domain/types';
 import { draftViolations, weatherDates } from '../domain/validate';
 import type { ModelClient } from '../model/model-client';
-import type { WeatherSource } from '../weather/weather-source';
+import { WeatherError, type WeatherSource } from '../weather/weather-source';
 import { StageRun, ZERO_USAGE, type Checked } from './agent-loop';
-import type {
-  AgentService,
-  AgentSession,
-  BuildInput,
-  Candidate,
-  Draft,
-  FrameSlot,
-  Proposal,
+import {
+  AgentFailure,
+  type AgentService,
+  type AgentSession,
+  type BuildInput,
+  type Candidate,
+  type Draft,
+  type FrameSlot,
+  type Proposal,
 } from './agent-service';
 import { readAnswer } from './answer';
 import { checkProposal } from './proposal.schema';
@@ -65,9 +66,7 @@ export class ModelAgentService implements AgentService {
     const ctx: ToolContext = { session, request, pins, removals };
     const run = new StageRun(this.deps, 'build', ctx, input.proposal.usage);
     try {
-      const weather = await run.within((signal) =>
-        this.deps.weather.hourly(weatherDates(request), signal),
-      );
+      const weather = await this.readStageWeather(run, request);
       const outcome =
         weather === undefined
           ? run.timeUp<Schedule, Violation>()
@@ -92,6 +91,19 @@ export class ModelAgentService implements AgentService {
       };
     } finally {
       run.close();
+    }
+  }
+
+  /**
+   * Stage 2's own weather read, the one rule 5 checks every answer with: without it no draft is
+   * built, so a WeatherError fails the run. Undefined when the deadline comes first.
+   */
+  private async readStageWeather(run: StageRun, request: PlanRequest) {
+    try {
+      return await run.within((signal) => this.deps.weather.hourly(weatherDates(request), signal));
+    } catch (error) {
+      if (!(error instanceof WeatherError)) throw error;
+      throw new AgentFailure('build', run.usage(), run.trace(), error.retryable, error);
     }
   }
 
