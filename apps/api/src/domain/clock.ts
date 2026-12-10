@@ -19,3 +19,11 @@ export function formatClock(minutes: number): string {
   const m = minutes % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
+
+/** Vietnam is UTC+7 all year: it has no daylight saving time. */
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Vietnam's calendar date (YYYY-MM-DD) at an instant, whatever the server's own zone. */
+export function vietnamDate(epochMs: number): string {
+  return new Date(epochMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+}

@@ -191,13 +191,14 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 6. Quy tắc riêng của nhóm, ngoài năm quy tắc của brief (`missing-ticket`, `plan-runs.md` mục 1): ở điểm dừng có `ticketPriceVnd > 0`, mọi thành viên trong `memberMap` của run đều có một món `ticket` của địa điểm đó, hoặc một món bất kỳ khi địa điểm không bán món `ticket` nào (p059–p062). Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một vé bị quên làm plan trông rẻ hơn chi phí thật của ngày đó. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
 
 - Đầu vào là kết quả của zod schema, không bao giờ là text thô của model. `validate(schedule, ctx) → Violation[]`, mỗi vi phạm có mã quy tắc, điểm dừng liên quan và một dòng mô tả.
+- `ctx` mang các nhãn thành viên của run (`memberMap`). Món nằm dưới nhãn nào khác là một vi phạm `schema`, kèm điểm dừng và nhãn đó: schema của lịch chỉ kiểm tra dạng của nhãn, và `compute_cost` bỏ các món đó khỏi mọi con số (A2), nên thiếu bước này thì một bản nháp của agent có món dưới `m9` trông rẻ hơn mà không có vi phạm nào, cho tới khi Save từ chối nó.
 - Export thêm **kiểm tra pin/removal**, chỉ dùng cho bản nháp của agent: mọi địa điểm được pin đều có trong lịch, không có địa điểm bị loại nào. Vi phạm ở đây đưa agent vào một vòng sửa. Nó _không_ phải quy tắc Save: người dùng được phép tự tay bỏ một chỗ họ đã pin.
 
 ### A4 · Model client + model giả (Thứ Bảy–Chủ Nhật)
 
 - `ModelClient` với hai bản cài đặt: Fireworks (`accounts/fireworks/models/glm-5p3-flash`, chat completions tương thích OpenAI có tool, key lấy từ `FIREWORKS_API_KEY`, chỉ ở `apps/api`) và `FakeModel` (một kịch bản câu trả lời cho test). Hai bản cài đặt thật, nên interface có lý do tồn tại.
-- Truyền timeout và abort signal xuống, để giới hạn 90 giây cắt được một lời gọi đang chạy.
-- Không unit test nào tạo Fireworks client (quy tắc sẵn có).
+- Truyền abort signal của bên gọi (hạn chót của cả lượt chạy ở A5) xuống, để giới hạn 90 giây cắt được một lời gọi đang chạy; không có timeout riêng cho từng lời gọi, vì nó có thể cắt một câu trả lời chậm nhưng hợp lệ trước giới hạn của A5.
+- Không test nào gọi tới Fireworks: unit test chỉ tạo Fireworks client với một `fetch` giả, và phần setup của unit test và contract test thay `fetch` toàn cục bằng một hàm luôn báo lỗi.
 
 ### A5 · Vòng lặp agent và các giới hạn (Thứ Hai–Thứ Tư)
 
@@ -219,6 +220,7 @@ Test trước, dùng `FakeModel` và đồng hồ giả, không mạng:
 ### A7 · Nguồn thời tiết (Thứ Tư)
 
 - `WeatherSource` với hai bản cài đặt: Open-Meteo trực tiếp (xác suất mưa theo giờ cho TP.HCM, 7 ngày, cache ~1 giờ) cho deployment, và nguồn từ file cho test và CLI (CLI phải đọc thời tiết từ thư mục dữ liệu, không từ dự báo trực tiếp). `data/` không có file thời tiết, nên tạm thời định dạng file là định dạng fixture của ta, và đổi sang định dạng của bộ eval khi nó đến (kế hoạch sau, T1.6). Ngày lễ: danh sách đã commit ở D9.
+- Gọi với `forecast_days=7` và không có `past_days`. Validator kiểm mọi giờ có dòng dữ liệu và không có đồng hồ riêng (A3), nên chính tham số này giữ quy tắc 5 trong 7 ngày dự báo.
 
 ### A8 · Run log và kiểm tra không lộ PII (Thứ Tư)
 

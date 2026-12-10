@@ -191,13 +191,14 @@ One PR, one commit per rule (test first or with it):
 6. Our own rule, beyond the brief's five (`missing-ticket`, `plan-runs.md` §1): at a stop whose place has `ticketPriceVnd > 0`, every member in the run's `memberMap` has a `ticket` item from that place, or any item when the place sells no `ticket` item (p059–p062). Spending is the sum of the items chosen, so without this a forgotten ticket makes a plan look cheaper than the day costs. Members who joined after the run started are not checked.
 
 - Input is the output of the zod schema, never raw model text. `validate(schedule, ctx) → Violation[]`, each with its rule code, the stop it is about and a one-line detail.
+- `ctx` carries the run's member labels (`memberMap`). Items under any other label are a `schema` violation, with the stop and the label: the schedule schema checks only the label's pattern, and `compute_cost` leaves such items out of every number (A2), so without this an agent draft with items under `m9` looks cheaper with no violation until Save refuses it.
 - Also export the **pin/removal check** used only on agent drafts: every pinned place is in the schedule, no removed place is. A violation here sends the agent into a repair round. It is _not_ a Save rule: the user may remove a place they pinned, by hand.
 
 ### A4 · Model client + fake model (Sat–Sun)
 
 - `ModelClient` with two implementations: Fireworks (`accounts/fireworks/models/glm-5p3-flash`, OpenAI-compatible chat completions with tools, key from `FIREWORKS_API_KEY`, only in `apps/api`) and `FakeModel` (a script of replies for tests). Two real implementations, so the interface earns its place.
-- Timeout and abort signal passed through, so the 90 s limit can cut a call in flight.
-- No unit test ever constructs the Fireworks client (existing rule).
+- The caller's abort signal (A5's run deadline) passed through, so the 90 s limit can cut a call in flight; no separate per-call timeout, which could cut a slow but valid reply before A5's limit.
+- No test reaches Fireworks: unit tests build the Fireworks client only with a fake `fetch`, and the unit and contract test setups replace the global `fetch` with one that fails.
 
 ### A5 · Agent loop and its limits (Mon–Wed)
 
@@ -219,6 +220,7 @@ Tests first, with `FakeModel` and a fake clock, no network:
 ### A7 · Weather source (Wed)
 
 - `WeatherSource` with two implementations: Open-Meteo live (hourly precipitation probability for Ho Chi Minh City, 7 days, cached ~1 h) for the deployment, and a file source for tests and the CLI (the CLI must read weather from the data folder, not the live forecast). `data/` has no weather file, so the file format is our own fixture format for now and becomes the kit's when it arrives (after plan, T1.6). Public holidays: the committed list of D9.
+- Request `forecast_days=7` and no `past_days`. The validator checks every hour that has a row and has no clock of its own (A3), so this request is what keeps rule 5 to the 7-day forecast.
 
 ### A8 · Run log and the no-PII check (Wed)
 

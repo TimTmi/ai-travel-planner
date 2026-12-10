@@ -105,7 +105,8 @@ model AgentRun {
   proposal     Json?
   pins         String[]      @default([])
   removals     String[]      @default([])
-  /// AgentWarning ({ limit, message }) when a limit was reached.
+  /// { propose?: AgentWarning, build?: AgentWarning }: each stage's warning ({ limit, message }),
+  /// set when that stage reached a limit. A later stage never clears an earlier stage's warning.
   warning      Json?
   /// Usage over both stages: the limits (12 tool calls, 90 s) cover the whole run.
   toolCalls    Int           @default(0) @map("tool_calls")
@@ -113,6 +114,12 @@ model AgentRun {
   /// Time spent inside the agent, not the time the user took to confirm.
   durationMs   Int           @default(0) @map("duration_ms")
   startedAt    DateTime      @default(now()) @map("started_at")
+
+  /// Tokens over every model call that answered, both stages (AgentUsage): the cost of a plan.
+  inputTokens       Int  @default(0) @map("input_tokens")
+  outputTokens      Int  @default(0) @map("output_tokens")
+  /// [{ stage, problems }]: one entry per answer the checks refused, both stages, in order.
+  violationsBlocked Json @default("[]") @map("violations_blocked")
 
   group   Group         @relation(fields: [groupId], references: [id], onDelete: Cascade)
   creator User          @relation(fields: [createdBy], references: [id], onDelete: Cascade)
@@ -130,7 +137,8 @@ model ToolCall {
   /// Order within the run, across both stages.
   seq        Int
   tool       String
-  args       Json
+  /// The arguments exactly as the model wrote them, JSON or not: stored as text, never parsed.
+  args       String
   ok         Boolean
   error      String?
   durationMs Int      @map("duration_ms")
