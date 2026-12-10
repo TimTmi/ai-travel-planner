@@ -913,6 +913,97 @@ describe('records: every tool call as the model made it', () => {
   });
 });
 
+describe('violations blocked: every answer the checks refused, as they refused it', () => {
+  /** The problems a repair note sent back in the model's request number `call`. */
+  function sentBack(model: FakeModel, call: number): unknown {
+    const note = model.requests[call]?.messages.at(-1);
+    if (note?.role !== 'user') throw new Error(`request ${call} does not end with a repair note`);
+    return JSON.parse(note.content.slice(note.content.indexOf('\n') + 1));
+  }
+
+  const missing = (placeId: string) => ({
+    rule: 'pin-missing',
+    detail: `pinned ${placeId} is not in the schedule`,
+  });
+
+  it('stage 1: the issues of each refused proposal, the one that ends the stage included', async () => {
+    const { service, model } = setup([
+      answer(proposalJson(['p001', 'p999', 'p902'])),
+      answer(proposalJson(['p001', 'p002', 'p999'])),
+      answer('not JSON'),
+    ]);
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('repair-rounds');
+    expect(result.trace.blocked).toEqual([
+      sentBack(model, 1),
+      sentBack(model, 2),
+      ['the answer is not JSON, nor has a ```json block'],
+    ]);
+    expect(result.trace.blocked[0]).toContain('candidates.1: no place p999');
+  });
+
+  it('stage 2: the violations of each refused schedule, the one that ends the stage included', async () => {
+    const pins = ['p001', 'p128', 'p098'];
+    const { service, model } = setup([
+      answer(day('p001')),
+      answer(day('p001', 'p128')),
+      answer(day('p128')),
+    ]);
+
+    const draft = await service.build(SESSION, buildInput({ pins }));
+
+    expect(draft.trace.blocked).toEqual([
+      [missing('p128'), missing('p098')],
+      [missing('p098')],
+      [missing('p001'), missing('p098')],
+    ]);
+    expect(draft.trace.blocked.slice(0, 2)).toEqual([sentBack(model, 1), sentBack(model, 2)]);
+  });
+
+  it('adds nothing for an accepted answer', async () => {
+    const { service } = setup([
+      answer(proposalJson(PLACES.slice(0, 7))),
+      answer(proposalJson()),
+      answer(day()),
+    ]);
+
+    const proposal = await service.propose(SESSION, REQUEST);
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(proposal.trace.blocked).toEqual([['candidates: 7 places, expected 8 to 12']]);
+    expect(draft.trace.blocked).toEqual([]);
+  });
+
+  it('keeps the refused answer when no repair round is left to send it back', async () => {
+    const { service, model } = setup([answer(day('p001'))]);
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p128'] }, { repairRounds: 2 }));
+
+    expect(model.requests).toHaveLength(1);
+    expect(draft.trace.repairRounds).toBe(0);
+    expect(draft.trace.blocked).toEqual([[missing('p128')]]);
+  });
+
+  it('is in the trace of a failed stage too', async () => {
+    const error = new ModelError('http', 'HTTP 503', { status: 503 });
+    const { service } = setup([
+      answer(day('p001')),
+      () => {
+        throw error;
+      },
+    ]);
+
+    const failure = await service
+      .build(SESSION, buildInput({ pins: ['p128'] }))
+      .catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(AgentFailure);
+    expect((failure as AgentFailure).trace.blocked).toEqual([[missing('p128')]]);
+  });
+});
+
 describe('what reaches the model: the fields it needs, by name', () => {
   it('sends none of the other fields a request or a proposal may carry, nor the session', async () => {
     const request = {
@@ -1133,7 +1224,7 @@ describe('AgentFailure: the model service failing is not a limit', () => {
       expect(f.cause).toBe(cause);
       expect(f.retryable).toBe(retryable);
       expect(f.usage).toEqual(stage1);
-      expect(f.trace).toEqual({ prompts: [], toolCalls: [], repairRounds: 0 });
+      expect(f.trace).toEqual({ prompts: [], toolCalls: [], repairRounds: 0, blocked: [] });
       expect(f.message).toBe('The weather service failed during build');
       expect(model.requests).toHaveLength(0);
       expect(hourly).toHaveBeenCalledTimes(1);

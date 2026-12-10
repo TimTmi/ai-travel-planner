@@ -30,7 +30,7 @@ export class StubAgentService implements AgentService {
         { date: request.dates[0] ?? '', timeOfDay: 'morning', placeIds: places.map((p) => p.id) },
       ],
       usage: { toolCalls: 0, repairRounds: 0, elapsedMs: 0, inputTokens: 0, outputTokens: 0 },
-      trace: { toolCalls: [], prompts: [], repairRounds: 0 },
+      trace: { toolCalls: [], prompts: [], repairRounds: 0, blocked: [] },
     });
   }
 
@@ -54,7 +54,7 @@ export class StubAgentService implements AgentService {
       cost: { perMemberVnd: {}, totalVnd: 0 },
       violations: [],
       usage: input.proposal.usage,
-      trace: { toolCalls: [], prompts: [], repairRounds: 0 },
+      trace: { toolCalls: [], prompts: [], repairRounds: 0, blocked: [] },
     });
   }
 }

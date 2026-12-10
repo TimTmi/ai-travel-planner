@@ -55,7 +55,11 @@ export function buildOpening(input: BuildInput): string {
   ].join('\n');
 }
 
-function requestForModel(request: PlanRequest): PlanRequest {
+/**
+ * The request as the model sees it, copied field by field, so nothing else a caller's object may
+ * carry reaches a prompt. The run log stores the same copy (RunLogService.start).
+ */
+export function requestForModel(request: PlanRequest): PlanRequest {
   const { start } = request;
   return {
     dates: request.dates,
