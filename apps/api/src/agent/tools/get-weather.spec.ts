@@ -27,9 +27,11 @@ describe('get_weather', () => {
   });
 
   it('gives 24 hours for each date of the run, null where there is no row, and the limit', async () => {
-    // A source that answers more than it was asked: Monday is not a date of the run.
+    // A source that answers more than it was asked: Monday is not a date of the run, and hour 24
+    // is not an hour (rule 5 never reads it).
     const rows = [
       { date: SAT, hour: 14, rainChancePct: 80 },
+      { date: SAT, hour: 24, rainChancePct: 99 },
       { date: SAT, hour: 0, rainChancePct: 5 },
       { date: SUN, hour: 23, rainChancePct: 61 },
       { date: MON, hour: 9, rainChancePct: 90 },
@@ -71,13 +73,18 @@ describe('get_weather', () => {
     });
   });
 
-  it('keeps the higher of two rows for one hour, as the rain rule does', async () => {
+  it('keeps the higher of two rows for one hour, in either order, as the rain rule does', async () => {
     const weather = weatherSource([
       { date: SAT, hour: 10, rainChancePct: 70 },
       { date: SAT, hour: 10, rainChancePct: 20 },
+      { date: SUN, hour: 10, rainChancePct: 20 },
+      { date: SUN, hour: 10, rainChancePct: 70 },
     ]);
     expect(await resultOf(getWeatherTool(weather), {})).toMatchObject({
-      days: [{ date: SAT, rainChancePct: hours({ 10: 70 }) }, { date: SUN }],
+      days: [
+        { date: SAT, rainChancePct: hours({ 10: 70 }) },
+        { date: SUN, rainChancePct: hours({ 10: 70 }) },
+      ],
     });
   });
 
