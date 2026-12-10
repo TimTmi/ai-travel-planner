@@ -6,6 +6,7 @@ import {
   type AgentWarning,
 } from '../../src/agent/agent-service';
 import type { PlanRequest, Violation } from '../../src/domain/types';
+import type { Prisma } from '../../src/generated/prisma/client';
 import { ModelError } from '../../src/model/model-client';
 import { RunLogService, type MemberMapEntry } from '../../src/run-log/run-log.service';
 import { createTestApp, type TestAppHarness } from '../helpers/test-app';
@@ -93,6 +94,28 @@ const STAGE1 = {
     blocked: [['candidates: 7 places, expected 8 to 12']],
   }),
 };
+
+type Tx = Parameters<RunLogService['record']>[3];
+
+/**
+ * The transaction as record uses it, with `pause` awaited before the first prompt is written: after
+ * record's reads, before its writes. Lists every method record calls, so one it starts calling
+ * fails here loudly.
+ */
+function beforeWrites(tx: Tx, pause: () => Promise<void>): Tx {
+  return {
+    $queryRaw: tx.$queryRaw.bind(tx),
+    agentRun: tx.agentRun,
+    toolCall: tx.toolCall,
+    modelPrompt: {
+      aggregate: tx.modelPrompt.aggregate.bind(tx.modelPrompt),
+      createMany: async (args: Prisma.ModelPromptCreateManyArgs) => {
+        await pause();
+        return tx.modelPrompt.createMany(args);
+      },
+    },
+  } as unknown as Tx;
+}
 
 describe('RunLogService on the database', () => {
   let harness: TestAppHarness;
@@ -476,7 +499,7 @@ describe('RunLogService on the database', () => {
     expect(await harness.prisma.toolCall.count()).toBe(0);
   });
 
-  it('makes a second record on the same run wait for the first, so neither loses a number or an entry', async () => {
+  it('makes a second record on the same run wait until the first’s transaction ends, so neither loses a number or an entry', async () => {
     const runId = await startRun();
     const stage = (seq: number, problem: string) => ({
       usage: usage({ toolCalls: seq }),
@@ -486,14 +509,51 @@ describe('RunLogService on the database', () => {
         blocked: [[problem]],
       }),
     });
-    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let paused!: () => void;
+    const firstPaused = new Promise<void>((resolve) => (paused = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
 
-    // The first holds its transaction open after recording; the second records meanwhile.
-    const first = harness.prisma.$transaction(async (tx) => {
-      await log.record(runId, 'build', stage(1, 'first'), tx);
-      await sleep(400);
-    });
-    const second = sleep(100).then(() => record(runId, 'build', stage(2, 'second')));
+    // The first record stops after its reads, before its first write: nothing but record's own
+    // lock holds the run's row.
+    const first = harness.prisma.$transaction((tx) =>
+      log.record(
+        runId,
+        'build',
+        stage(1, 'first'),
+        beforeWrites(tx, async () => {
+          paused();
+          await released;
+        }),
+      ),
+    );
+    await firstPaused;
+    const second = record(runId, 'build', stage(2, 'second'));
+
+    // With the lock held from the read on, the second waits for the first's transaction. Without
+    // it (or with a shared lock, or one taken outside the transaction, or after the reads) the
+    // second reads the run as it was, its usage does not add up, and it is refused at once.
+    let watching = true;
+    const lockWait = async () => {
+      while (watching) {
+        const [row] = await harness.prisma.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (row && row.n > 0) return 'the second waits on a lock';
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return 'stopped';
+    };
+    const settled = second.then(
+      () => 'the second settled while the first was paused',
+      () => 'the second settled while the first was paused',
+    );
+    try {
+      await expect(Promise.race([settled, lockWait()])).resolves.toBe('the second waits on a lock');
+    } finally {
+      watching = false;
+      release();
+    }
 
     await expect(Promise.all([first, second])).resolves.toBeDefined();
     expect(await prompts(runId)).toEqual([
