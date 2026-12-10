@@ -48,6 +48,17 @@ describe('parseSchedule', () => {
     expect(toScheduleJson(parsed.schedule)).toEqual(json);
   });
 
+  it('reports a malformed time as an issue of its field instead of throwing', () => {
+    expect(parseSchedule({ stops: [{ ...stop, start: '9:00' }] })).toEqual({
+      ok: false,
+      issues: ['stops.0.start: expected HH:MM (hours may pass 24 for after midnight)'],
+    });
+    expect(parseSchedule({ stops: [{ ...stop, end: '48:00' }] })).toEqual({
+      ok: false,
+      issues: ['stops.0.end: expected HH:MM (hours may pass 24 for after midnight)'],
+    });
+  });
+
   it('reports issues with their path instead of throwing', () => {
     const result = parseSchedule({ stops: [{ ...stop, date: '12/12/2026' }] });
     expect(result).toMatchObject({ ok: false, issues: [expect.stringContaining('stops.0.date')] });

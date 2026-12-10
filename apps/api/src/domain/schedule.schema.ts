@@ -7,18 +7,30 @@ import type { MemberLabel, Schedule } from './types';
 // No field carries money: the model names places, times and item ids, and code prices them.
 
 const isoDate = z.iso.date();
-const clock = z.string().refine(isClock, 'expected HH:MM (hours may pass 24 for after midnight)');
+/** "HH:MM", hours 00–47: past 24 is after midnight, on the day the visit belongs to. */
+export const clockSchema = z
+  .string()
+  .refine(isClock, 'expected HH:MM (hours may pass 24 for after midnight)');
 const memberLabel = z.string().regex(/^m[1-9]\d*$/, 'expected a member label such as m1');
+
+/**
+ * For a refine on an object with two clock fields: true when `to` is after `from`. A malformed
+ * clock passes here, since zod runs an object's refine even when a field failed, and that field
+ * already has its own issue: parsing it would throw instead.
+ */
+export function endsAfter(from: string, to: string): boolean {
+  return !isClock(from) || !isClock(to) || parseClock(to) > parseClock(from);
+}
 
 export const stopSchema = z
   .strictObject({
     placeId: z.string().min(1),
     date: isoDate,
-    start: clock,
-    end: clock,
+    start: clockSchema,
+    end: clockSchema,
     items: z.record(memberLabel, z.array(z.string().min(1))),
   })
-  .refine((s) => parseClock(s.end) > parseClock(s.start), {
+  .refine((s) => endsAfter(s.start, s.end), {
     message: 'end must be after start',
     path: ['end'],
   });
