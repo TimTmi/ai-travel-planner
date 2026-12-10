@@ -1,4 +1,4 @@
-import { WEEKDAYS, type Place, type Weekday, type WeeklyHours } from './types';
+import { WEEKDAYS, type OpeningPeriod, type Place, type Weekday, type WeeklyHours } from './types';
 
 // Opening hours, one implementation for the validator's "within opening hours" rule (A3) and the
 // openAt search filter (B6). Times are minutes in Vietnam time (UTC+7). A period belongs to the day
@@ -8,17 +8,32 @@ import { WEEKDAYS, type Place, type Weekday, type WeeklyHours } from './types';
 // Public holidays never change hours (D9): the data's holiday notes are free text.
 
 const DAY = 1440;
+/** A visit's times go up to 47:59 (plan-runs.md), so no period needs to reach past 48:00. */
+const TWO_DAYS = 2 * DAY;
+
+/**
+ * Every period a visit on `weekday` can fall in, in minutes from midnight of `weekday`, by opening:
+ * the previous day's period past 24:00 (from 00:00), the day's own, and the next day's (past 24:00,
+ * up to 48:00). A visit is open when one single period covers all of it. The validator, the
+ * openAt filter and the hours search_places shows all read these, so they cannot disagree.
+ */
+export function openingPeriods(hours: WeeklyHours, weekday: Weekday): OpeningPeriod[] {
+  const index = WEEKDAYS.indexOf(weekday);
+  const day = (offset: number) => hours[WEEKDAYS[(index + offset + 7) % 7] as Weekday];
+  const shifted = (offset: number) =>
+    day(offset).map((p) => ({
+      opens: Math.max(0, p.opens + offset * DAY),
+      closes: Math.min(TWO_DAYS, p.closes + offset * DAY),
+    }));
+  return [...shifted(-1), ...shifted(0), ...shifted(1)]
+    .filter((p) => p.opens < p.closes)
+    .sort((a, b) => a.opens - b.opens);
+}
 
 /** True when one single period covers [from, to): periods that only touch never combine. */
 function covers(hours: WeeklyHours, weekday: Weekday, from: number, to: number): boolean {
   if (from >= to) return false;
-  const index = WEEKDAYS.indexOf(weekday);
-  // The previous day, the day itself and the next day, each in minutes from midnight of `weekday`.
-  return [-1, 0, 1].some((offset) => {
-    const day = WEEKDAYS[(index + offset + 7) % 7] as Weekday;
-    const shift = offset * DAY;
-    return hours[day].some((p) => p.opens + shift <= from && to <= p.closes + shift);
-  });
+  return openingPeriods(hours, weekday).some((p) => p.opens <= from && to <= p.closes);
 }
 
 /** The weekday of a YYYY-MM-DD calendar date, from the date itself, never the server's zone. */
