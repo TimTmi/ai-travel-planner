@@ -1,3 +1,4 @@
+import type { Violation } from '../domain/types';
 import {
   ModelError,
   type ModelClient,
@@ -74,6 +75,7 @@ export class StageRun {
   private readonly startedAt: number;
   private readonly records: ToolCallRecord[] = [];
   private readonly prompts: string[] = [];
+  private readonly blocked: (string | Violation)[][] = [];
   private readonly modelTools: ModelTool[];
   private repairRounds = 0;
   private inputTokens = 0;
@@ -121,6 +123,7 @@ export class StageRun {
       toolCalls: [...this.records],
       prompts: [...this.prompts],
       repairRounds: this.repairRounds,
+      blocked: [...this.blocked],
     };
   }
 
@@ -150,7 +153,9 @@ export class StageRun {
    * reply past the limit are answered "not run", never run nor recorded, and the model is asked
    * for its answer; a reply that still asks for tools when none are left ends the stage.
    */
-  async converse<T, P>(spec: StageSpec<T, P>): Promise<StageOutcome<T, P>> {
+  async converse<T, P extends string | Violation>(
+    spec: StageSpec<T, P>,
+  ): Promise<StageOutcome<T, P>> {
     const messages: ModelMessage[] = [];
     this.send(messages, { role: 'system', content: spec.system });
     this.send(messages, { role: 'user', content: spec.opening });
@@ -202,6 +207,7 @@ export class StageRun {
       if (checked.problems.length === 0) {
         return { best, usage: this.usage(), trace: this.trace() };
       }
+      this.blocked.push([...checked.problems]);
       if (this.start.repairRounds + this.repairRounds >= LIMITS.repairRounds) {
         return this.stop('repair-rounds', best);
       }

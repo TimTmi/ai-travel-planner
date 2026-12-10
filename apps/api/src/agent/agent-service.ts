@@ -79,6 +79,12 @@ export interface AgentTrace {
   prompts: string[];
   /** Repair rounds in this stage only. The run's total is `AgentUsage.repairRounds`. */
   repairRounds: number;
+  /**
+   * The violations blocked: the problems of every answer the checks refused in this stage, one
+   * entry per answer, as the check returned them (issues in stage 1, violations in stage 2). The
+   * answer that ends the stage at a limit is included, though no repair round sends it back.
+   */
+  blocked: (string | Violation)[][];
 }
 
 export interface Proposal {
