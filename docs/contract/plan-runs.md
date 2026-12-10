@@ -14,11 +14,12 @@ Every endpoint here requires authentication (`401 unauthenticated` with `WWW-Aut
 
 **Additional `/v1` problem slugs** (additive to `spending-cap.md` §3):
 
-| Slug                     | Status | Title                 | When                                                                                                                               |
-| ------------------------ | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `run-already-confirmed`  | 409    | Run already confirmed | `POST /v1/plan-runs/{runId}/confirm` is called on a run whose `stage` is not `PROPOSED` (e.g. `PROPOSING`, `BUILDING`, or `BUILT`) |
-| `plan-already-saved`     | 409    | Plan already saved    | `PUT /v1/plans/{planId}` is called on a plan whose `status` is already `SAVED`                                                     |
-| `plan-validation-failed` | 422    | Plan violates rules   | `POST /v1/plans/{planId}/save` fails schema validation or any of the six validator rules                                           |
+| Slug                     | Status | Title                        | When                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | ------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run-already-confirmed`  | 409    | Run already confirmed        | `POST /v1/plan-runs/{runId}/confirm` is called on a run whose `stage` is not `PROPOSED` (e.g. `PROPOSING`, `BUILDING`, or `BUILT`)                                                                                                                                                                                                                                                                                |
+| `plan-already-saved`     | 409    | Plan already saved           | `PUT /v1/plans/{planId}` is called on a plan whose `status` is already `SAVED`                                                                                                                                                                                                                                                                                                                                    |
+| `plan-validation-failed` | 422    | Plan violates rules          | `POST /v1/plans/{planId}/save` fails schema validation or any of the six validator rules                                                                                                                                                                                                                                                                                                                          |
+| `model-unavailable`      | 503    | Planning service unavailable | The model service did not answer usably during `POST /v1/groups/{groupId}/plan-runs` or `POST /v1/plan-runs/{runId}/confirm`: rate limited, a server error, no answer, or an answer that could not be read. No plan is created, and the request can be retried later (§4, §5). Any other failure of the model service, such as a refused key, is `500 internal`. `detail` never quotes the model service's answer |
 
 On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 
@@ -145,6 +146,8 @@ Check order:
 
 When a limit is reached, `warning` is `{ "limit": "tool-calls" | "repair-rounds" | "time", "message": string }`.
 
+A limit is not a failure. If Stage 1 fails because the model service does, the run keeps `stage: "PROPOSING"` with the prompts and tool calls made so far logged, can never be confirmed (§5 step 3), and the response is `503 model-unavailable` or `500 internal`. The user starts a new run.
+
 ## 5. `POST /v1/plan-runs/{runId}/confirm` (Confirmation 1 → Stage 2: build draft)
 
 The only way to build an agent schedule from a run. Runs Stage 2 (`AgentService.build`) with the user's pins and removals and creates one `DRAFT` plan (`Plan.runId` is unique).
@@ -172,6 +175,8 @@ Check order:
 4. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
 5. Transition `stage` from `"PROPOSED"` to `"BUILDING"` with one conditional update (`WHERE id = runId AND stage = 'PROPOSED'`); if 0 rows matched (concurrent Confirm), return `409 run-already-confirmed`. Then run `AgentService.build`, record stage-2 trace via `RunLogService`, transition `stage` to `"BUILT"`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`).
 6. Return **`201`** `{ "plan": PlanDetail, "warning": AgentWarning | null }`. `plan.violations` includes any remaining rule violations plus `pin-missing` / `removed-present` if the agent hit a limit before repairing them.
+
+If Stage 2 fails because the model service does, its prompts and tool calls are logged, `stage` returns from `"BUILDING"` to `"PROPOSED"` with the run's counts (tool calls, repair rounds, time) updated to include the failed attempt, so the limits still cover the whole run and tool-call `seq` numbers continue, no plan is created, and the response is `503 model-unavailable` or `500 internal`. The same confirm can be sent again.
 
 ## 6. `PUT /v1/plans/{planId}` (Manual edit of a draft)
 
