@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fixtureCatalog } from '../../../test/helpers/fixture';
+import {
+  REQUEST,
+  SAT,
+  SUN,
+  callTool,
+  itBehavesAsATool,
+  resultOf,
+  runContext,
+  weatherSource,
+} from '../../../test/helpers/tool-harness';
+import type { WeatherSource } from '../../weather/weather-source';
+import { dispatchToolCall } from '../tool';
+import { getWeatherTool } from './get-weather';
+
+const MON = '2026-12-14';
+const hours = (set: Record<number, number> = {}) =>
+  Array.from({ length: 24 }, (_, h) => set[h] ?? null);
+
+describe('get_weather', () => {
+  itBehavesAsATool(() => getWeatherTool(weatherSource()), {
+    name: 'get_weather',
+    valid: {},
+    invalid: { args: { dates: [SAT] }, field: 'dates' },
+    catalog: fixtureCatalog(),
+  });
+
+  it('gives 24 hours for each date of the run, null where there is no row, and the limit', async () => {
+    // A source that answers more than it was asked: Monday is not a date of the run.
+    const rows = [
+      { date: SAT, hour: 14, rainChancePct: 80 },
+      { date: SAT, hour: 0, rainChancePct: 5 },
+      { date: SUN, hour: 23, rainChancePct: 61 },
+      { date: MON, hour: 9, rainChancePct: 90 },
+    ];
+    const weather: WeatherSource = { hourly: () => Promise.resolve(rows) };
+
+    expect(await resultOf(getWeatherTool(weather), {})).toEqual({
+      days: [
+        { date: SAT, rainChancePct: hours({ 0: 5, 14: 80 }) },
+        { date: SUN, rainChancePct: hours({ 23: 61 }) },
+      ],
+      outdoorLimitPct: 60,
+    });
+  });
+
+  it('asks the source for the run’s dates, with the run’s deadline', async () => {
+    const weather = weatherSource();
+    const deadline = new AbortController().signal;
+
+    await dispatchToolCall(
+      [getWeatherTool(weather)],
+      { id: 'c1', name: 'get_weather', arguments: '{}' },
+      runContext(),
+      deadline,
+    );
+
+    expect(weather.hourly).toHaveBeenCalledWith([SAT, SUN], deadline);
+  });
+
+  it('adds the next date when the day ends past 24:00, as the rain rule reads it', async () => {
+    const weather = weatherSource([{ date: MON, hour: 0, rainChancePct: 90 }]);
+    const late = runContext({ request: { ...REQUEST, dayEnd: '25:00' } });
+
+    const result = await resultOf(getWeatherTool(weather), {}, late);
+
+    expect(weather.hourly).toHaveBeenCalledWith([SAT, SUN, MON], expect.any(AbortSignal));
+    expect(result).toMatchObject({
+      days: [{ date: SAT }, { date: SUN }, { date: MON, rainChancePct: hours({ 0: 90 }) }],
+    });
+  });
+
+  it('keeps the higher of two rows for one hour, as the rain rule does', async () => {
+    const weather = weatherSource([
+      { date: SAT, hour: 10, rainChancePct: 70 },
+      { date: SAT, hour: 10, rainChancePct: 20 },
+    ]);
+    expect(await resultOf(getWeatherTool(weather), {})).toMatchObject({
+      days: [{ date: SAT, rainChancePct: hours({ 10: 70 }) }, { date: SUN }],
+    });
+  });
+
+  it('gives all nulls beyond the forecast', async () => {
+    expect(await resultOf(getWeatherTool(weatherSource()), {})).toEqual({
+      days: [
+        { date: SAT, rainChancePct: hours() },
+        { date: SUN, rainChancePct: hours() },
+      ],
+      outdoorLimitPct: 60,
+    });
+  });
+
+  it('lets a failure of the source through: it is not the model’s to fix', async () => {
+    const failing: WeatherSource = {
+      hourly: vi.fn(() => Promise.reject(new Error('Open-Meteo answered 502'))),
+    };
+    await expect(callTool(getWeatherTool(failing), {})).rejects.toThrow('Open-Meteo answered 502');
+  });
+});

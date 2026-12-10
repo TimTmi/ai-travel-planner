@@ -23,7 +23,7 @@ import {
 
 const DAY = 1440;
 /** Rule 5: an outdoor stop is refused when the chance of rain for a covered hour is above this. */
-const RAIN_LIMIT_PCT = 60;
+export const RAIN_LIMIT_PCT = 60;
 
 export interface ValidationContext {
   /** The run's memberMap labels: who may hold items, and who needs a ticket at a ticketed place. */
