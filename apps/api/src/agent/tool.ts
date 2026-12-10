@@ -1,11 +1,22 @@
 import { z } from 'zod';
+import type { PlanRequest } from '../domain/types';
 import type { ModelTool, ModelToolCall } from '../model/model-client';
 import type { AgentSession } from './agent-service';
 
 // The seam between the agent loop (A5) and its tools (A6). A tool is a strict zod schema of its
-// arguments and a handler. The handler gets the run's session from the caller, never from the
-// model: no schema has a user, group or run field, and a strict schema refuses any key it does not
-// name, `userId` included.
+// arguments and a handler. The handler gets the run's session and request from the caller, never
+// from the model: no schema has a user, group or run field, and a strict schema refuses any key it
+// does not name, `userId` included.
+
+/** What the caller knows about the run, given to every handler. Never from the model. */
+export interface ToolContext {
+  session: AgentSession;
+  /** The run's request: member labels, caps and interests, dates, hours, the group total. */
+  request: PlanRequest;
+  /** Stage 2 only: the places the user pinned and removed. Empty in stage 1. */
+  pins: readonly string[];
+  removals: readonly string[];
+}
 
 /** The arguments of a tool: a strict zod object (defineTool refuses any other). */
 export type ToolArgs = z.ZodObject;
@@ -20,7 +31,7 @@ export interface AgentTool<S extends ToolArgs = ToolArgs> {
    * should hear about (no such place). `signal` is the run's deadline, for a handler that waits on
    * I/O.
    */
-  run(args: z.output<S>, session: AgentSession, signal: AbortSignal): unknown;
+  run(args: z.output<S>, ctx: ToolContext, signal: AbortSignal): unknown;
 }
 
 /**
@@ -85,7 +96,7 @@ export const CUT_BY_TIME_LIMIT = 'cut by the time limit';
 export async function dispatchToolCall(
   tools: readonly AgentTool[],
   call: ModelToolCall,
-  session: AgentSession,
+  ctx: ToolContext,
   signal: AbortSignal,
 ): Promise<ToolOutcome> {
   const tool = tools.find((t) => t.name === call.name);
@@ -105,7 +116,7 @@ export async function dispatchToolCall(
     return { ok: false, error: `invalid arguments: ${issues.join('; ')}` };
   }
   if (signal.aborted) return { ok: false, error: CUT_BY_TIME_LIMIT };
-  const work = Promise.resolve().then(() => tool.run(args.data, session, signal));
+  const work = Promise.resolve().then(() => tool.run(args.data, ctx, signal));
   try {
     const result = await untilAborted(work, signal);
     if (result === CUT) return { ok: false, error: CUT_BY_TIME_LIMIT };

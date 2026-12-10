@@ -123,6 +123,37 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
   return violations.sort(byOrder);
 }
 
+/** What an agent draft is checked against: the run's request, the user's pins and removals. */
+export interface DraftContext {
+  request: PlanRequest;
+  pins: readonly string[];
+  removals: readonly string[];
+}
+
+/**
+ * Every check an agent draft goes through, in one place: the loop's check of each answer and the
+ * validate_plan tool both call it, so the tool tells the model exactly what code will check.
+ */
+export function draftViolations(
+  schedule: Schedule,
+  draft: DraftContext,
+  catalog: ValidationContext['catalog'],
+  weather: readonly HourlyWeather[],
+): Violation[] {
+  const { request, pins, removals } = draft;
+  return [
+    ...validate(schedule, {
+      labels: request.members.map((m) => m.label),
+      capsVnd: request.members.map((m) => m.capVnd),
+      groupTotalVnd: request.groupTotalVnd,
+      catalog,
+      weather,
+    }),
+    ...checkPins(schedule, pins, removals),
+    ...checkRequest(schedule, request),
+  ];
+}
+
 /**
  * The pin/removal check, on agent drafts only (never PUT or Save: the user may remove a pinned
  * place by hand). A violation sends the agent into a repair round.

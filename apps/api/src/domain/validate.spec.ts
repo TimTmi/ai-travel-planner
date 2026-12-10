@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from './clock';
-import { checkPins, checkRequest, validate, type ValidationContext } from './validate';
-import type { HourlyWeather, MenuItem, Place, Stop } from './types';
+import {
+  checkPins,
+  checkRequest,
+  draftViolations,
+  validate,
+  type ValidationContext,
+} from './validate';
+import type { HourlyWeather, MenuItem, Place, PlanRequest, Stop } from './types';
 
 const catalog = fixtureCatalog();
 
@@ -883,5 +889,50 @@ describe('checkRequest (agent drafts only)', () => {
     const stops = [stop('p128', MON, '09:00', '10:00', { m1: ['p128-m1'] })];
     expect(checkRequest({ stops }, request)).toHaveLength(1);
     expect(validate({ stops }, ctx())).toEqual([]);
+  });
+});
+
+describe('draftViolations (agent drafts: the loop’s check and validate_plan)', () => {
+  it('checks the draft against every part of the run: labels, caps, total, weather, pins, request', () => {
+    const request: PlanRequest = {
+      dates: [SAT],
+      dayStart: '08:00',
+      dayEnd: '12:00',
+      start: { placeId: 'p128' },
+      groupTotalVnd: 100_000,
+      members: [
+        { label: 'm1', capVnd: 50_000, interests: [] },
+        { label: 'm2', capVnd: null, interests: [] },
+      ],
+    };
+    const stops = [
+      // 60,000 each: both over m1's 50,000, which m2 is held to; 120,000 over the 100,000 total.
+      stop('p001', SAT, '09:00', '10:00', {
+        m1: ['p001-m1'],
+        m2: ['p001-m1'],
+        m3: ['p001-m3'],
+      }),
+      // Outdoor, 80% rain at 11:00, and ends after dayEnd.
+      stop('p016', SAT, '11:00', '13:00', { m1: ['p016-m1'], m2: ['p016-m1'] }),
+    ];
+    const weather: HourlyWeather[] = [{ date: SAT, hour: 11, rainChancePct: 80 }];
+
+    const violations = draftViolations(
+      { stops },
+      { request, pins: ['p128'], removals: ['p001'] },
+      catalog,
+      weather,
+    );
+
+    expect(violations.map(({ rule, stopIndex, member }) => ({ rule, stopIndex, member }))).toEqual([
+      { rule: 'schema', stopIndex: 0, member: 'm3' },
+      { rule: 'over-member-cap', stopIndex: undefined, member: 'm1' },
+      { rule: 'over-member-cap', stopIndex: undefined, member: 'm2' },
+      { rule: 'over-group-total', stopIndex: undefined, member: undefined },
+      { rule: 'rain', stopIndex: 1, member: undefined },
+      { rule: 'pin-missing', stopIndex: undefined, member: undefined },
+      { rule: 'removed-present', stopIndex: 0, member: undefined },
+      { rule: 'outside-request', stopIndex: 1, member: undefined },
+    ]);
   });
 });
