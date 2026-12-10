@@ -13,6 +13,17 @@ import { ModelAgentService } from './model-agent.service';
 // The real agent's providers, for B7 to import. Nothing in the app imports them yet. The module
 // that does provides the catalog (B6) and the weather source (A7); tests override MODEL_CLIENT.
 
+/** The names the eval reads, in the order the model is offered them. */
+const SEVEN = [
+  'get_profile',
+  'search_places',
+  'get_menu',
+  'get_travel_time',
+  'get_weather',
+  'compute_cost',
+  'validate_plan',
+];
+
 const noWeather: WeatherSource = { hourly: () => Promise.resolve([]) };
 const hosted = [
   { provide: PLACE_CATALOG, useValue: fixtureCatalog() },
@@ -66,6 +77,66 @@ describe('agentProviders', () => {
     );
     expect(model.requests).toHaveLength(1);
     expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(model.requests[0]?.tools.map((t) => t.name)).toEqual(SEVEN);
+  });
+
+  it('gives the seven tools the catalog and the weather source of the module that imports it', async () => {
+    vi.stubEnv('FIREWORKS_API_KEY', '');
+    const weather = { hourly: vi.fn<WeatherSource['hourly']>(() => Promise.resolve([])) };
+    const reply = (text: string | null, calls: [string, string][] = []) => ({
+      text,
+      toolCalls: calls.map(([name, args], i) => ({ id: `c${i}`, name, arguments: args })),
+      finishReason: calls.length ? ('tool_calls' as const) : ('stop' as const),
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    const places = ['p001', 'p002', 'p016', 'p023', 'p037', 'p053', 'p098', 'p128'];
+    const proposal = {
+      candidates: places.map((placeId) => ({
+        placeId,
+        scores: [{ member: 'm1', score: 5, reason: 'From the tools.' }],
+      })),
+      frame: [],
+    };
+    const model = new FakeModel([
+      reply(null, [
+        ['get_weather', '{}'],
+        ['search_places', '{"category":"street_food"}'],
+      ]),
+      reply(JSON.stringify(proposal)),
+    ]);
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ...agentProviders,
+        { provide: PLACE_CATALOG, useValue: fixtureCatalog() },
+        { provide: WEATHER_SOURCE, useValue: weather },
+      ],
+    })
+      .overrideProvider(MODEL_CLIENT)
+      .useValue(model)
+      .compile();
+
+    const result = await moduleRef.get<AgentService>(AGENT_SERVICE).propose(
+      { userId: 'u1', groupId: 'g1', runId: 'r1' },
+      {
+        dates: ['2026-12-12'],
+        dayStart: '08:00',
+        dayEnd: '21:00',
+        start: { placeId: 'p001' },
+        groupTotalVnd: 1_000_000,
+        members: [{ label: 'm1', capVnd: null, interests: [] }],
+      },
+    );
+
+    expect(result.trace.toolCalls.map((r) => [r.tool, r.ok])).toEqual([
+      ['get_weather', true],
+      ['search_places', true],
+    ]);
+    expect(weather.hourly).toHaveBeenCalledWith(['2026-12-12'], expect.any(AbortSignal));
+    const found = model.requests[1]?.messages.filter((m) => m.role === 'tool').at(-1);
+    expect(found?.role === 'tool' && JSON.parse(found.content)).toMatchObject({
+      places: [{ id: 'p098' }, { id: 'p099' }],
+      more: 0,
+    });
   });
 
   it('builds the Fireworks client from FIREWORKS_API_KEY when not overridden', async () => {
