@@ -8,9 +8,10 @@ import {
   itBehavesAsATool,
   resultOf,
   runContext,
+  throughAgent,
   weatherSource,
 } from '../../../test/helpers/tool-harness';
-import type { WeatherSource } from '../../weather/weather-source';
+import { WeatherError, type WeatherSource } from '../../weather/weather-source';
 import { dispatchToolCall } from '../tool';
 import { getWeatherTool } from './get-weather';
 
@@ -44,6 +45,7 @@ describe('get_weather', () => {
         { date: SUN, rainChancePct: hours({ 23: 61 }) },
       ],
       outdoorLimitPct: 60,
+      holidays: [],
     });
   });
 
@@ -88,6 +90,33 @@ describe('get_weather', () => {
     });
   });
 
+  describe('public holidays (D9)', () => {
+    const NEW_YEAR_EVE = '2026-12-31';
+    const NEW_YEAR = '2027-01-01';
+
+    it('names a public holiday among the run’s dates', async () => {
+      const ctx = runContext({ request: { ...REQUEST, dates: [NEW_YEAR_EVE, NEW_YEAR] } });
+      expect(await resultOf(getWeatherTool(weatherSource()), {}, ctx)).toMatchObject({
+        holidays: [{ date: NEW_YEAR, name: 'Tết Dương lịch (New Year’s Day)' }],
+      });
+    });
+
+    it('names it for the next date too when the day ends past 24:00', async () => {
+      const ctx = runContext({
+        request: { ...REQUEST, dates: [NEW_YEAR_EVE], dayEnd: '25:00' },
+      });
+      expect(await resultOf(getWeatherTool(weatherSource()), {}, ctx)).toMatchObject({
+        holidays: [{ date: NEW_YEAR, name: 'Tết Dương lịch (New Year’s Day)' }],
+      });
+    });
+
+    it('tells the model a holiday changes no opening hours', () => {
+      expect(getWeatherTool(weatherSource()).description).toContain(
+        'A public holiday does not change opening hours',
+      );
+    });
+  });
+
   it('gives all nulls beyond the forecast', async () => {
     expect(await resultOf(getWeatherTool(weatherSource()), {})).toEqual({
       days: [
@@ -95,13 +124,52 @@ describe('get_weather', () => {
         { date: SUN, rainChancePct: hours() },
       ],
       outdoorLimitPct: 60,
+      holidays: [],
     });
   });
 
-  it('lets a failure of the source through: it is not the model’s to fix', async () => {
-    const failing: WeatherSource = {
-      hourly: vi.fn(() => Promise.reject(new Error('Open-Meteo answered 502'))),
-    };
-    await expect(callTool(getWeatherTool(failing), {})).rejects.toThrow('Open-Meteo answered 502');
+  describe('when the weather service fails', () => {
+    const failing = (error: Error): WeatherSource => ({
+      hourly: vi.fn(() => Promise.reject(error)),
+    });
+
+    for (const retryable of [true, false]) {
+      it(`tells the model the forecast is unavailable (retryable: ${retryable}), quoting nothing of the error`, async () => {
+        const tool = getWeatherTool(
+          failing(new WeatherError('The weather service answered HTTP 503', retryable)),
+        );
+        expect(await callTool(tool, {})).toEqual({
+          ok: false,
+          error: 'weather unavailable: the forecast could not be read',
+        });
+      });
+    }
+
+    it('through the agent: the call is logged as failed, the model is told, and the run goes on', async () => {
+      const tool = getWeatherTool(
+        failing(new WeatherError('The weather service did not answer', true)),
+      );
+      const { proposal, toolMessage } = await throughAgent(tool, '{}', fixtureCatalog());
+      expect(proposal.warning).toBeUndefined();
+      expect(proposal.candidates).not.toHaveLength(0);
+      expect(proposal.trace.toolCalls).toEqual([
+        {
+          seq: 1,
+          tool: 'get_weather',
+          args: '{}',
+          ok: false,
+          error: 'weather unavailable: the forecast could not be read',
+          durationMs: 0,
+        },
+      ]);
+      expect(JSON.parse(toolMessage ?? 'null')).toEqual({
+        error: 'weather unavailable: the forecast could not be read',
+      });
+    });
+
+    it('lets any other error through: a bug is not the model’s to fix', async () => {
+      const tool = getWeatherTool(failing(new TypeError('rows is not iterable')));
+      await expect(callTool(tool, {})).rejects.toThrow('rows is not iterable');
+    });
   });
 });

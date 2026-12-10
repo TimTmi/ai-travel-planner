@@ -10,3 +10,20 @@ export interface WeatherSource {
 }
 
 export const WEATHER_SOURCE = Symbol('WeatherSource');
+
+/**
+ * The weather service did not answer usably. `retryable` says whether trying later may work: no
+ * answer, an answer we could not read, or an HTTP 408, 429 or 5xx. Any other status means our own
+ * request is wrong. The message never quotes the service's answer.
+ */
+export class WeatherError extends Error {
+  override readonly name = 'WeatherError';
+
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}

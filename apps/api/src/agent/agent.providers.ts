@@ -10,9 +10,11 @@ import { agentTools } from './tools';
 
 /**
  * The real agent, for the module that serves the plan-run endpoints (B7). Nothing imports these
- * yet. The importing module also provides PLACE_CATALOG (B6) and WEATHER_SOURCE (A7). MODEL_CLIENT
- * reads FIREWORKS_API_KEY when the module is built, so the contract tests must override it
- * (test-app.ts) and the host must have the key. The seven tools read the same catalog and weather.
+ * yet. The importing module also provides PLACE_CATALOG (B6) and WEATHER_SOURCE (A7:
+ * liveWeatherProvider). MODEL_CLIENT reads FIREWORKS_API_KEY when the module is built, so the
+ * contract tests must override it (test-app.ts) and the host must have the key. They must override
+ * WEATHER_SOURCE with a fake too: the global fetch fails in tests (no-network.ts), so the live source
+ * would fail every confirm, edit and Save. The seven tools read the same catalog and weather.
  */
 export const agentProviders: Provider[] = [
   { provide: MODEL_CLIENT, useFactory: fireworksFromEnv },

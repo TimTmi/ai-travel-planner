@@ -1,5 +1,6 @@
 import type { CostSummary, MemberLabel, PlanRequest, Schedule, Violation } from '../domain/types';
-import type { ModelError } from '../model/model-client';
+import { ModelError } from '../model/model-client';
+import type { WeatherError } from '../weather/weather-source';
 
 // The seam between the agent (track A) and its two callers: the plan-run endpoints (track B, B7)
 // and the agent command (T2.1). A run has two stages split by the user's first confirmation; nothing here shares a plan
@@ -118,14 +119,16 @@ export interface AgentService {
 export const AGENT_SERVICE = Symbol('AgentService');
 
 /**
- * The model service failed during a stage (`http`, `network` or `bad-response`): not a limit, so
- * there is no draft and no warning. The time limit (`aborted`) is never one of these, and any other
- * error is a bug that propagates as it is. Carries what the run used and did so far, so the run
- * can still be logged in full.
+ * A service the run needs failed during a stage: not a limit, so there is no draft and no warning.
+ * Either the model service (`http`, `network` or `bad-response`), or the weather service on stage
+ * 2's own read, without which rule 5 cannot be checked (A7; a tool's read failing is a ToolError
+ * the model is told about). The time limit is never one of these, and any other error is a bug
+ * that propagates as it is. Carries what the run used and did so far, so the run can still be
+ * logged in full. Callers tell the two apart by the class of `cause`.
  */
 export class AgentFailure extends Error {
   override readonly name = 'AgentFailure';
-  declare readonly cause: ModelError;
+  declare readonly cause: ModelError | WeatherError;
 
   constructor(
     readonly stage: 'propose' | 'build',
@@ -138,8 +141,13 @@ export class AgentFailure extends Error {
      * 408, 429 or 5xx. Any other status (401, a request the service refused) is our own error.
      */
     readonly retryable: boolean,
-    cause: ModelError,
+    cause: ModelError | WeatherError,
   ) {
-    super(`The model service failed during ${stage}: ${cause.kind}`, { cause });
+    super(
+      cause instanceof ModelError
+        ? `The model service failed during ${stage}: ${cause.kind}`
+        : `The weather service failed during ${stage}`,
+      { cause },
+    );
   }
 }

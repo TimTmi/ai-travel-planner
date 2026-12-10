@@ -7,7 +7,7 @@ import { computeCost } from '../domain/cost';
 import { parseSchedule } from '../domain/schedule.schema';
 import type { HourlyWeather, PlanRequest, Schedule } from '../domain/types';
 import { ModelError, type ModelReply } from '../model/model-client';
-import type { WeatherSource } from '../weather/weather-source';
+import { WeatherError, type WeatherSource } from '../weather/weather-source';
 import {
   AgentFailure,
   type AgentSession,
@@ -793,13 +793,15 @@ describe('the time limit: 90 s over the whole run', () => {
     expect(draft.schedule).toEqual({ stops: [] });
   });
 
-  it('lets a weather source failure that is not the deadline through as it is', async () => {
+  it('lets an error of the weather source that is neither the deadline nor a WeatherError through: a bug', async () => {
     const weather: WeatherSource = {
-      hourly: () => Promise.reject(new Error('Open-Meteo answered 502')),
+      hourly: () => Promise.reject(new TypeError('rows is not iterable')),
     };
     const { service } = setup([], { weather });
 
-    await expect(service.build(SESSION, buildInput())).rejects.toThrow('Open-Meteo answered 502');
+    const error = await service.build(SESSION, buildInput()).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(AgentFailure);
+    expect((error as Error).message).toBe('rows is not iterable');
   });
 
   it('counts the time of tools and of the model, and treats any abort as the time limit', async () => {
@@ -1105,6 +1107,36 @@ describe('AgentFailure: the model service failing is not a limit', () => {
       });
       expect(f.trace.repairRounds).toBe(1);
       expect(f.message).toBe(`The model service failed during build: ${error.kind}`);
+    },
+  );
+
+  it.each([true, false])(
+    'stage 2: the weather service failing (retryable: %s) is an AgentFailure, before any model call',
+    async (retryable) => {
+      const cause = new WeatherError('The weather service answered HTTP 503', retryable);
+      const hourly = vi.fn<WeatherSource['hourly']>(() => Promise.reject(cause));
+      // No script: a model call would fail the test.
+      const { service, model } = setup([], { weather: { hourly } });
+      const stage1 = {
+        toolCalls: 4,
+        repairRounds: 1,
+        elapsedMs: 1_000,
+        inputTokens: 500,
+        outputTokens: 40,
+      };
+
+      const failure = await service.build(SESSION, buildInput({}, stage1)).catch((e: unknown) => e);
+
+      expect(failure).toBeInstanceOf(AgentFailure);
+      const f = failure as AgentFailure;
+      expect(f.stage).toBe('build');
+      expect(f.cause).toBe(cause);
+      expect(f.retryable).toBe(retryable);
+      expect(f.usage).toEqual(stage1);
+      expect(f.trace).toEqual({ prompts: [], toolCalls: [], repairRounds: 0 });
+      expect(f.message).toBe('The weather service failed during build');
+      expect(model.requests).toHaveLength(0);
+      expect(hourly).toHaveBeenCalledTimes(1);
     },
   );
 

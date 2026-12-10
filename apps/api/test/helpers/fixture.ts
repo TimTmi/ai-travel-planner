@@ -13,8 +13,8 @@ import type { PlaceCatalog } from '../../src/catalog/place-catalog';
  * - p128 a café with several food and drink items;
  * - p901 no opening hours and p902 no menu item: never candidates (synthetic, the data has none);
  * - asymmetric travel: p001→p098 is 11 min, p098→p001 is 9 min.
- * weather.json is Open-Meteo's hourly shape for 2026-12-31 to 2027-01-02, with 80% rain on
- * 2027-01-01 from 14:00 to 16:00 (a public holiday).
+ * weather.json is Open-Meteo's hourly shape for 2026-12-31 to 2027-01-02: 10% rain, 40% at hours
+ * 13–17 (13:00–18:00), and 80% at hours 14–16 (14:00–17:00) on 2027-01-01, a public holiday.
  */
 export const FIXTURE_DATA_DIR = resolve(__dirname, '../fixtures/data');
 

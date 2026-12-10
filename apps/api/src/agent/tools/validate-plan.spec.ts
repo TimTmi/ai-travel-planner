@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../../test/helpers/fake-clock';
 import { FakeModel } from '../../../test/helpers/fake-model';
 import { fixtureCatalog } from '../../../test/helpers/fixture';
@@ -7,6 +7,7 @@ import {
   SAT,
   SESSION,
   SUN,
+  callTool,
   errorOf,
   itBehavesAsATool,
   resultOf,
@@ -17,8 +18,10 @@ import { fromScheduleJson } from '../../domain/schedule.schema';
 import type { HourlyWeather } from '../../domain/types';
 import { draftViolations } from '../../domain/validate';
 import type { ModelReply } from '../../model/model-client';
+import { WeatherError, type WeatherSource } from '../../weather/weather-source';
 import { ModelAgentService } from '../model-agent.service';
 import { dispatchToolCall } from '../tool';
+import { WEATHER_UNAVAILABLE } from './read-weather';
 import { validatePlanTool } from './validate-plan';
 
 const catalog = fixtureCatalog();
@@ -179,5 +182,89 @@ describe('validate_plan', () => {
     expect(draft.warning?.limit).toBe('repair-rounds');
     expect(draft.violations).toHaveLength(5);
     expect(told.violations).toEqual(draft.violations);
+  });
+
+  describe('when the weather service fails', () => {
+    const failing = (error: Error): WeatherSource => ({
+      hourly: vi.fn(() => Promise.reject(error)),
+    });
+
+    for (const retryable of [true, false]) {
+      it(`tells the model the forecast is unavailable (retryable: ${retryable}), never a check without rain`, async () => {
+        const tool = validatePlanTool(
+          catalog,
+          failing(new WeatherError('The weather service answered HTTP 503', retryable)),
+        );
+        expect(await callTool(tool, { stops: [p001] })).toEqual({
+          ok: false,
+          error: WEATHER_UNAVAILABLE,
+        });
+      });
+    }
+
+    it('lets any other error through: a bug is not the model’s to fix', async () => {
+      const tool = validatePlanTool(catalog, failing(new TypeError('rows is not iterable')));
+      await expect(callTool(tool, { stops: [p001] })).rejects.toThrow('rows is not iterable');
+    });
+
+    it('in stage 2: the call is logged as failed, and the answer is still checked with the stage’s own read', async () => {
+      // The stage's read gets the forecast; the tool's read, later, fails (a refresh that failed).
+      const hourly = vi
+        .fn<WeatherSource['hourly']>()
+        .mockResolvedValueOnce(rain)
+        .mockRejectedValue(new WeatherError('The weather service did not answer', true));
+      const weather: WeatherSource = { hourly };
+      const reply = (text: string | null, args?: unknown): ModelReply => ({
+        text,
+        toolCalls: args
+          ? [{ id: 'call-1', name: 'validate_plan', arguments: JSON.stringify(args) }]
+          : [],
+        finishReason: args ? 'tool_calls' : 'stop',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      });
+      const model = new FakeModel([reply(null, broken), reply(JSON.stringify(broken))]);
+      const service = new ModelAgentService({
+        model,
+        catalog,
+        weather,
+        tools: [validatePlanTool(catalog, weather)],
+        clock: new FakeClock(),
+      });
+      const usage = {
+        toolCalls: 0,
+        repairRounds: 2,
+        elapsedMs: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+      };
+
+      const draft = await service.build(SESSION, {
+        request: REQUEST,
+        proposal: { candidates: [], frame: [], usage },
+        pins: ['p037'],
+        removals: ['p128'],
+      });
+
+      expect(hourly).toHaveBeenCalledTimes(2);
+      expect(draft.trace.toolCalls).toEqual([
+        {
+          seq: 1,
+          tool: 'validate_plan',
+          args: JSON.stringify(broken),
+          ok: false,
+          error: WEATHER_UNAVAILABLE,
+          durationMs: 0,
+        },
+      ]);
+      const sent = model.requests[1]?.messages.find((m) => m.role === 'tool');
+      expect(sent?.role === 'tool' && JSON.parse(sent.content)).toEqual({
+        error: WEATHER_UNAVAILABLE,
+      });
+      expect(draft.violations).toContainEqual({
+        rule: 'rain',
+        stopIndex: 2,
+        detail: 'p016 is outdoor; 2026-12-12 21:00 has 80% rain',
+      });
+    });
   });
 });
