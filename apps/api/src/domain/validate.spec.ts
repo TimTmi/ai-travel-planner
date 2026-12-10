@@ -940,6 +940,16 @@ describe('draftViolations (agent drafts: the loop’s check and validate_plan)',
 });
 
 describe('weatherDates (the rows rule 5 reads for a draft)', () => {
+  it('adds the day after each date, not only the last, when the dates are not consecutive', () => {
+    // Saturday and Monday: Sunday's early hours belong to Saturday's evening, Tuesday's to Monday's.
+    expect(weatherDates({ dates: [SAT, '2026-12-14'], dayEnd: '25:00' })).toEqual([
+      SAT,
+      SUN,
+      '2026-12-14',
+      '2026-12-15',
+    ]);
+  });
+
   it('is the request’s dates, in order and each once, when the day ends by 24:00', () => {
     expect(weatherDates({ dates: [SUN, SAT], dayEnd: '24:00' })).toEqual([SAT, SUN]);
   });
