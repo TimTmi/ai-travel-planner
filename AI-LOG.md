@@ -290,6 +290,15 @@ Changed: the first idea, "every member needs an item at a ticketed place", was c
 Rejected: adding `ticket_price_vnd` in `compute_cost` when no ticket is chosen, which brings back the double count the data warns about and ignores free tickets. A prompt rule alone (A9), which relies on the model. Leaving the gap as a known limit. Folding it into `unknown-item`, which is about items that do not exist.
 By hand: choosing the validator rule over a prompt-only fix, since Track B has no plan screens yet and a new rule code costs least now; doing the docs PR before A2 so Minh's review runs in parallel; the branch, the commits and the PR. Minh reviews the contract change.
 
+## 2026-12-08 — PA#3 web auth, API client, Vietnamese layout and attribution footer (B2)
+
+Tool: Antigravity.
+Asked for: Supabase Auth sign-in/sign-up in `apps/web`, a shared Bearer-token API client parsing RFC 9457 problem details with offline unit tests, a Vietnamese UI shell styled with Tailwind CSS v4, and a site-wide footer crediting OpenStreetMap, OSRM, Wikimedia Commons and Open-Meteo.
+Kept: `@supabase/supabase-js` (pinned exact) + Tailwind CSS v4 (`tailwindcss`, `@tailwindcss/postcss`), lazy `getSupabaseClient()` reading only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `AuthProvider`/`useAuth`, Vietnamese `/login` page with safe internal `?next=` redirect wrapped in `<Suspense>` for static prerendering, `apiFetch` + `ApiProblemError` with 4 offline unit tests (`api-client.test.ts`), `SiteHeader` and `SiteFooter` crediting all four sources on every page, and all 17 `no-server-secrets` checks passing.
+Changed: the first draft of `AuthProvider` called `setLoading(false)` synchronously inside `useEffect` when Supabase env vars were missing, which failed ESLint's `react-hooks/set-state-in-effect`; replaced with `hasSupabaseConfig()` as the initial `useState` value so `useEffect` returns early without synchronous state updates. Switched the UI copy from English to Vietnamese to match the Vietnamese place and menu dataset, and adopted Tailwind CSS v4 instead of plain CSS for faster styling across B4–B8.
+Rejected: eagerly instantiating the Supabase client at module load time (would break static Next.js builds when env vars are absent in CI), and accepting arbitrary external URLs in `/login?next=` (open-redirect risk; restricted to internal `/` paths).
+By hand: approving the `@supabase/supabase-js` and Tailwind CSS v4 dependencies, deciding Vietnamese UI copy and Tailwind styling, and verifying the build and tests.
+
 ## 2026-12-08 — PA#3 A2 `compute_cost`
 
 Tool: Claude Code.
