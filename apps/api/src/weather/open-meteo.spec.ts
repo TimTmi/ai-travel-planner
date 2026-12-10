@@ -258,6 +258,7 @@ describe('OpenMeteoWeatherSource', () => {
       const error = await failure(source.hourly(['2027-01-01'], live()));
       expect(error).toBeInstanceOf(WeatherError);
       expect(error).toMatchObject({ retryable: true, cause: down });
+      expect((error as Error).message).toBe('The weather service did not answer');
     });
 
     it('a body cut while it is read: retryable', async () => {
@@ -386,6 +387,28 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     expect(clock.pendingTimers).toBe(0);
   });
 
+  it('counts the hour from when the answer came, not from when it was asked for', async () => {
+    const { source, sent, clock, calls, settle } = heldSource();
+    const first = source.hourly([HOUR], live());
+    await settle();
+    clock.advance(5_000);
+    calls[0]?.answer(reply(answer()));
+    await first;
+
+    clock.advance(ONE_HOUR_MS - 1);
+    const cached = source.hourly([HOUR], live());
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(await cached).toHaveLength(2);
+
+    clock.advance(1);
+    const second = source.hourly([HOUR], live());
+    await settle();
+    expect(sent).toHaveLength(2);
+    calls[1]?.answer(reply(answer()));
+    await second;
+  });
+
   it('fetches again once the answer is an hour old, and answers with the new one', async () => {
     let pct = 10;
     const { source, sent, clock } = liveSource(() =>
@@ -500,6 +523,7 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     const error = await read.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(WeatherError);
     expect(error).toMatchObject({ retryable: true });
+    expect((error as Error).message).toBe('The weather service did not answer within 10 s');
 
     const again = source.hourly([HOUR], live());
     await settle();
