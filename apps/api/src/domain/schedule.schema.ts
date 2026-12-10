@@ -68,16 +68,18 @@ export function parseSchedule(
       issues: result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
     };
   }
+  return { ok: true, schedule: fromScheduleJson(result.data) };
+}
+
+/** A schedule that passed scheduleSchema, in the domain type: times "HH:MM" become minutes. */
+export function fromScheduleJson(json: z.output<typeof scheduleSchema>): Schedule {
   return {
-    ok: true,
-    schedule: {
-      stops: result.data.stops.map((s) => ({
-        placeId: s.placeId,
-        date: s.date,
-        start: parseClock(s.start),
-        end: parseClock(s.end),
-        items: s.items as Partial<Record<MemberLabel, string[]>>,
-      })),
-    },
+    stops: json.stops.map((s) => ({
+      placeId: s.placeId,
+      date: s.date,
+      start: parseClock(s.start),
+      end: parseClock(s.end),
+      items: s.items as Partial<Record<MemberLabel, string[]>>,
+    })),
   };
 }
