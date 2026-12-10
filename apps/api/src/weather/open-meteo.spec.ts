@@ -28,7 +28,7 @@ function answer(overrides: Record<string, unknown> = {}, hourly?: Record<string,
 }
 
 describe('parseOpenMeteoHourly', () => {
-  it('reads the fixture file: 72 hours from 2026-12-31, 80% on 2027-01-01 14:00–16:00', () => {
+  it('reads the fixture file: 72 hours from 2026-12-31, 80% at hours 14–16 of 2027-01-01', () => {
     const json: unknown = JSON.parse(readFileSync(join(FIXTURE_DATA_DIR, 'weather.json'), 'utf8'));
     const rows = parseOpenMeteoHourly(json);
     expect(rows).toHaveLength(72);

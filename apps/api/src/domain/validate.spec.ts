@@ -19,7 +19,7 @@ const MON = '2026-12-07';
 const SAT = '2026-12-12';
 const SUN = '2026-12-13';
 const NEW_YEAR_EVE = '2026-12-31';
-/** Friday, a public holiday, with 80% rain from 14:00 to 16:00 in the fixture's weather. */
+/** Friday, a public holiday, with 80% rain at hours 14–16 (14:00–17:00) in the fixture's weather. */
 const NEW_YEAR = '2027-01-01';
 
 /** A stop at `placeId` on `date`, from `start` to `end` ("HH:MM", may pass 24). */
@@ -506,7 +506,10 @@ describe('validate', () => {
   });
 
   describe('rule 5: no outdoor stop in an hour with more than 60% chance of rain', () => {
-    /** The fixture's weather.json as rows: 40% from 13:00 to 17:00, 80% on New Year 14:00–16:00. */
+    /**
+     * The fixture's weather.json as rows, but 0% where the file has 10%: 40% at hours 13–17
+     * (13:00–18:00), 80% at hours 14–16 (14:00–17:00) on New Year.
+     */
     const FORECAST: HourlyWeather[] = [NEW_YEAR_EVE, NEW_YEAR, '2027-01-02'].flatMap((date) =>
       Array.from({ length: 24 }, (_, hour) => ({
         date,

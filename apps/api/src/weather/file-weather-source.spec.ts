@@ -12,7 +12,7 @@ import { fileWeatherSource } from './file-weather-source';
 
 const FIXTURE_WEATHER = join(FIXTURE_DATA_DIR, 'weather.json');
 const NEW_YEAR_EVE = '2026-12-31';
-/** A public holiday with 80% rain from 14:00 to 16:00 in the fixture's weather. */
+/** A public holiday with 80% rain at hours 14–16 (14:00–17:00) in the fixture's weather. */
 const NEW_YEAR = '2027-01-01';
 const live = () => new AbortController().signal;
 
@@ -24,7 +24,7 @@ function tempFile(content: string): string {
 }
 
 describe('fileWeatherSource', () => {
-  it('answers the fixture’s 24 hours of New Year, 80% from 14:00 to 16:00', async () => {
+  it('answers the fixture’s 24 hours of New Year, 80% at hours 14–16', async () => {
     const rows = await fileWeatherSource(FIXTURE_WEATHER).hourly([NEW_YEAR], live());
     expect(rows).toHaveLength(24);
     expect(rows.every((r) => r.date === NEW_YEAR)).toBe(true);
