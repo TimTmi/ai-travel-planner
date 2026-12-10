@@ -130,8 +130,16 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     if (!this.#pending) {
       const controller = new AbortController();
       const cancelTimer = this.#clock.setTimer(() => controller.abort(), FETCH_TIMEOUT_MS);
-      this.#pending = this.fetchForecast(controller.signal)
+      // The timeout settles the fetch even if fetch or its body ignores the signal; a late
+      // failure of the fetch is handled by untilAborted.
+      this.#pending = untilAborted(this.fetchForecast(controller.signal), controller.signal)
         .then((rows) => {
+          if (rows === CUT) {
+            throw new WeatherError(
+              `The weather service did not answer within ${FETCH_TIMEOUT_MS / 1000} s`,
+              true,
+            );
+          }
           this.#cached = { at: this.#clock.now(), day: this.#today(), rows };
           return rows;
         })
@@ -143,7 +151,7 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     return this.#pending;
   }
 
-  /** Every row of the 7-day answer. `signal` is the fetch's own timeout. */
+  /** Every row of the 7-day answer. `signal` is the fetch's own timeout (forecast() reports it). */
   private async fetchForecast(signal: AbortSignal): Promise<HourlyWeather[]> {
     let response: Response;
     let text: string;
@@ -152,10 +160,7 @@ export class OpenMeteoWeatherSource implements WeatherSource {
       // Reading the body is part of the call: the timeout can cut it too.
       text = await response.text();
     } catch (error) {
-      const message = signal.aborted
-        ? `The weather service did not answer within ${FETCH_TIMEOUT_MS / 1000} s`
-        : 'The weather service did not answer';
-      throw new WeatherError(message, true, { cause: error });
+      throw new WeatherError('The weather service did not answer', true, { cause: error });
     }
     if (!response.ok) {
       const { status } = response;

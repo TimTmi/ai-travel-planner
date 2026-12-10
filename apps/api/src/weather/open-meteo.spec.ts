@@ -550,6 +550,39 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     expect(sent).toHaveLength(0);
   });
 
+  it('gives up after 10 s even on a fetch that ignores its signal, and fetches again next time', async () => {
+    let calls = 0;
+    const { source, sent, clock } = liveSource(() => {
+      calls += 1;
+      // The first fetch never settles, whatever its signal says.
+      return calls === 1 ? new Promise<Response>(() => {}) : reply(answer());
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const read = source.hourly([HOUR], live());
+    await settle();
+    clock.advance(TEN_SECONDS_MS);
+    const error = await read.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WeatherError);
+    expect((error as Error).message).toBe('The weather service did not answer within 10 s');
+
+    expect(await source.hourly([HOUR], live())).toHaveLength(2);
+    expect(sent).toHaveLength(2);
+    expect(clock.pendingTimers).toBe(0);
+  });
+
+  it('gives up after 10 s on a body that never ends', async () => {
+    const { source, clock } = liveSource(
+      () => new Response(new ReadableStream({ start() {} }), { status: 200 }),
+    );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const read = source.hourly([HOUR], live());
+    await settle();
+    clock.advance(TEN_SECONDS_MS);
+    const error = await read.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(WeatherError);
+    expect((error as Error).message).toBe('The weather service did not answer within 10 s');
+  });
+
   it('cuts a fetch after 10 s: a retryable WeatherError, not cached', async () => {
     const { source, sent, clock, calls, settle } = heldSource();
     const read = source.hourly([HOUR], live());
