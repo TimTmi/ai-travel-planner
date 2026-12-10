@@ -79,8 +79,6 @@ export interface PiiRun {
   request: PlanRequest;
   memberMap: MemberMapEntry[];
   stages: StageResult[];
-  /** Every request the model received, to check the run went as scripted. */
-  model: FakeModel;
 }
 
 /** Members sorted by userId and labelled m1, m2, …, each still carrying its row (plan-runs.md §2). */
@@ -206,13 +204,13 @@ export async function runWithPeople(runId: string): Promise<PiiRun> {
   });
   const failure = await service.build(session, input(proposed)).catch((e: unknown) => e);
   if (!(failure instanceof AgentFailure)) throw new Error('stage 2 was scripted to fail');
-  // B7 retries from the run's stored counts, which include the failed attempt.
+  // The retry continues from the failure's usage: the counts the run holds once the failure is
+  // recorded. B7 reads them from the run, and record refuses a usage that does not continue them.
   const draft = await service.build(session, input(failure));
 
   return {
     request,
     memberMap,
-    model,
     stages: [
       { stage: 'propose', outcome: proposed },
       { stage: 'build', outcome: failure },

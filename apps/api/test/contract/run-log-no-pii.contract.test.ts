@@ -15,9 +15,9 @@ import { createTestApp, type TestAppHarness } from '../helpers/test-app';
 
 // The run log's no-PII check (A8) on the database: a whole run, with members built carelessly from
 // rows carrying names, emails and user ids, goes through RunLogService as B7 calls it (start, then
-// record after each stage, a failed one included), and is read back from the tables. Only
-// agent_runs.member_map may hold user ids (plan-runs.md §2), and nothing anywhere holds a name or
-// an email. A5's "what reaches the model" and the tool specs check the prompts themselves; this
+// record after each stage, a failed one included), and is read back from the tables. Of the
+// columns holding content, only agent_runs.member_map may hold user ids (plan-runs.md §2; the keys
+// created_by, group_id and run_id hold ids too), and nothing anywhere holds a name or an email. A5's "what reaches the model" and the tool specs check the prompts themselves; this
 // checks what the log keeps, from start to the last stage.
 
 describe('the run log on the database: no name, email, user id, group id or run id', () => {
