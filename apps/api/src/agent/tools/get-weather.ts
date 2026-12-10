@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { RAIN_LIMIT_PCT, weatherDates } from '../../domain/validate';
 import type { WeatherSource } from '../../weather/weather-source';
 import { defineTool } from '../tool';
+import { readWeather } from './read-weather';
 
 // get_weather: the chance of rain the validator's rain rule will read, for the run's own dates (and
 // the next date's early hours when the day ends past 24:00): no arguments, so the model cannot ask
@@ -18,7 +19,7 @@ export function getWeatherTool(weather: WeatherSource) {
     args: z.strictObject({}),
     run: async (_args, { request }, signal) => {
       const dates = weatherDates(request);
-      const rows = await weather.hourly(dates, signal);
+      const rows = await readWeather(weather, dates, signal);
       const days = dates.map((date) => ({
         date,
         rainChancePct: Array.from({ length: 24 }, (): number | null => null),
