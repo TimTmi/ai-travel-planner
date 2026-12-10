@@ -177,7 +177,7 @@ Check order:
 5. Transition `stage` from `"PROPOSED"` to `"BUILDING"` with one conditional update (`WHERE id = runId AND stage = 'PROPOSED'`); if 0 rows matched (concurrent Confirm), return `409 run-already-confirmed`. Then run `AgentService.build`, record stage-2 trace via `RunLogService`, transition `stage` to `"BUILT"`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`).
 6. Return **`201`** `{ "plan": PlanDetail, "warning": AgentWarning | null }`. `plan.violations` includes any remaining rule violations plus the draft-only `pin-missing`, `removed-present`, `no-stops` and `outside-request` (§1) if the agent hit a limit before repairing them.
 
-If Stage 2 fails because the model service or the weather service does, its prompts and tool calls are logged, `stage` returns from `"BUILDING"` to `"PROPOSED"` with the run's counts (tool calls, repair rounds, time) updated to include the failed attempt, so the limits still cover the whole run and tool-call `seq` numbers continue, no plan is created, and the response is `503 model-unavailable`, `503 weather-unavailable` or `500 internal`. The same confirm can be sent again.
+If Stage 2 fails because the model service or the weather service does, its prompts and tool calls are logged, `stage` returns from `"BUILDING"` to `"PROPOSED"` with the run's counts (tool calls, repair rounds, time, tokens) updated to include the failed attempt, so the limits still cover the whole run and tool-call `seq` numbers continue, no plan is created, and the response is `503 model-unavailable`, `503 weather-unavailable` or `500 internal`. The same confirm can be sent again.
 
 ## 6. `PUT /v1/plans/{planId}` (Manual edit of a draft)
 
