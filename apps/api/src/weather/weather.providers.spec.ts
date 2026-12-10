@@ -23,6 +23,7 @@ async function resolved(): Promise<WeatherSource> {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('liveWeatherProvider', () => {
@@ -50,6 +51,31 @@ describe('liveWeatherProvider', () => {
     expect(await source.hourly(['2027-01-01'], live())).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0]?.[0]).toBe(OPEN_METEO_URL);
+  });
+
+  it('fetches again at Vietnam’s midnight (17:00 UTC), not at UTC’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            utc_offset_seconds: 25200,
+            hourly: { time: ['2027-01-01T14:00'], precipitation_probability: [80] },
+          }),
+        ),
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const source = await resolved();
+
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 16, 50)); // 23:50 on Dec 25 in Vietnam
+    await source.hourly(['2027-01-01'], live());
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 16, 59)); // the same Vietnam day
+    await source.hourly(['2027-01-01'], live());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 17, 10)); // 00:10 on Dec 26 in Vietnam
+    await source.hourly(['2027-01-01'], live());
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('fails as the service being down when fetch fails, as it does in every test', async () => {

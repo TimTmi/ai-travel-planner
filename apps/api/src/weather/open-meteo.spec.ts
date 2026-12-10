@@ -184,17 +184,26 @@ interface Sent {
 }
 
 /** A live source on a FakeClock whose fetch answers with `respond`, and every request it sent. */
+/**
+ * A live source on a FakeClock whose fetch answers with `respond`, and every request it sent.
+ * Vietnam's date stays 2026-12-25 until a test calls setToday().
+ */
 function liveSource(respond: (init: RequestInit) => Response | Promise<Response>) {
   const sent: Sent[] = [];
   const clock = new FakeClock();
+  let today = '2026-12-25';
   const source = new OpenMeteoWeatherSource({
     fetch: (url, init) => {
       sent.push({ url, init });
       return Promise.resolve().then(() => respond(init));
     },
     clock,
+    today: () => today,
   });
-  return { source, sent, clock };
+  const setToday = (date: string) => {
+    today = date;
+  };
+  return { source, sent, clock, setToday };
 }
 
 function reply(body: unknown, status = 200): Response {
@@ -407,6 +416,35 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     expect(sent).toHaveLength(2);
     calls[1]?.answer(reply(answer()));
     await second;
+  });
+
+  it('fetches again after Vietnam’s midnight: the answer starts at 00:00 of the day it came', async () => {
+    // Fetched at 23:30 on Dec 25, the answer covers Dec 25–31; at 00:20 on Dec 26 a run on Jan 1
+    // (today + 6) needs a new one, though the answer is only 50 minutes old.
+    const { source, sent, clock, setToday } = liveSource(() =>
+      reply(
+        answer(
+          {},
+          {
+            time: ['2026-12-31T14:00', '2027-01-01T14:00'],
+            precipitation_probability: [10, 80],
+          },
+        ),
+      ),
+    );
+    await source.hourly(['2026-12-31'], live());
+    clock.advance(50 * 60 * 1000);
+    expect(await source.hourly(['2026-12-31'], live())).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+
+    setToday('2026-12-26');
+    expect(await source.hourly(['2027-01-01'], live())).toEqual([
+      { date: '2027-01-01', hour: 14, rainChancePct: 80 },
+    ]);
+    expect(sent).toHaveLength(2);
+    // The new answer is the day's: no further fetch within its hour.
+    expect(await source.hourly(['2027-01-01'], live())).toHaveLength(1);
+    expect(sent).toHaveLength(2);
   });
 
   it('fetches again once the answer is an hour old, and answers with the new one', async () => {

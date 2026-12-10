@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
+import { vietnamDate } from '../domain/clock';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
 import { WeatherError, type WeatherSource } from './weather-source';
@@ -84,20 +85,27 @@ export function parseOpenMeteoHourly(json: unknown): HourlyWeather[] {
 }
 
 /**
- * The live forecast, for the deployment. One answer serves every read for an hour, across runs; a
- * fetch on its way is shared, and a failed one is never kept, so the next read fetches again. An
- * old answer is never used once its hour is up, even if a new fetch fails. Tests pass a fake fetch
- * and a FakeClock, so no test reaches Open-Meteo.
+ * The live forecast, for the deployment. One answer serves every read for an hour, across runs,
+ * and only on the Vietnam date it came; a fetch on its way is shared, and a failed one is never
+ * kept, so the next read fetches again. An old answer is never used once its hour or its day is
+ * over, even if a new fetch fails. Tests pass a fake fetch, a FakeClock and a fixed date, so no
+ * test reaches Open-Meteo.
  */
 export class OpenMeteoWeatherSource implements WeatherSource {
   readonly #fetch: Fetch;
   readonly #clock: RunClock;
-  #cached: { at: number; rows: HourlyWeather[] } | undefined;
+  readonly #today: () => string;
+  #cached: { at: number; day: string; rows: HourlyWeather[] } | undefined;
   #pending: Promise<HourlyWeather[]> | undefined;
 
-  constructor(options: { fetch: Fetch; clock: RunClock }) {
+  /**
+   * `clock` times the hour and the fetch's timeout (monotonic); `today` is Vietnam's date now, since
+   * an answer starts at 00:00 of the day it came and lacks today + 6 once that day is over.
+   */
+  constructor(options: { fetch: Fetch; clock: RunClock; today: () => string }) {
     this.#fetch = options.fetch;
     this.#clock = options.clock;
+    this.#today = options.today;
   }
 
   /** `signal` ends only this caller's wait: the shared fetch goes on, and its answer is kept. */
@@ -113,10 +121,10 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     return rows.filter((row) => wanted.has(row.date));
   }
 
-  /** The answer of the last hour, the fetch on its way, or a new fetch. */
+  /** Today's answer of the last hour, the fetch on its way, or a new fetch. */
   private forecast(): Promise<HourlyWeather[]> {
     const cached = this.#cached;
-    if (cached && this.#clock.now() - cached.at < FORECAST_TTL_MS) {
+    if (cached && this.#clock.now() - cached.at < FORECAST_TTL_MS && cached.day === this.#today()) {
       return Promise.resolve(cached.rows);
     }
     if (!this.#pending) {
@@ -124,7 +132,7 @@ export class OpenMeteoWeatherSource implements WeatherSource {
       const cancelTimer = this.#clock.setTimer(() => controller.abort(), FETCH_TIMEOUT_MS);
       this.#pending = this.fetchForecast(controller.signal)
         .then((rows) => {
-          this.#cached = { at: this.#clock.now(), rows };
+          this.#cached = { at: this.#clock.now(), day: this.#today(), rows };
           return rows;
         })
         .finally(() => {
@@ -172,10 +180,14 @@ export class OpenMeteoWeatherSource implements WeatherSource {
   }
 }
 
-/** The source the app uses: the global fetch, looked up on each call, and the system clock. */
+/**
+ * The source the app uses: the global fetch, looked up on each call, the system clock, and
+ * Vietnam's date from the wall clock.
+ */
 export function openMeteoWeatherSource(): OpenMeteoWeatherSource {
   return new OpenMeteoWeatherSource({
     fetch: (url, init) => fetch(url, init),
     clock: systemClock,
+    today: () => vietnamDate(Date.now()),
   });
 }
