@@ -1,9 +1,19 @@
 import { z } from 'zod';
 import type { HourlyWeather } from '../domain/types';
+import type { Fetch } from '../model/fireworks';
+import { WeatherError, type WeatherSource } from './weather-source';
 
 // Open-Meteo's hourly answer (https://open-meteo.com/en/docs), read by both weather sources: the
 // live one reads the service's reply, the file one a file in the same shape. Only the fields used
 // here are checked; anything else in the answer is ignored.
+
+/**
+ * Hourly chance of rain for Ho Chi Minh City (the fixture's point), in Vietnam time, from 00:00
+ * today for 7 days (168 hours). No `past_days`, and no key: Open-Meteo's free API needs none.
+ */
+export const OPEN_METEO_URL =
+  'https://api.open-meteo.com/v1/forecast?latitude=10.78&longitude=106.7' +
+  '&hourly=precipitation_probability&timezone=Asia%2FHo_Chi_Minh&forecast_days=7';
 
 /** Vietnam's offset from UTC, in seconds. Vietnam has no daylight saving time. */
 const VIETNAM_OFFSET_SECONDS = 7 * 3600;
@@ -63,4 +73,52 @@ export function parseOpenMeteoHourly(json: unknown): HourlyWeather[] {
     rows.push({ date: date!, hour: Number(hour), rainChancePct });
   });
   return rows;
+}
+
+/** The live forecast, for the deployment. Tests pass a fake fetch, so no test reaches Open-Meteo. */
+export class OpenMeteoWeatherSource implements WeatherSource {
+  readonly #fetch: Fetch;
+
+  constructor(options: { fetch: Fetch }) {
+    this.#fetch = options.fetch;
+  }
+
+  async hourly(dates: readonly string[], signal: AbortSignal): Promise<HourlyWeather[]> {
+    const wanted = new Set(dates);
+    return (await this.forecast(signal)).filter((row) => wanted.has(row.date));
+  }
+
+  /** Every row of the 7-day answer. A cut by `signal` fails with its abort, as it is. */
+  private async forecast(signal: AbortSignal): Promise<HourlyWeather[]> {
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.#fetch(OPEN_METEO_URL, { signal });
+      // Reading the body is part of the call: the signal can cut it too.
+      text = await response.text();
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new WeatherError('The weather service did not answer', true, { cause: error });
+    }
+    if (!response.ok) {
+      const { status } = response;
+      throw new WeatherError(
+        `The weather service answered HTTP ${status}`,
+        status === 408 || status === 429 || status >= 500,
+      );
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Not the SyntaxError's message: it can quote the text.
+      throw new WeatherError('The weather service answered with something that is not JSON', true);
+    }
+    try {
+      return parseOpenMeteoHourly(json);
+    } catch (error) {
+      // The parser's message names the field only.
+      throw new WeatherError((error as Error).message, true);
+    }
+  }
 }
