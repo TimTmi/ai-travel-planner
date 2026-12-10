@@ -6,6 +6,7 @@ import {
   checkRequest,
   draftViolations,
   validate,
+  weatherDates,
   type ValidationContext,
 } from './validate';
 import type { HourlyWeather, MenuItem, Place, PlanRequest, Stop } from './types';
@@ -933,6 +934,20 @@ describe('draftViolations (agent drafts: the loop’s check and validate_plan)',
       { rule: 'pin-missing', stopIndex: undefined, member: undefined },
       { rule: 'removed-present', stopIndex: 0, member: undefined },
       { rule: 'outside-request', stopIndex: 1, member: undefined },
+    ]);
+  });
+});
+
+describe('weatherDates (the rows rule 5 reads for a draft)', () => {
+  it('is the request’s dates, in order and each once, when the day ends by 24:00', () => {
+    expect(weatherDates({ dates: [SUN, SAT], dayEnd: '24:00' })).toEqual([SAT, SUN]);
+  });
+
+  it('adds the day after each date when the day ends past 24:00', () => {
+    expect(weatherDates({ dates: [SUN, SAT], dayEnd: '24:01' })).toEqual([SAT, SUN, '2026-12-14']);
+    expect(weatherDates({ dates: [NEW_YEAR_EVE], dayEnd: '47:59' })).toEqual([
+      NEW_YEAR_EVE,
+      NEW_YEAR,
     ]);
   });
 });

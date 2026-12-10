@@ -313,6 +313,17 @@ function spendingViolations(schedule: Schedule, ctx: ValidationContext): Violati
 }
 
 /**
+ * The dates whose weather rule 5 reads for a draft of this request: each date, and the next one too
+ * when the day ends past 24:00, since a minute past 24:00 reads the next date's hours. In order,
+ * each once. The agent reads these rows, and get_weather shows the model the same ones.
+ */
+export function weatherDates(request: Pick<PlanRequest, 'dates' | 'dayEnd'>): string[] {
+  const spills = parseClock(request.dayEnd) > DAY;
+  const dates = request.dates.flatMap((date) => (spills ? [date, addDays(date, 1)] : [date]));
+  return [...new Set(dates)].sort();
+}
+
+/**
  * Rule 5's worst covered hour that has a weather row. A stop covers the hours holding its minutes
  * `start` to `end - 1`: 14:30–15:10 covers 14 and 15, 14:00–16:00 covers 14 and 15. A minute past
  * 24:00 reads the next date's hours.

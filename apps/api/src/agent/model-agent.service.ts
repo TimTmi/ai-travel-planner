@@ -2,7 +2,7 @@ import type { PlaceCatalog } from '../catalog/place-catalog';
 import { computeCost } from '../domain/cost';
 import { parseSchedule } from '../domain/schedule.schema';
 import type { HourlyWeather, PlanRequest, Schedule, Violation } from '../domain/types';
-import { draftViolations } from '../domain/validate';
+import { draftViolations, weatherDates } from '../domain/validate';
 import type { ModelClient } from '../model/model-client';
 import type { WeatherSource } from '../weather/weather-source';
 import { StageRun, ZERO_USAGE, type Checked } from './agent-loop';
@@ -66,7 +66,7 @@ export class ModelAgentService implements AgentService {
     const run = new StageRun(this.deps, 'build', ctx, input.proposal.usage);
     try {
       const weather = await run.within((signal) =>
-        this.deps.weather.hourly(input.request.dates, signal),
+        this.deps.weather.hourly(weatherDates(request), signal),
       );
       const outcome =
         weather === undefined
