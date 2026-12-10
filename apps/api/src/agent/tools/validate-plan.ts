@@ -3,11 +3,13 @@ import { fromScheduleJson, scheduleSchema } from '../../domain/schedule.schema';
 import { draftViolations, weatherDates } from '../../domain/validate';
 import type { WeatherSource } from '../../weather/weather-source';
 import { defineTool } from '../tool';
+import { readWeather } from './read-weather';
 
 // validate_plan: every check the loop runs on an answer (draftViolations: A3's rules, the pins and
 // removals, the request), on a schedule the model is drafting, with the weather the loop reads. So
 // the model hears exactly what code will check. Optional for the model: code checks every answer
 // itself, whatever this tool told it. An unknown place or item is a violation here, not a refusal.
+// Without a forecast the call is refused (readWeather), never answered as a check without rain.
 
 export function validatePlanTool(catalog: PlaceCatalog, weather: WeatherSource) {
   return defineTool({
@@ -20,7 +22,7 @@ export function validatePlanTool(catalog: PlaceCatalog, weather: WeatherSource) 
       'it; ok is true when there is no violation.',
     args: scheduleSchema,
     run: async (schedule, ctx, signal) => {
-      const rows = await weather.hourly(weatherDates(ctx.request), signal);
+      const rows = await readWeather(weather, weatherDates(ctx.request), signal);
       const violations = draftViolations(fromScheduleJson(schedule), ctx, catalog, rows);
       return {
         ok: violations.length === 0,
