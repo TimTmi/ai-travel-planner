@@ -45,6 +45,7 @@ describe('get_weather', () => {
         { date: SUN, rainChancePct: hours({ 23: 61 }) },
       ],
       outdoorLimitPct: 60,
+      holidays: [],
     });
   });
 
@@ -89,6 +90,33 @@ describe('get_weather', () => {
     });
   });
 
+  describe('public holidays (D9)', () => {
+    const NEW_YEAR_EVE = '2026-12-31';
+    const NEW_YEAR = '2027-01-01';
+
+    it('names a public holiday among the run’s dates', async () => {
+      const ctx = runContext({ request: { ...REQUEST, dates: [NEW_YEAR_EVE, NEW_YEAR] } });
+      expect(await resultOf(getWeatherTool(weatherSource()), {}, ctx)).toMatchObject({
+        holidays: [{ date: NEW_YEAR, name: 'Tết Dương lịch (New Year’s Day)' }],
+      });
+    });
+
+    it('names it for the next date too when the day ends past 24:00', async () => {
+      const ctx = runContext({
+        request: { ...REQUEST, dates: [NEW_YEAR_EVE], dayEnd: '25:00' },
+      });
+      expect(await resultOf(getWeatherTool(weatherSource()), {}, ctx)).toMatchObject({
+        holidays: [{ date: NEW_YEAR, name: 'Tết Dương lịch (New Year’s Day)' }],
+      });
+    });
+
+    it('tells the model a holiday changes no opening hours', () => {
+      expect(getWeatherTool(weatherSource()).description).toContain(
+        'A public holiday does not change opening hours',
+      );
+    });
+  });
+
   it('gives all nulls beyond the forecast', async () => {
     expect(await resultOf(getWeatherTool(weatherSource()), {})).toEqual({
       days: [
@@ -96,6 +124,7 @@ describe('get_weather', () => {
         { date: SUN, rainChancePct: hours() },
       ],
       outdoorLimitPct: 60,
+      holidays: [],
     });
   });
 
