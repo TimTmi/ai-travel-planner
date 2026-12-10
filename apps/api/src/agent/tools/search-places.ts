@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PlaceCatalog } from '../../catalog/place-catalog';
 import { searchPlaces } from '../../catalog/search';
 import { formatClock, parseClock } from '../../domain/clock';
-import { isOpenDuring, weekdayOf } from '../../domain/opening-hours';
+import { isOpenDuring, openingPeriods, weekdayOf } from '../../domain/opening-hours';
 import { clockSchema, endsAfter } from '../../domain/schedule.schema';
 import { CATEGORIES, INTERESTS, type Place, type PlanRequest } from '../../domain/types';
 import { ToolError, defineTool } from '../tool';
@@ -36,8 +36,10 @@ export function searchPlacesTool(catalog: PlaceCatalog) {
       'interests (a place matches when it has any of them) and openDuring (open for the whole ' +
       'visit on one of the run’s dates; times are HH:MM and may pass 24:00 for after midnight). ' +
       `At most ${MAX_RESULTS} places, those sharing the most of the members’ interests first; ` +
-      '`more` counts the places left out. `hours` gives each place’s opening periods on each ' +
-      'date of the run.',
+      '`more` counts the places left out. `hours` gives, for each date of the run, the periods ' +
+      'a visit that day can fall in, within the day’s start and end, in that date’s times: past ' +
+      '24:00 is after midnight, and a period from 00:00 can be the evening before continuing. ' +
+      'A visit must fit inside one period; two periods that touch do not join.',
     args,
     run: ({ category, district, priceLevel, interests, openDuring }, { request }) => {
       if (openDuring && !request.dates.includes(openDuring.date)) {
@@ -71,6 +73,8 @@ export function searchPlacesTool(catalog: PlaceCatalog) {
 }
 
 function record(place: Place, request: PlanRequest) {
+  const dayStart = parseClock(request.dayStart);
+  const dayEnd = parseClock(request.dayEnd);
   return {
     id: place.id,
     name: place.name,
@@ -80,12 +84,13 @@ function record(place: Place, request: PlanRequest) {
     priceLevel: place.priceLevel,
     typicalDurationMin: place.typicalDurationMin,
     interests: [...place.interests],
+    // The periods openDuring and rule 2 check (openingPeriods), those that overlap the run's day.
     hours: Object.fromEntries(
       request.dates.map((date) => [
         date,
-        place.openingHours[weekdayOf(date)].map(
-          (p) => `${formatClock(p.opens)}-${formatClock(p.closes)}`,
-        ),
+        openingPeriods(place.openingHours, weekdayOf(date))
+          .filter((p) => p.opens < dayEnd && p.closes > dayStart)
+          .map((p) => `${formatClock(p.opens)}-${formatClock(p.closes)}`),
       ]),
     ),
   };

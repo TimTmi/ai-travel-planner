@@ -61,6 +61,42 @@ describe('search_places', () => {
     ]);
   });
 
+  it('shows, around midnight, the periods openDuring checks: the evening before and after 24:00', async () => {
+    // A day from 00:00 to 26:00 on Sunday. p016 opens 00:00–24:00 every day, p098 14:00–26:00.
+    const ctx = runContext({
+      request: { ...REQUEST, dates: [SUN], dayStart: '00:00', dayEnd: '26:00' },
+    });
+    const hoursOf = async (openDuring: { date: string; from: string; to: string }) => {
+      const result = (await resultOf(tool, { openDuring }, ctx)) as {
+        places: { id: string; hours: Record<string, string[]> }[];
+      };
+      return Object.fromEntries(result.places.map((p) => [p.id, p.hours[SUN]]));
+    };
+
+    const late = await hoursOf({ date: SUN, from: '24:30', to: '25:30' });
+    expect(late.p016).toEqual(['00:00-24:00', '24:00-48:00']);
+    const early = await hoursOf({ date: SUN, from: '00:30', to: '01:30' });
+    expect(early.p098).toEqual(['00:00-02:00', '14:00-26:00']);
+
+    // Every place found shows one period that holds the whole visit.
+    const fits = (visit: [string, string]) => (hours: string[] | undefined) =>
+      (hours ?? []).some((period) => {
+        const [opens, closes] = period.split('-') as [string, string];
+        return opens <= visit[0] && visit[1] <= closes;
+      });
+    expect(Object.values(late).every(fits(['24:30', '25:30']))).toBe(true);
+    expect(Object.values(early).every(fits(['00:30', '01:30']))).toBe(true);
+  });
+
+  it('leaves out a period that ends at the day’s start: no visit fits in it', async () => {
+    // Saturday's p098 period runs to 26:00, so Sunday from 00:00 to 02:00; the day starts at 02:00.
+    const ctx = runContext({ request: { ...REQUEST, dates: [SUN], dayStart: '02:00' } });
+    const result = (await resultOf(tool, { district: 'Quận 4' }, ctx)) as {
+      places: { id: string; hours: unknown }[];
+    };
+    expect(result.places[0]).toMatchObject({ id: 'p098', hours: { [SUN]: ['14:00-26:00'] } });
+  });
+
   it('returns candidates only: p901 (no hours) and p902 (no menu) never', async () => {
     expect(await ids({ category: 'cafe' })).toEqual(['p128']);
     expect(await ids({})).not.toContain('p901');
@@ -153,5 +189,27 @@ describe('search_places', () => {
 
     expect(result.places.map((p) => p.id)).toEqual(places.slice(0, 20).map((p) => p.id));
     expect(result.more).toBe(5);
+  });
+
+  it('drops non-candidates before the cap: a low-ranked candidate still comes back', async () => {
+    // 25 places that share every member interest but sell nothing (not candidates), and one café
+    // that shares none.
+    const cafe = catalog.get('p128') as Place;
+    const museum = catalog.get('p002') as Place;
+    const places: Place[] = [cafe];
+    for (let n = 200; n < 225; n++) {
+      places.push({
+        ...museum,
+        id: `p${n}`,
+        interests: ['history', 'architecture', 'food', 'street_food'],
+      });
+    }
+    const menu = catalog.menu('p128');
+    const mixed = new InMemoryPlaceCatalog(places, menu, { placeIds: [], minutes: [] });
+
+    expect(await resultOf(searchPlacesTool(mixed), {})).toMatchObject({
+      places: [{ id: 'p128' }],
+      more: 0,
+    });
   });
 });
