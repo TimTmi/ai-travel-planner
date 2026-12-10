@@ -298,6 +298,7 @@ Kept: `@supabase/supabase-js` (pinned exact) + Tailwind CSS v4 (`tailwindcss`, `
 Changed: the first draft of `AuthProvider` called `setLoading(false)` synchronously inside `useEffect` when Supabase env vars were missing, which failed ESLint's `react-hooks/set-state-in-effect`; replaced with `hasSupabaseConfig()` as the initial `useState` value so `useEffect` returns early without synchronous state updates. Switched the UI copy from English to Vietnamese to match the Vietnamese place and menu dataset, and adopted Tailwind CSS v4 instead of plain CSS for faster styling across B4–B8.
 Rejected: eagerly instantiating the Supabase client at module load time (would break static Next.js builds when env vars are absent in CI), and accepting arbitrary external URLs in `/login?next=` (open-redirect risk; restricted to internal `/` paths).
 By hand: approving the `@supabase/supabase-js` and Tailwind CSS v4 dependencies, deciding Vietnamese UI copy and Tailwind styling, and verifying the build and tests.
+
 ## 2026-12-08 — PA#3 A2 `compute_cost`
 
 Tool: Claude Code.
