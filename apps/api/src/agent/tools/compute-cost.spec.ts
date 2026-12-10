@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../../test/helpers/fixture';
+import { FakeClock } from '../../../test/helpers/fake-clock';
+import { FakeModel } from '../../../test/helpers/fake-model';
 import {
   REQUEST,
   SAT,
+  SESSION,
   errorOf,
   itBehavesAsATool,
   resultOf,
   runContext,
+  weatherSource,
 } from '../../../test/helpers/tool-harness';
+import type { ModelReply } from '../../model/model-client';
+import { ModelAgentService } from '../model-agent.service';
 import { computeCostTool } from './compute-cost';
 
 const catalog = fixtureCatalog();
@@ -84,5 +90,39 @@ describe('compute_cost', () => {
       perMemberVnd: { m1: 0, m2: 0 },
       totalVnd: 0,
     });
+  });
+
+  it('tells the model in stage 2 the cost code then gives the draft, an item chosen 3 times too', async () => {
+    const schedule = { stops: [{ ...p001, items: { m1: ['p001-m1', 'p001-m1', 'p001-m1'] } }] };
+    const reply = (text: string | null, args?: unknown): ModelReply => ({
+      text,
+      toolCalls: args
+        ? [{ id: 'call-1', name: 'compute_cost', arguments: JSON.stringify(args) }]
+        : [],
+      finishReason: args ? 'tool_calls' : 'stop',
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    const model = new FakeModel([reply(null, schedule), reply(JSON.stringify(schedule))]);
+    const service = new ModelAgentService({
+      model,
+      catalog,
+      weather: weatherSource(),
+      tools: [computeCostTool(catalog)],
+      clock: new FakeClock(),
+    });
+    // Both repair rounds used in stage 1: the first answer is the draft, whatever its violations.
+    const usage = { toolCalls: 0, repairRounds: 2, elapsedMs: 0, inputTokens: 0, outputTokens: 0 };
+
+    const draft = await service.build(SESSION, {
+      request: REQUEST,
+      proposal: { candidates: [], frame: [], usage },
+      pins: [],
+      removals: [],
+    });
+
+    const sent = model.requests[1]?.messages.find((m) => m.role === 'tool');
+    const told: unknown = JSON.parse(sent?.role === 'tool' ? sent.content : 'null');
+    expect(draft.cost).toEqual({ perMemberVnd: { m1: 180000, m2: 0 }, totalVnd: 180000 });
+    expect(told).toEqual(draft.cost);
   });
 });
