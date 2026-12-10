@@ -1,0 +1,400 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  AgentFailure,
+  type AgentTrace,
+  type AgentUsage,
+  type AgentWarning,
+} from '../../src/agent/agent-service';
+import type { PlanRequest, Violation } from '../../src/domain/types';
+import { ModelError } from '../../src/model/model-client';
+import { RunLogService, type MemberMapEntry } from '../../src/run-log/run-log.service';
+import { createTestApp, type TestAppHarness } from '../helpers/test-app';
+
+// The run log (A8) on the database: RunLogService writes what runLogRows computes, inside the
+// caller's transaction, and the log reads back as the agent made it (plan-runs.md §4 step 4, §5
+// step 5 and §5's failure paragraph). Every expected value is written out here.
+
+const ALICE = '7d2f9c41-8a3b-4e6d-b5c0-1e9f2a7d4c68'; // starts the run
+const BOB = '1f0e5b2a-6c4d-4e8f-9a1b-3c5d7e9f0a2b';
+const GROUP = '0b6c3a2e-5d1f-4c8a-9e7b-2f4d6a8c0e13';
+const NO_RUN = '2a4c6e8a-0b1c-4d3e-9f5a-7b8c9d0e1f2a';
+
+// Sorted by userId: Bob's id sorts first, so Bob is m1 (§2).
+const MEMBER_MAP: MemberMapEntry[] = [
+  { label: 'm1', userId: BOB },
+  { label: 'm2', userId: ALICE },
+];
+
+const REQUEST: PlanRequest = {
+  dates: ['2026-12-12'],
+  dayStart: '08:00',
+  dayEnd: '21:00',
+  start: { placeId: 'p001' },
+  groupTotalVnd: 4_000_000,
+  members: [
+    { label: 'm1', capVnd: 1_500_000, interests: ['history'] },
+    { label: 'm2', capVnd: null, interests: ['art', 'culture'] },
+  ],
+};
+
+const REPAIRS: AgentWarning = {
+  limit: 'repair-rounds',
+  message: 'The agent used its 2 repair rounds and its answer still breaks rules.',
+};
+
+const TIME: AgentWarning = {
+  limit: 'time',
+  message: 'The agent reached its time limit of 90 seconds.',
+};
+
+const MISSING_P128: Violation = {
+  rule: 'pin-missing',
+  detail: 'pinned p128 is not in the schedule',
+};
+
+function usage(over: Partial<AgentUsage>): AgentUsage {
+  return {
+    toolCalls: 0,
+    repairRounds: 0,
+    elapsedMs: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    ...over,
+  };
+}
+
+function trace(over: Partial<AgentTrace>): AgentTrace {
+  return { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], ...over };
+}
+
+// Stage 1: two tool calls, one refused; one answer refused and repaired.
+const STAGE1 = {
+  usage: usage({
+    toolCalls: 2,
+    repairRounds: 1,
+    elapsedMs: 4_000,
+    inputTokens: 1_000,
+    outputTokens: 100,
+  }),
+  trace: trace({
+    prompts: ['p1 system', 'p1 user', 'p1 tool', 'p1 repair'],
+    toolCalls: [
+      { seq: 1, tool: 'search_places', args: '{ "district" : "1" }', ok: true, durationMs: 12 },
+      {
+        seq: 2,
+        tool: 'get_profile',
+        args: '{"userId":"not-a-real-member"}',
+        ok: false,
+        error: 'invalid arguments: (root): Unrecognized key: "userId"',
+        durationMs: 0,
+      },
+    ],
+    repairRounds: 1,
+    blocked: [['candidates: 7 places, expected 8 to 12']],
+  }),
+};
+
+describe('RunLogService on the database', () => {
+  let harness: TestAppHarness;
+  let log: RunLogService;
+
+  beforeAll(async () => {
+    harness = await createTestApp();
+    log = new RunLogService(harness.prisma);
+  });
+
+  beforeEach(async () => {
+    await harness.resetDatabase();
+    await harness.prisma.user.createMany({ data: [{ id: ALICE }, { id: BOB }] });
+    await harness.prisma.group.create({
+      data: { id: GROUP, totalVnd: 4_000_000n, createdBy: ALICE },
+    });
+  });
+
+  afterAll(async () => {
+    await harness?.close();
+  });
+
+  const startRun = () =>
+    log.start({ groupId: GROUP, createdBy: ALICE, request: REQUEST, memberMap: MEMBER_MAP });
+
+  const record = (
+    runId: string,
+    stage: 'propose' | 'build',
+    outcome: Parameters<RunLogService['record']>[2],
+  ) => harness.prisma.$transaction((tx) => log.record(runId, stage, outcome, tx));
+
+  const prompts = (runId: string) =>
+    harness.prisma.modelPrompt.findMany({
+      where: { runId },
+      orderBy: { seq: 'asc' },
+      select: { seq: true, content: true },
+    });
+
+  const toolCalls = (runId: string) =>
+    harness.prisma.toolCall.findMany({
+      where: { runId },
+      orderBy: { seq: 'asc' },
+      select: { seq: true, tool: true, args: true, ok: true, error: true, durationMs: true },
+    });
+
+  const runRow = (runId: string) =>
+    harness.prisma.agentRun.findUniqueOrThrow({
+      where: { id: runId },
+      select: {
+        stage: true,
+        request: true,
+        memberMap: true,
+        toolCalls: true,
+        repairRounds: true,
+        durationMs: true,
+        inputTokens: true,
+        outputTokens: true,
+        warning: true,
+        violationsBlocked: true,
+      },
+    });
+
+  it('start: stores the request as the model sees it and the member map apart, each field by field', async () => {
+    const request = {
+      ...REQUEST,
+      groupId: GROUP,
+      members: REQUEST.members.map((m, i) => ({
+        ...m,
+        userId: MEMBER_MAP[i]?.userId,
+        email: `member${i}@example.com`,
+      })),
+    } as PlanRequest;
+
+    const memberMap = MEMBER_MAP.map((m, i) => ({
+      ...m,
+      email: `member${i}@example.com`,
+    })) as MemberMapEntry[];
+
+    const runId = await log.start({ groupId: GROUP, createdBy: ALICE, request, memberMap });
+
+    expect(await runRow(runId)).toEqual({
+      stage: 'PROPOSING',
+      request: REQUEST,
+      memberMap: MEMBER_MAP,
+      toolCalls: 0,
+      repairRounds: 0,
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      warning: null,
+      violationsBlocked: [],
+    });
+  });
+
+  it('stage 1, a failed stage 2 and its retry: one log, numbered without a gap or a repeat, both warnings kept', async () => {
+    const runId = await startRun();
+    const failure = new AgentFailure(
+      'build',
+      usage({
+        toolCalls: 3,
+        repairRounds: 2,
+        elapsedMs: 6_000,
+        inputTokens: 1_600,
+        outputTokens: 150,
+      }),
+      trace({
+        prompts: ['p2 system', 'p2 user'],
+        toolCalls: [
+          {
+            seq: 3,
+            tool: 'get_menu',
+            args: '{"placeId":',
+            ok: false,
+            error: 'the arguments are not JSON',
+            durationMs: 1,
+          },
+        ],
+        repairRounds: 1,
+        blocked: [[MISSING_P128]],
+      }),
+      true,
+      new ModelError('http', 'HTTP 503', { status: 503 }),
+    );
+    const retry = {
+      usage: usage({
+        toolCalls: 4,
+        repairRounds: 2,
+        elapsedMs: 9_000,
+        inputTokens: 2_500,
+        outputTokens: 260,
+      }),
+      trace: trace({
+        prompts: ['p3 system', 'p3 user', 'p3 tool'],
+        toolCalls: [
+          { seq: 4, tool: 'compute_cost', args: '{"stops":[]}', ok: true, durationMs: 3 },
+        ],
+        blocked: [[MISSING_P128]],
+      }),
+      warning: TIME,
+    };
+
+    await record(runId, 'propose', { ...STAGE1, warning: REPAIRS });
+    await record(runId, 'build', failure);
+    await record(runId, 'build', retry);
+
+    expect(await prompts(runId)).toEqual(
+      [
+        'p1 system',
+        'p1 user',
+        'p1 tool',
+        'p1 repair',
+        'p2 system',
+        'p2 user',
+        'p3 system',
+        'p3 user',
+        'p3 tool',
+      ].map((content, i) => ({ seq: i + 1, content })),
+    );
+    expect(await toolCalls(runId)).toEqual([
+      {
+        seq: 1,
+        tool: 'search_places',
+        args: '{ "district" : "1" }',
+        ok: true,
+        error: null,
+        durationMs: 12,
+      },
+      {
+        seq: 2,
+        tool: 'get_profile',
+        args: '{"userId":"not-a-real-member"}',
+        ok: false,
+        error: 'invalid arguments: (root): Unrecognized key: "userId"',
+        durationMs: 0,
+      },
+      {
+        seq: 3,
+        tool: 'get_menu',
+        args: '{"placeId":',
+        ok: false,
+        error: 'the arguments are not JSON',
+        durationMs: 1,
+      },
+      { seq: 4, tool: 'compute_cost', args: '{"stops":[]}', ok: true, error: null, durationMs: 3 },
+    ]);
+    expect(await runRow(runId)).toMatchObject({
+      toolCalls: 4,
+      repairRounds: 2,
+      durationMs: 9_000,
+      inputTokens: 2_500,
+      outputTokens: 260,
+      warning: { propose: REPAIRS, build: TIME },
+      violationsBlocked: [
+        { stage: 'propose', problems: ['candidates: 7 places, expected 8 to 12'] },
+        { stage: 'build', problems: [MISSING_P128] },
+        { stage: 'build', problems: [MISSING_P128] },
+      ],
+    });
+  });
+
+  it('gives back the arguments exactly as the model wrote them, as text', async () => {
+    const runId = await startRun();
+    const raw = ['{"name":"Bến Thành",\n\t"x": 1 }', '  [1, 2,]  ', 'not json at all', '"a"'];
+
+    await record(runId, 'propose', {
+      usage: usage({ toolCalls: raw.length }),
+      trace: trace({
+        toolCalls: raw.map((args, i) => ({
+          seq: i + 1,
+          tool: 'look',
+          args,
+          ok: true,
+          durationMs: 0,
+        })),
+      }),
+    });
+
+    const stored = await harness.prisma.$queryRaw<{ args: unknown; type: string }[]>`
+      SELECT args, pg_typeof(args)::text AS type FROM tool_calls WHERE run_id = ${runId}::uuid ORDER BY seq`;
+    expect(stored).toEqual(raw.map((args) => ({ args, type: 'text' })));
+  });
+
+  it('refuses a stage whose tool calls reuse a number, and stores none of that stage', async () => {
+    const runId = await startRun();
+    await record(runId, 'propose', STAGE1);
+    // Stage 2 built from a stale usage (0 tool calls): its first call is numbered 1 again.
+    const stale = {
+      usage: usage({ toolCalls: 1, repairRounds: 1, inputTokens: 50 }),
+      trace: trace({
+        prompts: ['p2 system'],
+        toolCalls: [{ seq: 1, tool: 'compute_cost', args: '{}', ok: true, durationMs: 1 }],
+        blocked: [[MISSING_P128]],
+      }),
+    };
+
+    await expect(record(runId, 'build', stale)).rejects.toThrow();
+
+    expect(await prompts(runId)).toHaveLength(4);
+    expect(await toolCalls(runId)).toHaveLength(2);
+    expect(await runRow(runId)).toMatchObject({
+      toolCalls: 2,
+      inputTokens: 1_000,
+      violationsBlocked: [
+        { stage: 'propose', problems: ['candidates: 7 places, expected 8 to 12'] },
+      ],
+    });
+  });
+
+  it('writes nothing when the caller’s transaction fails after it', async () => {
+    const runId = await startRun();
+
+    await expect(
+      harness.prisma.$transaction(async (tx) => {
+        await log.record(runId, 'propose', { ...STAGE1, warning: REPAIRS }, tx);
+        throw new Error('the stage change failed');
+      }),
+    ).rejects.toThrow('the stage change failed');
+
+    expect(await prompts(runId)).toEqual([]);
+    expect(await toolCalls(runId)).toEqual([]);
+    expect(await runRow(runId)).toMatchObject({
+      toolCalls: 0,
+      repairRounds: 0,
+      warning: null,
+      violationsBlocked: [],
+    });
+  });
+
+  it('refuses to log a run that does not exist', async () => {
+    await expect(record(NO_RUN, 'propose', STAGE1)).rejects.toThrow();
+
+    expect(await harness.prisma.modelPrompt.count()).toBe(0);
+    expect(await harness.prisma.toolCall.count()).toBe(0);
+  });
+
+  it('makes a second record on the same run wait for the first, so neither loses a number or an entry', async () => {
+    const runId = await startRun();
+    const stage = (seq: number, problem: string) => ({
+      usage: usage({ toolCalls: seq }),
+      trace: trace({
+        prompts: [`prompt of call ${seq}`],
+        toolCalls: [{ seq, tool: 'look', args: '{}', ok: true, durationMs: 0 }],
+        blocked: [[problem]],
+      }),
+    });
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    // The first holds its transaction open after recording; the second records meanwhile.
+    const first = harness.prisma.$transaction(async (tx) => {
+      await log.record(runId, 'build', stage(1, 'first'), tx);
+      await sleep(400);
+    });
+    const second = sleep(100).then(() => record(runId, 'build', stage(2, 'second')));
+
+    await expect(Promise.all([first, second])).resolves.toBeDefined();
+    expect(await prompts(runId)).toEqual([
+      { seq: 1, content: 'prompt of call 1' },
+      { seq: 2, content: 'prompt of call 2' },
+    ]);
+    expect((await runRow(runId)).violationsBlocked).toEqual([
+      { stage: 'build', problems: ['first'] },
+      { stage: 'build', problems: ['second'] },
+    ]);
+  });
+});
