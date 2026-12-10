@@ -315,6 +315,54 @@ describe('RunLogService on the database', () => {
     expect(stored).toEqual(raw.map((args) => ({ args, type: 'text' })));
   });
 
+  it('stores a stage whose model text holds a NUL, which PostgreSQL refuses, with each NUL as \\u0000', async () => {
+    const runId = await startRun();
+    const NUL = '\u0000';
+
+    await record(runId, 'propose', {
+      usage: usage({ toolCalls: 1, repairRounds: 1 }),
+      trace: trace({
+        prompts: [JSON.stringify({ role: 'tool', content: `p${NUL}9` })],
+        toolCalls: [
+          {
+            seq: 1,
+            tool: `get${NUL}menu`,
+            args: `{"placeIds":["p${NUL}9"]}`,
+            ok: false,
+            error: `unknown tool "get${NUL}menu"`,
+            durationMs: 0,
+          },
+        ],
+        repairRounds: 1,
+        blocked: [
+          [`candidates.1: no place p${NUL}9`],
+          [{ rule: 'closed', stopIndex: 0, detail: `p${NUL}9 is closed at 07:00` }],
+        ],
+      }),
+    });
+
+    expect(await prompts(runId)).toEqual([
+      { seq: 1, content: '{"role":"tool","content":"p\\u00009"}' },
+    ]);
+    expect(await toolCalls(runId)).toEqual([
+      {
+        seq: 1,
+        tool: 'get\\u0000menu',
+        args: '{"placeIds":["p\\u00009"]}',
+        ok: false,
+        error: 'unknown tool "get\\u0000menu"',
+        durationMs: 0,
+      },
+    ]);
+    expect((await runRow(runId)).violationsBlocked).toEqual([
+      { stage: 'propose', problems: ['candidates.1: no place p\\u00009'] },
+      {
+        stage: 'propose',
+        problems: [{ rule: 'closed', stopIndex: 0, detail: 'p\\u00009 is closed at 07:00' }],
+      },
+    ]);
+  });
+
   it('refuses a stage whose tool calls reuse a number, and stores none of that stage', async () => {
     const runId = await startRun();
     await record(runId, 'propose', STAGE1);

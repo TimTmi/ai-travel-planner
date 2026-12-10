@@ -364,6 +364,103 @@ describe('runLogRows: one stage of a run, as rows', () => {
     });
   });
 
+  describe('a NUL the model wrote, which PostgreSQL refuses in text and jsonb, is stored as \\u0000', () => {
+    const NUL = '\u0000';
+    const ESCAPED = '\\u0000'; // the six characters \u0000
+
+    it('in a tool call’s name, raw arguments and error', () => {
+      const trace: AgentTrace = {
+        prompts: [],
+        toolCalls: [
+          {
+            seq: 1,
+            tool: `get${NUL}menu`,
+            args: `{"placeIds":["p0${NUL}01"]}`,
+            ok: false,
+            error: `unknown tool "get${NUL}menu"`,
+            durationMs: 0,
+          },
+        ],
+        repairRounds: 0,
+        blocked: [],
+      };
+
+      const rows = runLogRows(
+        RUN,
+        'propose',
+        { usage: { ...ZERO, toolCalls: 1 }, trace },
+        NOTHING_YET,
+      );
+
+      expect(rows.toolCalls).toEqual([
+        {
+          runId: RUN,
+          seq: 1,
+          tool: `get${ESCAPED}menu`,
+          args: `{"placeIds":["p0${ESCAPED}01"]}`,
+          ok: false,
+          error: `unknown tool "get${ESCAPED}menu"`,
+          durationMs: 0,
+        },
+      ]);
+    });
+
+    it('in every one, not only the first', () => {
+      const trace: AgentTrace = {
+        prompts: [],
+        toolCalls: [{ seq: 1, tool: 'look', args: `${NUL}a${NUL}${NUL}`, ok: true, durationMs: 0 }],
+        repairRounds: 0,
+        blocked: [],
+      };
+
+      const rows = runLogRows(
+        RUN,
+        'propose',
+        { usage: { ...ZERO, toolCalls: 1 }, trace },
+        NOTHING_YET,
+      );
+
+      expect(rows.toolCalls[0]?.args).toBe(`${ESCAPED}a${ESCAPED}${ESCAPED}`);
+    });
+
+    it('in the problems of a blocked answer, issues and violations alike', () => {
+      const trace: AgentTrace = {
+        prompts: [],
+        toolCalls: [],
+        repairRounds: 1,
+        blocked: [
+          [`candidates.1: no place p${NUL}9`],
+          [{ rule: 'closed', stopIndex: 0, detail: `p${NUL}9 is closed at 07:00` }],
+        ],
+      };
+
+      const rows = runLogRows(
+        RUN,
+        'propose',
+        { usage: { ...ZERO, repairRounds: 1 }, trace },
+        NOTHING_YET,
+      );
+
+      expect(rows.run.violationsBlocked).toEqual([
+        { stage: 'propose', problems: [`candidates.1: no place p${ESCAPED}9`] },
+        {
+          stage: 'propose',
+          problems: [{ rule: 'closed', stopIndex: 0, detail: `p${ESCAPED}9 is closed at 07:00` }],
+        },
+      ]);
+    });
+
+    it('leaves prompts as they are: they are JSON, which already writes a NUL as \\u0000', () => {
+      const prompt = JSON.stringify({ role: 'tool', content: `p${NUL}9` });
+      const trace: AgentTrace = { prompts: [prompt], toolCalls: [], repairRounds: 0, blocked: [] };
+
+      const rows = runLogRows(RUN, 'propose', { usage: ZERO, trace }, NOTHING_YET);
+
+      expect(prompt).not.toContain(NUL);
+      expect(rows.prompts).toEqual([{ runId: RUN, seq: 1, content: prompt }]);
+    });
+  });
+
   it('leaves what it was given as it was', () => {
     const before: StoredRun = {
       usage: ZERO,

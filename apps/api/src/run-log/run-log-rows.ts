@@ -5,6 +5,8 @@ import type { Violation } from '../domain/types';
 // agent returned (a Proposal, a Draft or an AgentFailure) and what the run already holds. Records
 // are kept exactly as the trace has them: the raw arguments, rejected calls with their error, and
 // every prompt as sent. Nothing here reads a name or an email: the trace has none to give.
+// One exception to "exactly": PostgreSQL refuses U+0000 in text and in jsonb, so a NUL the model
+// wrote is stored as the six characters \u0000 (see noNul).
 
 export type RunStage = 'propose' | 'build';
 
@@ -85,10 +87,10 @@ export function runLogRows(
     toolCalls: trace.toolCalls.map((call) => ({
       runId,
       seq: call.seq,
-      tool: call.tool,
-      args: call.args,
+      tool: noNul(call.tool),
+      args: noNul(call.args),
       ok: call.ok,
-      error: call.error ?? null,
+      error: call.error === undefined ? null : noNul(call.error),
       durationMs: call.durationMs,
     })),
     run: {
@@ -100,7 +102,12 @@ export function runLogRows(
       warning: warning ? { ...stored.warning, [stage]: warning } : stored.warning,
       violationsBlocked: [
         ...stored.violationsBlocked,
-        ...trace.blocked.map((problems) => ({ stage, problems: [...problems] })),
+        ...trace.blocked.map((problems) => ({
+          stage,
+          problems: problems.map((p) =>
+            typeof p === 'string' ? noNul(p) : { ...p, detail: noNul(p.detail) },
+          ),
+        })),
       ],
     },
   };
@@ -131,4 +138,15 @@ function usageGaps(stored: AgentUsage, usage: AgentUsage, trace: AgentTrace): st
     }
   }
   return gaps;
+}
+
+/**
+ * Text the model wrote, with each NUL as the six characters \u0000, which PostgreSQL accepts in
+ * text and jsonb: one NUL would otherwise fail the insert and the caller's stage change with it.
+ * The only text it cannot tell apart is a \u0000 the model wrote as those six characters itself.
+ * Prompts need none of this: they are JSON, which writes a NUL that way already. A violation's
+ * rule and member come from fixed sets, so only its detail can carry the model's text.
+ */
+function noNul(text: string): string {
+  return text.replaceAll('\u0000', '\\u0000');
 }
