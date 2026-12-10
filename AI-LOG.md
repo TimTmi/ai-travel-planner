@@ -616,3 +616,63 @@ Kept: the review's findings, the fixes still to be made. No fixed rule is broken
 Changed: the claims were checked, not taken on trust. The four checks pass at the tip (573 unit tests, `tsc`, ESLint, Prettier with the 3 known `context/` warnings). The A8 entries' hashes, file names, 15 new unit tests (5 + 10) and 9 new contract tests (7 + 2) were confirmed; the 76 total needs the database. Shared files changed only as the entries say, and `app.module.ts`, `test-app.ts`, `types.ts`, `data/`, `docs/contract/` and `apps/web` are untouched. Author and commit dates match (no rebase); the tightest gap is 5 minutes, `c19bc2f` to `335ab53`. The wrong versions and probes ran in `git archive` copies in the scratchpad, never in the repo. Still to run by the user, with `DATABASE_URL` set: the run-log contract test in the two lock copies (expected to pass 7/7, confirming (3)) and three probes for (1) and (2) (expected to pass 3/3).
 Rejected: reopening what was settled: the required `tx`, prompt `seq` read under the lock, raw arguments as TEXT, `[{ stage, problems }]` and per-stage warnings, the no-PII check on the database only, no provider file, nothing in `AppModule`. Not findings: a warning merge that lets the stored stage key win (no stage warns twice), `FOR NO KEY UPDATE` (equivalent here).
 By hand: the scope of the review and the list of settled points.
+
+## 2026-12-11 — PA#3 A8 fixes after the review
+
+Tool: Claude Code.
+Asked for: the review's findings assessed, then the confirmed ones fixed under the A8 rules: one part per commit with its test, red first, wrong versions for each part, the database tests and their wrong versions run by the user, and the contract line in a commit of its own.
+Kept: all seven points were accepted. Six commits. The changes of behaviour, recorded here only (subject-only commits):
+
+- `ba1011b` (1): `runLogRows` refuses a stage whose usage does not continue the run's stored counters. `StoredRun` gains `usage`, read by `record` from `agent_runs` under its lock.
+  - Tool calls and repair rounds must equal what is stored plus what the stage did. Time and both token counts must not go below what is stored.
+  - The error names every gap, and nothing of the stage is stored.
+  - The design entry's "stale usage collides loudly" now holds with or without a tool call.
+- `8e64afd` (2): each NUL in text the model wrote is stored as the six characters `\u0000`. That covers tool names, raw arguments, errors, stage-1 issues and a violation's `detail`.
+  - Prompts are unchanged: they are JSON, which already writes a NUL that way.
+  - The only text it cannot tell apart is a `\u0000` the model typed itself.
+- `17c46f7` (3): the concurrency test no longer depends on timing.
+  - The first `record` is paused after its reads, before its first write, through a hand-made transaction object (`beforeWrites`) that lists every method `record` calls. At that point only `record`'s own lock holds the row.
+  - The second must be seen waiting on a lock in `pg_stat_activity` before it settles. A second that is not blocked reads the old counters, and (1) refuses it at once.
+  - The 100 ms and 400 ms sleeps are gone.
+- `b7ee210` (4): `record` takes `RunLogTx = Prisma.TransactionClient & { $connect?: never }`, so passing `PrismaService` no longer compiles. `run-log.service.spec.ts` is the repository's first type test (`expectTypeOf`, checked by `tsc`).
+- `e32c062` (5): the no-PII test's comments were corrected, and the unused `PiiRun.model` dropped.
+- `56405d9` (7): `plan-runs.md` §5's failure paragraph lists the counts as "(tool calls, repair rounds, time, tokens)". Minh was told first.
+
+The counts: 587 unit tests (14 new) and 78 contract tests (2 new; the concurrency test was replaced, not added) pass, the contract tests run by the user. Typecheck, lint and Prettier are clean at every commit.
+
+Changed:
+
+- **(1) goes further than the review's guard.** "Refuse a counter lower than the stored one" misses the review's own scenario on repair rounds: the stale retry's 2 equals the stored 2, where the run has had 3. It is also wrong version U2, which the specs catch.
+  - The counts are exact because every model answer makes a tool call, earns a repair round or ends the stage. So stale usage that lost an answer's tokens always breaks one of them.
+  - What stays undetectable is a failed attempt that got no answer at all, which adds only time.
+- **(1) made one test stricter.** The "reuses a number" database test was now refused by the usage check before its insert, so the `(run_id, seq)` key went untested. Its usage now adds up, and it expects Prisma's unique-key code (`P2002`).
+- **(4) uses the review's member.** It had to be `$connect`, as the review said. Prisma's transaction client keeps `$transaction` (its deny list is `$connect`, `$disconnect`, `$on`, `$use`, `$extends`), so refusing `$transaction` reduces the type to `never` (wrong version X2).
+- **Wrong versions**, each compiling (except the type ones) and applied alone in a scratch copy:
+  - 10 for the usage check (U1–U10), all caught.
+  - 5 for the service's stored-usage read (D1–D5), run by the user, all caught. D5 (stored output tokens read as 0) would have survived the first draft of the new database test, so the stale retry's output tokens were made to fall short before the run.
+  - 9 for the NUL escape (N1–N9: only the first NUL, dropped, a space, each field left raw, prompts escaped twice), all caught.
+  - 4 for the lock (L1–L4: no lock, `FOR SHARE`, the lock taken through `this.prisma`, the lock after the reads), run by the user, all caught.
+  - 4 for the type (X1–X4), each failing `tsc`.
+
+Rejected:
+
+- Recording calls past the tool limit (nit 4). They are not run, so they are not tool calls the agent made. Their "not run" answers stay in the prompts, as A5 designed.
+- Escaping a NUL in the user's own request, which `start` stores in jsonb. That is input the API should refuse when it validates the request body. Escaping it in the log would hide it.
+- A JS `Proxy` over Prisma's transaction client for the pause. Prisma's client is itself a proxy, and a hand-made object is plainer.
+- Nothing to change for criterion 6's timing (nit 5).
+
+By hand: the database runs (`pnpm test:contract`, the D and L wrong versions), telling Minh about the contract line, the commits and the pushes.
+
+Still to do for B7 (this list replaces the one in "PA#3 A8 the run log"):
+
+- Add `RunLogService` to the plan-run module's providers.
+- Call `start` at §4 step 4 and pass its id as the session's `runId`.
+- Call `record` after every stage, inside the transaction that changes `stage`, and pass that interactive `tx` (`RunLogTx` refuses the client). The stages:
+  - `PROPOSING → PROPOSED`;
+  - `BUILDING → BUILT`;
+  - `BUILDING → PROPOSED` on an `AgentFailure`;
+  - a stage-1 `AgentFailure`, which changes no stage (§4's last paragraph).
+- On a retried confirm, build `usage` from the run's stored counts, tokens included. `record` refuses any other.
+- When `record` itself throws, or `build` throws something other than an `AgentFailure`, the stage change rolls back. A fallback must still move `BUILDING` back to `PROPOSED`, or the run is stuck.
+- Refuse a NUL in the request body's strings: `start` stores the request in jsonb.
+- The red warning, gone when the review screen reloads, can come from `agent_runs.warning.build` through `Plan.runId`.
