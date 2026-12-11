@@ -113,12 +113,12 @@ Request body (`application/json`, at most 16 KB):
 }
 ```
 
-| Field      | Rule                                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `dates`    | **required**. Non-empty array of 1–7 distinct ISO dates (`YYYY-MM-DD`)                                                           |
-| `dayStart` | **required**. `"HH:MM"` (`00:00`–`23:59`, Vietnam time)                                                                          |
-| `dayEnd`   | **required**. `"HH:MM"` (`00:00`–`47:59`), strictly after `dayStart`                                                             |
-| `start`    | **required**. Either `{ "placeId": string }` (must exist in catalog) or `{ "lat": number (-90..90), "lon": number (-180..180) }` |
+| Field      | Rule                                                                                                                                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dates`    | **required**. Non-empty array of 1–7 distinct ISO dates (`YYYY-MM-DD`)                                                                                                                                                           |
+| `dayStart` | **required**. `"HH:MM"` (`00:00`–`23:59`, Vietnam time)                                                                                                                                                                          |
+| `dayEnd`   | **required**. `"HH:MM"` (`00:00`–`47:59`), strictly after `dayStart` and at most 24 hours after it (from `08:00`, up to `32:00`), so one date's day never overlaps the next and each date has one first stop (`travel-time`, §1) |
+| `start`    | **required**. Either `{ "placeId": string }` (must exist in catalog) or `{ "lat": number (-90..90), "lon": number (-180..180) }`                                                                                                 |
 
 Check order:
 
