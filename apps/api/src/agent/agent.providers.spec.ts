@@ -24,7 +24,7 @@ const SEVEN = [
   'validate_plan',
 ];
 
-const noWeather: WeatherSource = { hourly: () => Promise.resolve([]) };
+const noWeather: WeatherSource = { hourly: () => Promise.resolve([]), holidays: () => [] };
 const hosted = [
   { provide: PLACE_CATALOG, useValue: fixtureCatalog() },
   { provide: WEATHER_SOURCE, useValue: noWeather },
@@ -82,7 +82,10 @@ describe('agentProviders', () => {
 
   it('gives the seven tools the catalog and the weather source of the module that imports it', async () => {
     vi.stubEnv('FIREWORKS_API_KEY', '');
-    const weather = { hourly: vi.fn<WeatherSource['hourly']>(() => Promise.resolve([])) };
+    const weather = {
+      hourly: vi.fn<WeatherSource['hourly']>(() => Promise.resolve([])),
+      holidays: () => [],
+    };
     const reply = (text: string | null, calls: [string, string][] = []) => ({
       text,
       toolCalls: calls.map(([name, args], i) => ({ id: `c${i}`, name, arguments: args })),

@@ -187,6 +187,7 @@ describe('validate_plan', () => {
   describe('when the weather service fails', () => {
     const failing = (error: Error): WeatherSource => ({
       hourly: vi.fn(() => Promise.reject(error)),
+      holidays: () => [],
     });
 
     for (const retryable of [true, false]) {
@@ -213,7 +214,7 @@ describe('validate_plan', () => {
         .fn<WeatherSource['hourly']>()
         .mockResolvedValueOnce(rain)
         .mockRejectedValue(new WeatherError('The weather service did not answer', true));
-      const weather: WeatherSource = { hourly };
+      const weather: WeatherSource = { hourly, holidays: () => [] };
       const reply = (text: string | null, args?: unknown): ModelReply => ({
         text,
         toolCalls: args

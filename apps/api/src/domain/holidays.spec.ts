@@ -8,6 +8,11 @@ describe('public holidays (D9)', () => {
     ]);
   });
 
+  it('keeps the list in date order, so holidaysOn answers in date order', () => {
+    const dates = PUBLIC_HOLIDAYS.map((holiday) => holiday.date);
+    expect(dates).toEqual([...dates].sort());
+  });
+
   it('gives the holidays among the dates asked, and none for other dates', () => {
     expect(holidaysOn(['2026-12-31', '2027-01-01', '2027-01-02'])).toEqual([
       { date: '2027-01-01', name: 'Tết Dương lịch (New Year’s Day)' },
