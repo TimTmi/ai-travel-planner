@@ -3,11 +3,13 @@ import { Test } from '@nestjs/testing';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { APP_OPTIONS, configureApp } from '../../src/app.options';
+import { PLACE_CATALOG, type PlaceCatalog } from '../../src/catalog/place-catalog';
 import { PrismaService } from '../../src/prisma.service';
 import { createLocalAuthEnv, type LocalAuthEnv } from './test-auth';
 
 export interface TestAppOptions {
   corsOrigin?: string;
+  catalog?: PlaceCatalog;
 }
 
 export interface TestAppHarness {
@@ -20,9 +22,13 @@ export interface TestAppHarness {
 
 export async function createTestApp(options?: TestAppOptions): Promise<TestAppHarness> {
   const auth = await createLocalAuthEnv();
-  const moduleRef = await Test.createTestingModule({
+  const builder = Test.createTestingModule({
     imports: [AppModule],
-  }).compile();
+  });
+  if (options?.catalog) {
+    builder.overrideProvider(PLACE_CATALOG).useValue(options.catalog);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<INestApplication<App>>(APP_OPTIONS);
   configureApp(app, options?.corsOrigin ?? process.env['CORS_ORIGIN']);

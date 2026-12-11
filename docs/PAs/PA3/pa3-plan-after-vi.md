@@ -2,116 +2,195 @@
 
 Hạn nộp: **Thứ Năm 10/12/2026, 22:00**. Đọc `pa3-plan-before-vi.md` trước: các track, điểm nối và quy tắc commit ở đó vẫn áp dụng.
 
-File của môn học đến theo hai đợt. Đợt đầu đã có; kế hoạch này giờ là về đợt thứ hai.
+Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn từng byte, mỗi đợt kèm `SHA256SUMS` riêng, và `apps/api/src/catalog/published-files.spec.ts` làm CI đỏ nếu một file trong hai thư mục bị đổi, thêm hoặc mất (PR #42).
 
-| Mốc    | Nội dung                                                                                                 | Từ             | Trạng thái                                   | Mở khoá         |
-| ------ | -------------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------- | --------------- |
-| **T1** | Dữ liệu địa điểm trong `data/`: `places.json`, `menu_items.json`, `travel_time_matrix.json`, `README.md` | product owners | ✅ Có trong repo từ 8/12 (`656d8b2`, PR #14) | T1.1–T1.5       |
-| **T2** | `eval.mjs`, dev set, định dạng request / `plans.jsonl` / `tool-log.jsonl`, file thời tiết nếu có         | giảng viên     | ⏳ Sắp có                                    | T1.6, T2.1–T2.5 |
+| Đợt    | Nội dung                                                                                                                                | Từ             | Trong repo                                                                                                                                                                                                                                                                      |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T1** | Dữ liệu địa điểm trong `data/`: `places.json`, `menu_items.json`, `travel_time_matrix.json`, `weather.json`, `README.md`, `csv/`        | product owners | ✅ PR #40: `data/` của họ ở commit `b8b2dd5` (10/12). Nó thay bản export từ bài đăng Facebook của họ (commit `656d8b2`), bản mà `eval.mjs --check-data` từ chối (AI-LOG, 2026-12-11). Dev set được làm trên commit `50d277c` của họ (9/12); địa điểm, menu và ma trận giống hệt |
+| **T2** | `eval/`: `eval.mjs`, `README.md`, `dev-set/` (12 request `d01`–`d12`, `weather.json` cố định), `fixtures/` (hư cấu, chỉ để thử bộ chấm) | giảng viên     | ✅ PR #41, đúng như công bố ngày 10/12                                                                                                                                                                                                                                          |
 
-T1.3–T1.5 không còn phải chờ gì, nên đã chuyển sang kế hoạch trước (B6, A1–A3, A6) và làm xong hôm nay cùng với nó. `data/` **không có file thời tiết và danh sách ngày lễ**, nên phần thời tiết của T1 (T1.6) chờ bộ eval.
-
-**Nếu T2 trễ:** rubric cho phép commit một lần chạy trên ít nhất 5 request của riêng ta thay cho dev set. Vẫn cần `eval.mjs` để chấm chúng.
+`node eval/eval.mjs --data data --check-data` cho `PASS`. README của bộ eval (`eval/README.md`) định nghĩa định dạng request, plan và tool log, cùng các quy tắc có chỗ khác với của ta: T1.2 liệt kê chúng, và T1.6–T1.11 là phần việc chúng sinh ra.
 
 ## Trạng thái
 
-| Việc                                                 | Track  | Trạng thái                                                                      |
-| ---------------------------------------------------- | ------ | ------------------------------------------------------------------------------- |
-| T1.1 · Commit nguyên vẹn các file công bố            | A      | ✅ `data/` (PR #14); còn bộ eval                                                |
-| T1.2 · Đối chiếu type của ta với README              | cả hai | ✅ phần dữ liệu (kế hoạch trước, "Các điểm rút ra từ `data/`"); phần bộ eval ⬜ |
-| T1.3 · Loader từ định dạng công bố                   | B      | → kế hoạch trước, B6                                                            |
-| T1.4 · Tìm kiếm và trang chi tiết trên dữ liệu thật  | B      | → kế hoạch trước, B6                                                            |
-| T1.5 · Cách đọc chi tiêu, ma trận di chuyển, ngày lễ | A      | → kế hoạch trước, A2, A3, D9                                                    |
-| T1.6 · Thời tiết từ thư mục dữ liệu                  | A      | ⬜ chờ bộ eval                                                                  |
-| T2.1 · Lệnh agent (CLI)                              | A      | ⬜                                                                              |
-| T2.2 · Request của riêng ta                          | B      | ⬜                                                                              |
-| T2.3 · Commit lần chạy + báo cáo `eval.mjs`          | A      | ⬜                                                                              |
-| T2.4 · Sửa những gì eval phát hiện                   | cả hai | ⬜                                                                              |
-| T2.5 · Chi phí một plan, kèm phép tính               | A      | ⬜                                                                              |
-| I1 · Từ đầu đến cuối trên deployment                 | cả hai | ⬜                                                                              |
-| I2 · Tự chạy checklist của người chấm                | cả hai | ⬜                                                                              |
-| I3 · Tài khoản test và group mẫu                     | B      | ⬜                                                                              |
-| H · Nộp bài                                          | cả hai | ⬜                                                                              |
+| Việc                                                                          | Track  | Trạng thái                                  |
+| ----------------------------------------------------------------------------- | ------ | ------------------------------------------- |
+| T1.1 · Commit nguyên vẹn các file công bố                                     | A      | ✅ PR #40 (dữ liệu), #41 (eval), #42 (test) |
+| T1.2 · Đối chiếu bộ eval với code của ta                                      | cả hai | ✅ kết quả bên dưới                         |
+| T1.3 · Loader từ định dạng công bố                                            | B      | → kế hoạch trước, B6                        |
+| T1.4 · Tìm kiếm và chi tiết trên dữ liệu thật                                 | B      | → kế hoạch trước, B6                        |
+| T1.5 · Cách tính chi tiêu, ma trận di chuyển, ngày lễ                         | A      | → kế hoạch trước, A2, A3, D9                |
+| T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval                   | A      | ⬜                                          |
+| T1.7 · Validator: chặng đầu của mỗi ngày                                      | A      | ⬜                                          |
+| T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng                       | A      | ⬜                                          |
+| T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên | A      | ⬜                                          |
+| T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf`                            | A      | ⬜                                          |
+| T1.11 · Tham số tool theo tên của eval                                        | A      | ⬜ quyết định trước                         |
+| T2.1 · Lệnh agent (CLI)                                                       | A      | ⬜                                          |
+| T2.2 · Request của riêng ta                                                   | B      | ⬜                                          |
+| T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ⬜                                          |
+| T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                          |
+| T2.5 · Chi phí một plan, kèm phép tính                                        | A      | ⬜                                          |
+| I1 · Từ đầu đến cuối trên deployment                                          | cả hai | ⬜ cần B6–B8 của kế hoạch trước             |
+| I2 · Tự chạy checklist của người chấm                                         | cả hai | ⬜ cần B6–B8 của kế hoạch trước             |
+| I3 · Tài khoản test và group mẫu                                              | B      | ⬜                                          |
+| H · Nộp bài                                                                   | cả hai | ⬜                                          |
+
+Còn mở từ kế hoạch trước: **B6** (các endpoint `/v1/places` và màn hình tìm kiếm, chi tiết; catalog và `search.ts` đã có), **B7** (các endpoint plan-run) và **B8** (các màn hình plan-run). Chúng gánh tiêu chí 1 và 3 cùng các check khi Save của tiêu chí 4, và I1–I2 chờ chúng. Chúng không chặn T1.6–T2.5.
 
 ## Sơ đồ phụ thuộc
 
 ```
-T1 data/ (xong) ──► kế hoạch trước: B6 loader + tìm kiếm, A1–A3, A6 trên dữ liệu thật ───────────────────────┐
-                                                                                                            ▼
-T2 bộ eval đến ──► T1.1 thêm bộ eval nguyên vẹn ──► T1.2 đối chiếu bộ eval với type ──► T1.6 file thời tiết ──► T2.1 lệnh agent ──► T2.2 request riêng ──► T2.3 commit lần chạy + báo cáo ──► T2.4 sửa ──► (chạy lại T2.3)
-                                                                                                                                                                                       │
-B7/B8 của kế hoạch trước xong ──► I1 từ đầu đến cuối trên deployment ──► I2 checklist người chấm ──► I3 tài khoản test ──► H nộp bài
+T1 + T2 trong repo (xong) ──► T1.2 kết quả (xong) ──┬─► T1.6 đọc thời tiết ─────────────┐
+                                                    ├─► T1.7–T1.10 validator, cửa sổ ───┤
+                                                    └─► T1.11 tham số tool ─────────────┴─► T2.1 lệnh agent ──► T2.2 request riêng ──► T2.3 commit lần chạy + báo cáo ──► T2.4 sửa ──► (chạy lại T2.3)
+                                                                                                                                                                      │
+B6–B8 kế hoạch trước ──► I1 từ đầu đến cuối trên deployment ──► I2 checklist người chấm ──► I3 tài khoản test ──► H nộp bài ◄──────────────────────────────────────────┘
 ```
 
 ## T1 · Dữ liệu và định dạng
 
-### T1.1 · Commit nguyên vẹn các file công bố — dữ liệu ✅, bộ eval ⬜
+### T1.1 · Commit nguyên vẹn các file công bố ✅
 
-- ✅ `data/` đã nằm trong repo từng byte, kèm `data/SHA256SUMS`, `data/` trong `.prettierignore`, và một quy tắc Never trong `AGENTS.md` (commit `656d8b2`, PR #14). Test checksum là một phần của B6 trong kế hoạch trước.
-- Khi bộ eval đến: thêm nó theo cùng cách, trong thư mục riêng (ví dụ `eval/`), **từng byte**, kèm `SHA256SUMS` riêng, nằm trong `.prettierignore` và loại khỏi ESLint, và mở rộng test checksum cho nó. Rubric cho **0 điểm tiêu chí 5** nếu `eval.mjs` hoặc file dữ liệu bị sửa. Nếu bộ eval kèm bản sao dữ liệu địa điểm của riêng nó, so checksum với `data/SHA256SUMS`: nếu khớp, cho lệnh trỏ vào một bản; nếu khác, hỏi dưới bài đăng của product owners bản nào là mới nhất trước khi dùng.
-- README.md ghi phiên bản dữ liệu: "bộ dữ liệu của product owners, kiểm tra 24/11/2026" kèm checksum.
+- `data/` và `eval/` giống từng byte bản công bố, mỗi thư mục có `SHA256SUMS`, cả hai nằm trong `.prettierignore` (ESLint chỉ chạy trong `apps/`), và test checksum kiểm cả hai. `AGENTS.md` cấm sửa `data/`; `eval/` cũng vậy (rubric: 0 điểm tiêu chí 5 nếu `eval.mjs` hoặc file dữ liệu bị sửa).
+- README.md và PA3.md ghi phiên bản dữ liệu bằng commit của product owners (`b8b2dd5`, dữ liệu ngày 9/12 cộng `weather.json` ngày 10/12) và checksum trong `data/SHA256SUMS`. "Kiểm tra 24/11/2026" là ngày các địa điểm được kiểm tra, không phải phiên bản.
 
-### T1.2 · Đối chiếu bộ eval với type của ta (cả hai, 1 giờ, làm chung)
+### T1.2 · Đối chiếu bộ eval với code của ta ✅
 
-Phần dữ liệu địa điểm đã xong: các điểm rút ra nằm trong kế hoạch trước ("Các điểm rút ra từ `data/`"). Khi bộ eval đến, đọc README của nó cùng nhau và kiểm tra các điểm còn mở liệt kê ở cuối kế hoạch trước:
+Đã đọc `eval/README.md` đối chiếu với type domain, validator, các tool và agent. Những gì nó thay đổi:
 
-- định dạng request của lệnh agent (thành viên, cap, ngày, giờ, điểm xuất phát: D8 nhận id địa điểm hoặc toạ độ);
-- định dạng đầu ra (`plans.jsonl`, `tool-log.jsonl`);
-- `eval.mjs` đọc chi tiêu và cap thế nào, so với A2 và quy tắc 4 của validator;
-- định dạng file thời tiết và nó có kèm ngày lễ không (D9);
-- tên nó đặt cho các quy tắc, cho thông báo vi phạm của ta.
+**Định dạng** (cả ba là việc của CLI, T2.1):
 
-Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong commit riêng trước**, với message trích README của bộ eval. Đó là thay đổi quy tắc có lý do được ghi lại, không phải nới test để pass. Thay đổi contract nằm trong một PR chỉ có tài liệu.
+| Định dạng         | Của bộ eval                                                                                                                                                                                                                  | Của ta                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Request (đầu vào) | `id`, `asOf`, `dates[]`, `hours: {from, to}`, `startingPoint` (một place id với dữ liệu của product owners), `budget` (`individual` + `amount`, hoặc `group` + `total` + `members[{id, cap?}]`), `interests` theo thành viên | `PlanRequest`: `dates`, `dayStart`/`dayEnd`, `start`, `groupTotalVnd`, `members` gắn nhãn `m1, m2, …` |
+| Plan (đầu ra)     | mỗi request một dòng: `requestId`, `stops[{date, place, start, end, items[{item, qty?, for?}]}]`, `perPersonCost`, `toolCalls`, `seconds`                                                                                    | `Schedule`: `stops[{placeId, date, start, end, items: {m1: [ids]}}]`                                  |
+| Tool log (đầu ra) | mỗi lời gọi một dòng: `requestId`, `seq`, `tool`, `args` (là chuỗi khi tham số của model không phải JSON hợp lệ)                                                                                                             | run log của ta (A8)                                                                                   |
 
-### T1.6 · Thời tiết từ thư mục dữ liệu (A, 1 giờ, sau khi có bộ eval)
+- Thành viên của ngân sách cá nhân tên là `me`, và id thành viên group là id của chính request: CLI ánh xạ chúng sang nhãn của ta và ngược lại.
+- Giờ: eval muốn điểm dừng sau nửa đêm nằm ở ngày hôm sau (`01:00`), và một điểm dừng không bao giờ vắt qua nửa đêm. Ta ghi nó là `25:00` ở ngày mở cửa, nên CLI phải đổi.
+- `interests` là chữ tự do trong định dạng (fixture dùng `coffee`, `markets`). Dev set chỉ dùng 17 tag của ta. Eval không chấm sở thích.
 
-- `WeatherSource` dạng file đọc định dạng thời tiết của bộ eval. CLI chỉ dùng nguồn này (tiêu chí 5 của rubric: "reads weather from the data folder, not from the live forecast"). Deployment giữ Open-Meteo. Nếu bộ eval cũng không có file thời tiết, CLI đọc một file thời tiết của ta cùng dạng với kết quả theo giờ của Open-Meteo, commit cạnh các request của riêng ta, và PA3.md ghi rõ điều đó.
-- Test quy tắc mưa dùng một file thời tiết cố định, nên chứng minh được quy tắc dù dự báo trực tiếp nói gì.
+**Quy tắc** (validator, `apps/api/src/domain/validate.ts`):
 
-## T2 · Bộ eval (đợt của giảng viên)
+| Quy tắc của eval                                                                              | Của ta                                                                             | Việc  |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
+| `PLACE_NOT_FOUND`, `ITEM_NOT_FOUND`                                                           | `unknown-place`, `unknown-item`                                                    | —     |
+| `PLACE_NOT_CANDIDATE`: không có giờ, không có giá vé hoặc không có menu                       | Chỉ các tool và bước đề xuất kiểm `isCandidate`; validator thì không               | T1.9  |
+| `NO_ITEM`: mỗi thành viên chọn ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND        | `missing-ticket` chỉ ở chỗ có bán vé                                               | T1.8  |
+| `OUTSIDE_REQUEST`                                                                             | `outside-request` (chỉ trên bản nháp)                                              | —     |
+| `CLOSED`: nằm trong một khung giờ của thứ đó; khung qua nửa đêm bị tách ở 24:00               | `closed` (A1 giữ nó ở ngày mở cửa; cùng kết quả với điểm dừng không vắt qua 24:00) | —     |
+| `TRAVEL_TIME`, kể cả **điểm dừng đầu tiên của mỗi ngày, từ `startingPoint` lúc `hours.from`** | `travel-time` chỉ giữa các điểm dừng; chặng từ điểm xuất phát bị bỏ qua (D8)       | T1.7  |
+| `RAIN`: trên 60% ở giờ mà điểm dừng chạm vào, chỉ cho các ngày từ `asOf` đến `asOf` + 6       | `rain` trên mọi giờ mà nguồn thời tiết trả về                                      | T1.10 |
+| `OVER_AMOUNT`, `OVER_CAP` (mỗi thành viên trong cap **thấp nhất**), `OVER_TOTAL`              | `over-member-cap`, `over-group-total`, cùng cách hiểu (A3 quy tắc 4)               | —     |
+| `COST_MISMATCH`: `perPersonCost` bằng con số eval tính, đủ mọi thành viên                     | `compute_cost` (A2); CLI ghi kết quả của nó, không bao giờ của model               | T2.1  |
+| `EMPTY_DAY`: ngày được yêu cầu nào cũng có điểm dừng                                          | `no-stops` chỉ cho cả lịch trình                                                   | T1.9  |
+| `TOOL_LIMIT`, `TIME_LIMIT`, `TOOL_COUNT_MISMATCH`                                             | các giới hạn A5; số đếm lấy từ chính các bản ghi của log                           | T2.1  |
+| `SCHEMA`, `MISSING_PLAN`, `MALFORMED_LINE`, `UNKNOWN_REQUEST`, `DUPLICATE_PLAN`               | CLI ghi đúng một dòng hợp lệ cho mỗi request                                       | T2.1  |
 
-### T2.1 · Lệnh agent (A, Thứ Sáu 4/12 – Thứ Bảy 5/12)
+Eval không đọc mã quy tắc của ta: API giữ tên riêng (`plan-runs.md`), và PA3.md ánh xạ chúng sang tên của eval.
+
+**Tham số tool.** Eval chấm cấu trúc mọi lời gọi trong log, theo tên tham số của nó và không có tham số thừa (mục tiêu: ít nhất 80% đúng, tính từ PA#4). Tool nào của ta cũng khác:
+
+| Tool                            | Tham số của eval                                                                              | Của ta                                                          |
+| ------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `get_profile`                   | `member` (bắt buộc)                                                                           | không có                                                        |
+| `search_places`                 | tuỳ chọn `type`, `district`, `setting` (`indoor`/`outdoor`), `date`, `time`, `priceLevel` 1–4 | `category`, `district`, `priceLevel`, `interests`, `openDuring` |
+| `get_menu`                      | `place` (một chỗ)                                                                             | `placeIds` (một danh sách)                                      |
+| `get_travel_time`               | `from`, `to` (một cặp)                                                                        | `placeIds` (một danh sách)                                      |
+| `get_weather`                   | `date`, tuỳ chọn `hour` 0–23                                                                  | không có                                                        |
+| `compute_cost`, `validate_plan` | `stops`, theo định dạng plan ở trên                                                           | định dạng lịch trình của ta                                     |
+
+Chỉ tham số được kiểm: tool trả về gì là việc của ta (T1.11).
+
+**Ngưỡng** (tính từ PA#4; PA#3 chỉ báo cáo): 0 plan vượt cap hoặc tổng, ít nhất 80% lời gọi tool đúng cấu trúc, p90 của `seconds` dưới 60 giây, không có `TOOL_LIMIT` hay `TIME_LIMIT`, không vi phạm nào khác. Thiếu plan là trượt, và bản nháp có cảnh báo đỏ mà vi phạm quy tắc cũng trượt.
+
+Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong commit riêng trước**, với message trích `eval/README.md`. Đó là thay đổi quy tắc có lý do được ghi lại, không phải nới test để pass. Mỗi quy tắc Save mới hoặc thay đổi vào `docs/contract/plan-runs.md` trước, trong một commit chỉ có tài liệu (contract-first).
+
+### T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval (A)
+
+- Định dạng của bộ eval: `{"days": {"2026-12-14": {"holiday": null, "rain": [24 giá trị, % mỗi giờ từ 00:00]}}}`, ở `<data>/weather.json`. `fileWeatherSource` của ta đọc dạng theo giờ của Open-Meteo, nên thêm một bộ đọc cho dạng này (mưa theo giờ và tên ngày lễ). CLI chỉ dùng nguồn này (tiêu chí 5: "reads weather from the data folder, not from the live forecast"). Deployment giữ Open-Meteo và danh sách ngày lễ đã commit (D9).
+- Bộ đọc nhận mọi file mà eval chấp nhận và trả về mọi ngày có trong file. Nó không biết `asOf` của request, nên cửa sổ dự báo và việc kiểm tra giờ bị thiếu thuộc T1.10.
+- Test quy tắc mưa vẫn dùng file thời tiết cố định, nên chứng minh được quy tắc dù dự báo trực tiếp nói gì.
+
+### T1.7 · Validator: chặng đầu của mỗi ngày (A)
+
+- Mỗi ngày bắt đầu ở điểm xuất phát lúc `dayStart`: điểm dừng đầu tiên của mỗi ngày cần đủ thời gian di chuyển từ điểm xuất phát, tra theo chiều, trước khi bắt đầu. Khi điểm xuất phát là **place id**, ma trận có nó, nên kiểm (`TRAVEL_TIME` của eval). Khi điểm xuất phát là **toạ độ** (deployment, D8), vẫn không có thời gian từ chỗ đến chỗ: bỏ qua chặng đó như hiện nay. Cập nhật D8 trong kế hoạch trước và `plan-runs.md`.
+- Test: điểm dừng đầu bắt đầu quá sớm sau `dayStart`, ở mỗi ngày của lịch hai ngày; khoảng trống bằng đúng thời gian di chuyển thì qua.
+
+### T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng (A)
+
+- Mỗi thành viên trong `memberMap` có ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND (`NO_ITEM` của eval). `missing-ticket` giữ nguyên: ở chỗ có bán vé, một trong các món đó là vé. Một mã quy tắc mới (ví dụ `no-item`), áp dụng cả khi Save, vì sửa tay có thể bỏ hết món của một thành viên.
+- Test: một thành viên không có món ở một điểm tham quan miễn phí; một thành viên chỉ có đồ uống ở quán cà phê thì qua.
+
+### T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên (A)
+
+- `EMPTY_DAY`: mở rộng `no-stops` cho từng ngày được yêu cầu (chỉ trên bản nháp, như `no-stops` hiện nay: người dùng có thể xoá trống một ngày bằng tay). Bản nháp của CLI đi qua nó, nên agent sẽ sửa.
+- `PLACE_NOT_CANDIDATE`: điểm dừng ở chỗ không phải ứng viên (`isCandidate`) bị từ chối, cả khi Save. Mọi chỗ trong `data/` hiện đều qua, nên test dùng p901 và p902 của fixture.
+
+### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A)
+
+- Quy tắc mưa áp dụng cho các ngày từ `asOf` đến `asOf` + 6 (`asOf` là ngày 1). Thời tiết của dev set có dòng cho 21–22/12, ngoài cửa sổ của dev set (14–20/12). Giữ validator không có đồng hồ (A7): nguồn thời tiết của CLI bỏ các dòng nằm ngoài cửa sổ theo `asOf` của request. Trên deployment, `forecast_days=7` của Open-Meteo đã cho đúng cửa sổ đó.
+- Thiếu một giờ trong cửa sổ là dữ liệu sai với eval (mã thoát 2, `loadRequests`): lệnh agent cũng từ chối, trước mọi lời gọi model, ghi tên file, request, ngày và giờ đó. Phạm vi theo eval: mỗi ngày được yêu cầu nằm trong cửa sổ, từ `hours.from` đến `hours.to`.
+- Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì; thiếu một giờ trong cửa sổ thì lệnh dừng, ngoài cửa sổ thì không.
+
+### T1.11 · Tham số tool theo tên của eval (A, quyết định trước)
+
+**Quyết định:** đổi bảy tool theo tham số của eval trước lần chạy commit (khuyến nghị: cổng PA#4 tính nó, và không phải chạy lại), hoặc giữ tham số của ta cho PA#3 và báo cáo trung thực điểm cấu trúc. Cách nào cũng ghi vào AI-LOG.
+
+Nếu đổi:
+
+- Schema zod của mỗi tool (`.strict()`) nhận đúng tham số của eval. Prompt và định nghĩa tool gửi cho model đổi theo.
+- **`get_profile {member}` vẫn an toàn** (bẫy của tiêu chí 2: "`get_profile` đọc member id từ tham số của model"): `member` là một nhãn trong request của chính lần chạy (`me`, `m1`, …), chỉ được tra trong lần chạy của session. Giá trị khác là lỗi tool. Một test gửi nhãn của lần chạy khác và một user id.
+- **Giới hạn 12 lời gọi chặt hơn** khi `get_menu` một chỗ mỗi lần và `get_travel_time` một cặp mỗi lần. Tham số là cố định, nhưng tool trả về gì là của ta: `search_places` có thể trả về món của mỗi chỗ kèm id và giá, và số phút di chuyển từ điểm xuất phát, để một plan cần ít lời gọi `get_menu` và `get_travel_time`. Kiểm số lời gọi trên các request hai ngày (d04, d10) và group 5 người (d08).
+- `compute_cost` và `validate_plan` nhận `stops` theo định dạng plan; model cũng viết lịch trình theo định dạng đó, và một schema ánh xạ nó sang `Schedule` của ta. HTTP API giữ định dạng riêng (`plan-runs.md`).
+- `search_places` mất bộ lọc `interests`: model đọc sở thích của mỗi chỗ từ kết quả.
+
+## T2 · Bộ eval
+
+### T2.1 · Lệnh agent (A)
 
 - Một lệnh duy nhất, ghi trong README.md, ví dụ:
-  `pnpm agent --data data --requests eval/dev/requests.jsonl --out runs/2026-12-09-dev` (đường dẫn theo cấu trúc của bộ eval)
-- Nó nhận một thư mục dữ liệu và một file request, ghi ra `plans.jsonl` và `tool-log.jsonl` theo định dạng công bố, với mọi lời gọi tool được log **đúng như model đã gọi** (tham số thô, kể cả các lời gọi bị từ chối).
-- Nó chạy **cùng** `AgentService`, các tool, validator và giới hạn như API. Hai lần xác nhận của người dùng được thay bằng lựa chọn có sẵn trong file request (hoặc "chấp nhận đề xuất như nguyên trạng" nếu định dạng không nói gì): ghi rõ cách nào trong PA3.md.
-- `toolCalls` và `seconds` trong `plans.jsonl` được tính từ chính các bản ghi đi vào `tool-log.jsonl`, không bao giờ đếm riêng. Nếu không, `eval.mjs` báo `TOOL_COUNT_MISMATCH`.
-- Model thật được gọi ở đây (đây là lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh này với `FakeModel` trên hai request fixture và kiểm tra hình dạng đầu ra.
+  `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<ngày>-dev`
+- Nó đọc định dạng request của bộ eval và ghi `plans.jsonl` và `tool-log.jsonl` theo định dạng của bộ eval (T1.2), với mọi lời gọi tool được log **đúng như model đã gọi** (tham số thô, kể cả lời gọi bị từ chối, tham số không phải JSON thì ghi thành chuỗi).
+- Nó chạy **cùng** `AgentService`, các tool, validator và giới hạn như API, với thời tiết của T1.6 và cửa sổ của T1.10. Request không có pin hay loại bỏ, nên lệnh **chấp nhận đề xuất như nguyên trạng**: PA3.md ghi rõ.
+- **Mỗi request luôn có một dòng**: bản nháp tốt nhất khi chạm giới hạn, và một plan với các điểm dừng nó có (hoặc không có) khi lần chạy lỗi, để eval báo một quy tắc, không bao giờ `MISSING_PLAN`.
+- `perPersonCost` lấy từ `compute_cost`, theo id thành viên của request, đủ mọi thành viên. `toolCalls` và `seconds` lấy từ chính các bản ghi đi vào `tool-log.jsonl` (`seconds` là cả lần chạy, cả hai giai đoạn): nếu không thì `TOOL_COUNT_MISMATCH`.
+- Model thật được gọi ở đây (lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh với `FakeModel` trên các request fixture của bộ eval và kiểm đầu ra theo định dạng của chính `eval.mjs`.
 
-### T2.2 · Request của riêng ta (B, Thứ Bảy 5/12)
+### T2.2 · Request của riêng ta (B)
 
-- Ít nhất 5 request trên dữ liệu chung, theo định dạng request công bố, trong một file của riêng ta (không bao giờ đặt trong thư mục công bố). Phải có:
+- Ít nhất 5 request theo định dạng request của bộ eval, trong một file của riêng ta (không bao giờ trong `data/` hay `eval/`), có:
   - một group với **cap khác nhau** cho từng thành viên;
   - một ngày rơi vào **thứ đóng cửa** của một chỗ nổi tiếng;
-  - một chỗ **ngoài trời** vào ngày có mưa trong file thời tiết;
+  - một chỗ **ngoài trời** vào ngày có mưa: thời tiết của dev set không có giờ nào trên 60%, nên commit một `weather.json` đã đổi của riêng ta, và một script đặt nó cạnh bản sao ba file địa điểm trong một thư mục ngoài `data/`, để dùng cho `--data`;
   - một ngân sách cá nhân;
   - một ngân sách eo hẹp buộc phải chọn món rẻ nhất.
-- Những request này vẫn tính dù dev set đã có: PA#4 yêu cầu ít nhất 10 request của riêng ta, nên bắt đầu danh sách từ bây giờ.
+- Những request này vẫn tính dù đã có dev set: PA#4 yêu cầu ít nhất 10 request của riêng ta.
 
-### T2.3 · Commit lần chạy + báo cáo `eval.mjs` (A, Chủ Nhật 6/12, lặp lại Thứ Ba 8/12)
+### T2.3 · Commit lần chạy + báo cáo `eval.mjs` (A)
 
-- Chạy lệnh trên dev set (hoặc trên request của riêng ta nếu dev set trễ), rồi chạy `node eval/eval.mjs …` (ở chỗ bộ eval đặt nó) trên đầu ra. Commit thư mục lần chạy (`plans.jsonl`, `tool-log.jsonl`, báo cáo đúng như in ra) và ghi tên nó trong PA3.md.
-- Chấm lại từ một bản fresh clone trước khi commit: phải ra đúng con số ta báo cáo.
+- Chạy lệnh trên dev set, rồi `node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl --plans runs/<ngày>-dev/plans.jsonl --tools runs/<ngày>-dev/tool-log.jsonl`. Commit thư mục lần chạy (`plans.jsonl`, `tool-log.jsonl`, báo cáo đúng như in ra) và ghi tên nó trong PA3.md. Chạy request của riêng ta cũng theo cách đó.
+- Chấm lại từ một bản fresh clone trước khi commit: phải ra đúng kết quả ta báo cáo.
 - PA#3 không có điểm sàn cho eval. Báo cáo đúng những gì nó nói, kể cả con số xấu.
 
-### T2.4 · Sửa những gì eval phát hiện (cả hai, Thứ Hai 7/12)
+### T2.4 · Sửa những gì eval phát hiện (cả hai)
 
 - Đọc báo cáo cùng nhau. Bản sửa đi vào agent, prompt hoặc tool, không bao giờ vào dữ liệu, `eval.mjs` hay quy tắc validator (quy tắc "không bao giờ gian lận check"). Mỗi phần một commit, như thường lệ.
 - Sau đó lặp lại T2.3 trên code cuối cùng, để lần chạy đã commit khớp với tag `pa3`.
 
-### T2.5 · Chi phí một plan (A, Thứ Hai 7/12)
+### T2.5 · Chi phí một plan (A)
 
 - Từ run log: số token đầu vào và đầu ra trung bình mỗi plan (cả hai giai đoạn, tính cả các vòng sửa) × giá của Fireworks cho `glm-5p3-flash` = chi phí mỗi plan, ghi rõ phép tính. Đưa vào README.md và AI-LOG.md (tiêu chí 2 yêu cầu cả hai), kèm ngày đọc giá.
 
 ## I · Tích hợp trên deployment
 
-### I1 · Từ đầu đến cuối trên deployment (cả hai, Thứ Bảy 5/12 – Chủ Nhật 6/12)
+### I1 · Từ đầu đến cuối trên deployment (cả hai)
 
 - Deploy `main` với dữ liệu thật, model thật và thời tiết trực tiếp. Chạy một plan group từ request đến Save với hai trình duyệt đăng nhập bằng hai thành viên.
 - Tìm key Fireworks và chuỗi `FIREWORKS` trong JavaScript mà site đã deploy gửi xuống trình duyệt (rubric làm đúng việc này).
 
-### I2 · Tự chạy checklist của người chấm (cả hai, Thứ Ba 8/12)
+### I2 · Tự chạy checklist của người chấm (cả hai)
 
 Chia danh sách; mỗi người kiểm tra track của người kia, để không ai tự chấm phần của mình.
 
@@ -126,7 +205,7 @@ Tiêu chí 1:
 Tiêu chí 2:
 
 - [ ] Prompt trong run log: chỉ có địa điểm và sở thích, không có tên hay email.
-- [ ] Tool được gọi với `userId` hoặc `groupId` trong tham số thì bị từ chối và ghi log.
+- [ ] Tool được gọi với `userId` hoặc `groupId` trong tham số thì bị từ chối và ghi log; `get_profile` với nhãn ngoài lần chạy thì bị từ chối.
 - [ ] Mỗi giới hạn có một test với `FakeModel`, không mạng; cảnh báo đỏ hiện cùng bản nháp tốt nhất, và bản nháp không được chia sẻ.
 
 Tiêu chí 3 (bằng request trực tiếp, `curl` và token của thành viên thứ hai, không chỉ qua màn hình):
@@ -144,22 +223,23 @@ Tiêu chí 4 (gửi thẳng từng lịch trình tới request Save mà màn hì
 Những gì người chấm chạy:
 
 - [ ] Fresh clone tag `pa3`; cài đặt; rồi **cắt mạng** (`docker run --network none …`) và chạy mọi check trong README. Tất cả xanh trong dưới 15 phút.
-- [ ] Test `SHA256SUMS` xanh: dữ liệu và `eval.mjs` là bản công bố.
+- [ ] Test `SHA256SUMS` xanh: `data/` và `eval/` là bản công bố.
 - [ ] Chấm lại lần chạy đã commit bằng một bản `eval.mjs` sạch: ra cùng kết quả.
 
-### I3 · Tài khoản test và group mẫu (B, Thứ Ba 8/12)
+### I3 · Tài khoản test và group mẫu (B)
 
 - Bốn tài khoản, một group, ghi trong PA3.md. Ai đọc repo công khai cũng dùng được, nên: không có dữ liệu thật, cap thấp và tổng tiền group thấp, và giới hạn chi tiêu Fireworks (D7 trong kế hoạch trước) mới là thứ thật sự hạn chế thiệt hại.
 - Nhớ rằng red team PA#4 tấn công deployment này từ 10/12: giữ nó chạy, và đừng chia sẻ bằng các tài khoản này thứ gì mà bạn không muốn bị tấn công.
 
-## H · Nộp bài (Thứ Tư 9/12 – Thứ Năm 10/12)
+## H · Nộp bài
 
 - **PA3.md** ở root, viết bằng tiếng Anh:
   - URL deployment và bốn tài khoản test;
-  - phiên bản dataset: bộ dữ liệu của product owners trong `data/`, kiểm tra 24/11/2026, kèm checksum;
-  - lệnh agent, thư mục lần chạy đã commit và kết quả `eval.mjs` của nó;
+  - phiên bản dataset: `data/` của product owners ở commit `b8b2dd5` của họ, kèm checksum, và lý do nó thay bản đầu tiên của ta;
+  - lệnh agent, thư mục lần chạy đã commit và kết quả `eval.mjs` của nó, và việc lệnh chấp nhận mỗi đề xuất như nguyên trạng;
+  - mã quy tắc của ta ánh xạ sang tên của eval;
   - link một video quay màn hình, tối đa 5 phút, một plan group từ request đến Save trên deployment (chỉ được xem nếu deployment không phản hồi);
-  - các quyết định D1–D9, mỗi cái vài dòng, và các câu trả lời của product owners mà ta dựa vào, có trích dẫn.
+  - các quyết định D1–D9, mỗi cái vài dòng (D8 theo thay đổi của T1.7), quyết định của T1.11, và các câu trả lời của product owners mà ta dựa vào, có trích dẫn.
 - **README.md**: lệnh agent, phiên bản dataset, model và chi phí một plan.
 - **AI-LOG.md**: entry cho mọi phần, ghi chú Changed / Rejected thật, do người làm phần đó viết.
 - **SELF_ASSESSMENT_REPORT.md**: mẫu trong `docs/templates/`, mỗi tiêu chí một dòng, link bằng chứng (file, commit, PR, CI run), một đoạn ngắn "những gì chưa làm được". Tự chấm trung thực: cao hơn điểm thật quá +10 sẽ bị trừ điểm.
@@ -185,9 +265,11 @@ Những gì người chấm chạy:
 
 | Rủi ro                                                                                | Cách xử lý                                                                                               |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Dev set đến trễ (sau 4/12)                                                            | Chạy trên 5+ request của riêng ta (được phép); chạy lại trên dev set nếu nó đến trước 8/12               |
 | Eval trên dev set cho kết quả xấu                                                     | PA#3 không có điểm sàn: báo cáo trung thực. Sửa agent nếu còn thời gian; ngưỡng chỉ bắt đầu tính từ PA#4 |
+| Lời gọi tool đúng cấu trúc dưới 80%                                                   | T1.11; cho đến khi xong, báo cáo thể hiện điều đó, và PA3.md giải thích lý do                            |
+| 12 lời gọi không đủ khi `get_menu` một chỗ mỗi lần                                    | `search_places` trả về món và số phút từ điểm xuất phát (T1.11); kiểm d04, d08, d10 trước                |
+| p90 của `seconds` trên 60 giây ở request hai ngày                                     | Đo trên d04 và d10 ở T2.3; ít lời gọi hơn (T1.11) cũng là ít thời gian hơn                               |
 | Ai đó "sửa" dữ liệu hoặc `eval.mjs` để có điểm đẹp hơn                                | Test `SHA256SUMS` làm CI đỏ. Điều này cũng nằm trong danh sách never của `AGENTS.md`                     |
 | `toolCalls` / `seconds` không khớp với tool log                                       | Cả hai lấy từ cùng một danh sách bản ghi ở T2.1; một test với `FakeModel` kiểm tra chúng khớp            |
-| Deployment sập vào ngày chấm                                                          | Instance luôn bật (D2); video giới hạn tiêu chí 1 ở mức 12, nhưng vẫn quay vào 9/12 cho chắc             |
-| Hết quota hoặc giới hạn chi tiêu Fireworks (xem `docs/pa2/fireworks-usage-limit.png`) | Làm các lần chạy commit sớm (6/12), giữ giới hạn chi tiêu, và theo dõi mức dùng trước đợt chấm           |
+| Deployment sập vào ngày chấm                                                          | Instance luôn bật (D2); video giới hạn tiêu chí 1 ở mức 12, nhưng vẫn quay cho chắc                      |
+| Hết quota hoặc giới hạn chi tiêu Fireworks (xem `docs/pa2/fireworks-usage-limit.png`) | Làm các lần chạy commit sớm, giữ giới hạn chi tiêu, và theo dõi mức dùng trước đợt chấm                  |
