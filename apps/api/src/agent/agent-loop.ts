@@ -14,6 +14,7 @@ import {
   type AgentWarning,
   type ToolCallRecord,
 } from './agent-service';
+import { LIMITS } from './limits';
 import { NO_TOOLS_LEFT, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
@@ -30,8 +31,6 @@ import {
 // through callTool(), so the records, the count and the deadline are the same whoever calls it:
 // D1's fallback, where code calls the tools in a fixed order, would call it too, then converse()
 // with no tools left.
-
-export const LIMITS = { toolCalls: 12, repairRounds: 2, timeMs: 90_000 } as const;
 
 export const ZERO_USAGE: AgentUsage = {
   toolCalls: 0,

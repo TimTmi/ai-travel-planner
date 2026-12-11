@@ -14,19 +14,33 @@ import { ToolError, defineTool } from '../tool';
 
 export const MAX_RESULTS = 20;
 
-const args = z.strictObject({
-  category: z.enum(CATEGORIES).optional(),
-  district: z.string().min(1).optional(),
-  priceLevel: z.literal([1, 2, 3, 4]).optional(),
-  interests: z.array(z.enum(INTERESTS)).min(1).max(INTERESTS.length).optional(),
-  openDuring: z
-    .strictObject({ date: z.iso.date(), from: clockSchema, to: clockSchema })
-    .refine((o) => endsAfter(o.from, o.to), {
-      message: 'to must be after from',
-      path: ['to'],
-    })
-    .optional(),
-});
+/**
+ * The districts of the catalog's candidates, as the data writes them ("Quận 1"). The model sees
+ * them in the JSON Schema and a district it guesses ("District 1") is refused naming them: a free
+ * string matched exactly gave the smoke runs a search with no place.
+ */
+export function candidateDistricts(catalog: PlaceCatalog): string[] {
+  const districts = catalog
+    .places()
+    .filter((p) => catalog.isCandidate(p))
+    .map((p) => p.district);
+  return [...new Set(districts)].sort();
+}
+
+const argsFor = (districts: string[]) =>
+  z.strictObject({
+    category: z.enum(CATEGORIES).optional(),
+    district: z.enum(districts).optional(),
+    priceLevel: z.literal([1, 2, 3, 4]).optional(),
+    interests: z.array(z.enum(INTERESTS)).min(1).max(INTERESTS.length).optional(),
+    openDuring: z
+      .strictObject({ date: z.iso.date(), from: clockSchema, to: clockSchema })
+      .refine((o) => endsAfter(o.from, o.to), {
+        message: 'to must be after from',
+        path: ['to'],
+      })
+      .optional(),
+  });
 
 export function searchPlacesTool(catalog: PlaceCatalog) {
   return defineTool({
@@ -40,7 +54,7 @@ export function searchPlacesTool(catalog: PlaceCatalog) {
       'a visit that day can fall in, within the day’s start and end, in that date’s times: past ' +
       '24:00 is after midnight, and a period from 00:00 can be the evening before continuing. ' +
       'A visit must fit inside one period; two periods that touch do not join.',
-    args,
+    args: argsFor(candidateDistricts(catalog)),
     run: ({ category, district, priceLevel, interests, openDuring }, { request }) => {
       if (openDuring && !request.dates.includes(openDuring.date)) {
         throw new ToolError(
