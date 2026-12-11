@@ -11,7 +11,8 @@ import {
 } from '../../../test/helpers/tool-harness';
 import { InMemoryPlaceCatalog } from '../../catalog/place-catalog';
 import type { MenuItem, Place } from '../../domain/types';
-import { MAX_RESULTS, searchPlacesTool } from './search-places';
+import { toModelTool } from '../tool';
+import { MAX_RESULTS, candidateDistricts, searchPlacesTool } from './search-places';
 
 const catalog = fixtureCatalog();
 const tool = searchPlacesTool(catalog);
@@ -122,7 +123,35 @@ describe('search_places', () => {
     expect(await ids({ category: 'street_food' })).toEqual(['p098', 'p099']);
     expect(await ids({ district: 'Quận 4' })).toEqual(['p098', 'p099']);
     expect(await ids({ priceLevel: 1 })).toEqual(['p016', 'p023', 'p128']);
-    expect(await ids({ district: 'Nowhere' })).toEqual([]);
+  });
+
+  it('offers the candidates’ districts as the data writes them, and refuses a guessed one naming them', async () => {
+    const districts = candidateDistricts(catalog);
+    const shown = catalog
+      .places()
+      .filter((p) => catalog.isCandidate(p))
+      .map((p) => p.district);
+    expect(districts).toEqual([...new Set(shown)].sort());
+    expect(districts).toContain('Quận 4');
+    const schema = toModelTool(tool).parameters as {
+      properties: { district: { enum: string[] } };
+    };
+    expect(schema.properties.district.enum).toEqual(districts);
+
+    const error = await errorOf(tool, { district: 'District 4' });
+    expect(error).toContain('district');
+    expect(error).toContain('Quận 4');
+  });
+
+  it('leaves out a district where nothing can be scheduled', () => {
+    const cafe = catalog.get('p128') as Place;
+    const unsold: Place = { ...cafe, id: 'p300', district: 'Cần Giờ' };
+    const mixed = new InMemoryPlaceCatalog([cafe, unsold], catalog.menu('p128'), {
+      placeIds: [],
+      minutes: [],
+    });
+
+    expect(candidateDistricts(mixed)).toEqual([cafe.district]);
   });
 
   it('matches a place with any of the interests asked for', async () => {
