@@ -76,7 +76,7 @@ Read `eval/README.md` against our domain types, the validator, the tools and the
 | Eval rule                                                                                     | Ours                                                                                     | Task  |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----- |
 | `PLACE_NOT_FOUND`, `ITEM_NOT_FOUND`                                                           | `unknown-place`, `unknown-item`                                                          | —     |
-| `PLACE_NOT_CANDIDATE`: no hours, no ticket price or no menu                                   | Only the tools and the proposal check `isCandidate`; the validator does not              | T1.9  |
+| `PLACE_NOT_CANDIDATE`: no hours, no ticket price or no menu                                   | `not-candidate`, on Save too; every other rule of the stop still runs                    | T1.9  |
 | `NO_ITEM`: every member chooses at least one item at every stop, a 0 VND free entry included  | `no-item` at every stop (T1.8); `missing-ticket` still at ticketed places                | T1.8  |
 | `OUTSIDE_REQUEST`                                                                             | `outside-request` (draft-only)                                                           | —     |
 | `CLOSED`: one period of that weekday; a past-midnight period is split at 24:00                | `closed` (A1 keeps it on the opening day; same result for stops that do not cross 24:00) | —     |
@@ -84,7 +84,7 @@ Read `eval/README.md` against our domain types, the validator, the tools and the
 | `RAIN`: above 60% on an hour the stop touches, only for dates `asOf` to `asOf` + 6            | `rain` on every hour the weather source returns                                          | T1.10 |
 | `OVER_AMOUNT`, `OVER_CAP` (each member within the **lowest** cap), `OVER_TOTAL`               | `over-member-cap`, `over-group-total`, same reading (A3 rule 4)                          | —     |
 | `COST_MISMATCH`: `perPersonCost` equals the eval's figure, every member                       | `compute_cost` (A2); the CLI writes its result, never the model's                        | T2.1  |
-| `EMPTY_DAY`: every requested date has a stop                                                  | `no-stops` for the whole schedule only                                                   | T1.9  |
+| `EMPTY_DAY`: every requested date has a stop                                                  | `no-stops` for each date with no stop before 24:00 (draft-only)                          | T1.9  |
 | `TOOL_LIMIT`, `TIME_LIMIT`, `TOOL_COUNT_MISMATCH`                                             | the A5 limits; counts from the same records as the log                                   | T2.1  |
 | `SCHEMA`, `MISSING_PLAN`, `MALFORMED_LINE`, `UNKNOWN_REQUEST`, `DUPLICATE_PLAN`               | the CLI writes exactly one valid line per request                                        | T2.1  |
 
@@ -129,6 +129,7 @@ If a change touches a validator rule, its test changes **in its own commit first
 
 - `EMPTY_DAY`: extend `no-stops` to each requested date (draft-only, like `no-stops` now: the user may empty a day by hand). The CLI's drafts go through it, so the agent repairs it.
 - `PLACE_NOT_CANDIDATE`: a stop at a place that is not a candidate (`isCandidate`) is refused, on Save too. Every place in `data/` passes today, so the test uses the fixture's p901 and p902.
+- What it checks where the eval differs (AI-LOG, 2026-12-12): a date is filled by a stop on it that starts before 24:00; a stop from 24:00 fills neither date (the eval reads it on the next), which is stricter, never looser. A draft with no stop is one `no-stops`, not one per date. At a place that is not a candidate every other rule still runs, `no-item` included (the eval skips `NO_ITEM` there), which is stricter. A place whose every weekday is `[]` is `not-candidate` and `closed` here, `CLOSED` alone to the eval. In the CLI the eval's hours end by 24:00, so a stop from 24:00 is already `outside-request`.
 
 ### T1.10 · Rain only inside the forecast window of `asOf` (A)
 
