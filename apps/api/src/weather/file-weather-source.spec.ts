@@ -35,6 +35,15 @@ describe('fileWeatherSource', () => {
     });
   });
 
+  it('has no hour above 60% on the fixture’s other two dates', async () => {
+    const rows = await fileWeatherSource(FIXTURE_WEATHER).hourly(
+      [NEW_YEAR_EVE, '2027-01-02'],
+      live(),
+    );
+    expect(rows).toHaveLength(48);
+    expect(rows.filter((r) => r.rainChancePct > 60)).toEqual([]);
+  });
+
   it('answers only the dates asked, and nothing for a date the file does not have', async () => {
     const source = fileWeatherSource(FIXTURE_WEATHER);
     const rows = await source.hourly([NEW_YEAR_EVE, '2027-01-02'], live());
@@ -98,7 +107,13 @@ describe('fileWeatherSource', () => {
         tempFile(JSON.stringify({ days: { [NEW_YEAR]: { holiday, rain } } }));
     const cases: [string, () => string, string][] = [
       ['23 hours', day(Array<number>(23).fill(10)), `days.${NEW_YEAR}.rain`],
+      [
+        '25 hours, which the eval refuses',
+        day(Array<number>(25).fill(10)),
+        `days.${NEW_YEAR}.rain`,
+      ],
       ['a chance above 100', day([...Array<number>(23).fill(10), 101]), `days.${NEW_YEAR}.rain.23`],
+      ['a negative chance', day([-5, ...Array<number>(23).fill(10)]), `days.${NEW_YEAR}.rain.0`],
       ['a chance as text', day(['80', ...Array<number>(23).fill(10)]), `days.${NEW_YEAR}.rain.0`],
       [
         'a holiday that is not a name',
@@ -138,6 +153,27 @@ describe('fileWeatherSource', () => {
     );
     expect(fileWeatherSource(path).holidays([NEW_YEAR, '2026-12-24'])).toEqual([
       { date: '2026-12-24', name: 'A holiday only this file has' },
+    ]);
+  });
+
+  it('names every holiday among the dates asked, in date order whatever the file’s order', () => {
+    const rain = Array<number>(24).fill(0);
+    const path = tempFile(
+      JSON.stringify({
+        days: {
+          '2027-01-03': { holiday: 'The later holiday', rain },
+          '2027-01-02': { holiday: null, rain },
+          [NEW_YEAR]: { holiday: 'The earlier holiday', rain },
+        },
+      }),
+    );
+    const source = fileWeatherSource(path);
+    expect(source.holidays(['2027-01-03', '2027-01-02', NEW_YEAR])).toEqual([
+      { date: NEW_YEAR, name: 'The earlier holiday' },
+      { date: '2027-01-03', name: 'The later holiday' },
+    ]);
+    expect(source.holidays(['2027-01-03'])).toEqual([
+      { date: '2027-01-03', name: 'The later holiday' },
     ]);
   });
 
