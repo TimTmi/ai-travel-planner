@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
+import { agentProviders } from './agent/agent.providers';
 import { SupabaseAuthGuard } from './auth/supabase-auth.guard';
 import { SupabaseAuthService } from './auth/supabase-auth.service';
 import { catalogProvider } from './catalog/catalog.provider';
@@ -10,10 +11,14 @@ import { SpendingCapService } from './groups/spending-cap.service';
 import { HealthController } from './health.controller';
 import { PlacesController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
+import { PlanRunsController } from './plans/plan-runs.controller';
+import { PlanRunsService } from './plans/plan-runs.service';
 import { PrismaService } from './prisma.service';
 import { ProblemDetailsFilter } from './problems/problem-details.filter';
 import { ProfileController } from './profile/profile.controller';
 import { ProfileService } from './profile/profile.service';
+import { RunLogService } from './run-log/run-log.service';
+import { liveWeatherProvider } from './weather/weather.providers';
 
 @Module({
   controllers: [
@@ -22,16 +27,21 @@ import { ProfileService } from './profile/profile.service';
     SpendingCapController,
     ProfileController,
     PlacesController,
+    PlanRunsController,
   ],
   providers: [
     PrismaService,
     SupabaseAuthService,
     SupabaseAuthGuard,
     catalogProvider,
+    liveWeatherProvider,
+    ...agentProviders,
+    RunLogService,
     GroupsService,
     SpendingCapService,
     ProfileService,
     PlacesService,
+    PlanRunsService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })
