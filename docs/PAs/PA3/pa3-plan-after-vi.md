@@ -77,7 +77,7 @@ B6–B8 kế hoạch trước ──► I1 từ đầu đến cuối trên deplo
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
 | `PLACE_NOT_FOUND`, `ITEM_NOT_FOUND`                                                           | `unknown-place`, `unknown-item`                                                    | —     |
 | `PLACE_NOT_CANDIDATE`: không có giờ, không có giá vé hoặc không có menu                       | Chỉ các tool và bước đề xuất kiểm `isCandidate`; validator thì không               | T1.9  |
-| `NO_ITEM`: mỗi thành viên chọn ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND        | `missing-ticket` chỉ ở chỗ có bán vé                                               | T1.8  |
+| `NO_ITEM`: mỗi thành viên chọn ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND        | `no-item` ở mọi điểm dừng (T1.8); `missing-ticket` vẫn ở chỗ có bán vé             | T1.8  |
 | `OUTSIDE_REQUEST`                                                                             | `outside-request` (chỉ trên bản nháp)                                              | —     |
 | `CLOSED`: nằm trong một khung giờ của thứ đó; khung qua nửa đêm bị tách ở 24:00               | `closed` (A1 giữ nó ở ngày mở cửa; cùng kết quả với điểm dừng không vắt qua 24:00) | —     |
 | `TRAVEL_TIME`, kể cả **điểm dừng đầu tiên của mỗi ngày, từ `startingPoint` lúc `hours.from`** | `travel-time` chỉ giữa các điểm dừng; chặng từ điểm xuất phát bị bỏ qua (D8)       | T1.7  |
@@ -120,8 +120,10 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 
 ### T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng (A)
 
-- Mỗi thành viên trong `memberMap` có ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND (`NO_ITEM` của eval). `missing-ticket` giữ nguyên: ở chỗ có bán vé, một trong các món đó là vé. Một mã quy tắc mới (ví dụ `no-item`), áp dụng cả khi Save, vì sửa tay có thể bỏ hết món của một thành viên.
-- Test: một thành viên không có món ở một điểm tham quan miễn phí; một thành viên chỉ có đồ uống ở quán cà phê thì qua.
+- Mỗi thành viên trong `memberMap` có ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND (`NO_ITEM` của eval). `missing-ticket` giữ nguyên: ở chỗ có bán vé, một trong các món đó là vé. Một mã quy tắc mới, `no-item` (`plan-runs.md` mục 1, quy tắc 7 của A3 trong kế hoạch trước), áp dụng cả khi Save, vì sửa tay có thể bỏ hết món của một thành viên.
+- Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-11): một món không tồn tại, hoặc món của địa điểm khác, không được tính là món (eval tính nó và chỉ báo `ITEM_NOT_FOUND`), nên chặt hơn. Một địa điểm không tồn tại chỉ được kiểm bởi `unknown-place`, như eval bỏ qua nó. Một địa điểm không phải ứng viên vẫn được kiểm (eval bỏ qua; T1.9 từ chối nó). Thành viên không có món ở địa điểm có vé là một `missing-ticket` và một `no-item`; ở các xưởng gốm p059–p062 hai quy tắc yêu cầu như nhau, và cả hai đều được báo.
+- `entry` của `get_menu` bỏ `"none"`: là `"ticket"` khi địa điểm có giá vé và bán món vé, còn lại là `"any-item"`, kể cả địa điểm miễn phí. Prompt giai đoạn 2 nói mọi thành viên có một món ở mọi điểm dừng.
+- Test: một thành viên không có món ở một điểm tham quan miễn phí; một thành viên chỉ có đồ uống ở quán cà phê thì qua; một thành viên không có món ở địa điểm có vé bị báo cả hai quy tắc.
 
 ### T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên (A)
 
@@ -157,6 +159,7 @@ Nếu đổi:
 - Nó chạy **cùng** `AgentService`, các tool, validator và giới hạn như API, với thời tiết của T1.6 và cửa sổ của T1.10. Request không có pin hay loại bỏ, nên lệnh **chấp nhận đề xuất như nguyên trạng**: PA3.md ghi rõ.
 - **Mỗi request luôn có một dòng**: bản nháp tốt nhất khi chạm giới hạn, và một plan với các điểm dừng nó có (hoặc không có) khi lần chạy lỗi, để eval báo một quy tắc, không bao giờ `MISSING_PLAN`.
 - `perPersonCost` lấy từ `compute_cost`, theo id thành viên của request, đủ mọi thành viên. `toolCalls` và `seconds` lấy từ chính các bản ghi đi vào `tool-log.jsonl` (`seconds` là cả lần chạy, cả hai giai đoạn): nếu không thì `TOOL_COUNT_MISMATCH`.
+- Món: mỗi thành viên và mỗi món là một mục, `{item, qty, for: [id của thành viên đó trong request]}`, với `qty` là số lần thành viên đó có món này (lịch trình của ta có thể ghi một món hai lần, và `compute_cost` tính từng lần); một mục không có `for` chỉ khi mọi thành viên đều có món đó cùng số lần. Khi đó `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8), và chi phí của eval bằng của `compute_cost` (một mục không có `for` cho m1 `[p001-m1, p001-m1]` và m2 `[p001-m1]` sẽ là 60.000 mỗi người với eval, 120.000 cho m1 với ta: `COST_MISMATCH`).
 - Model thật được gọi ở đây (lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh với `FakeModel` trên các request fixture của bộ eval và kiểm đầu ra theo định dạng của chính `eval.mjs`.
 
 ### T2.2 · Request của riêng ta (B)

@@ -181,9 +181,10 @@ describe('runSmoke and formatReport', () => {
         '  #2 propose 0 ms tools none finish stop in 200 out 20 tool calls 0',
         '  #3 build 0 ms tools none finish stop in 300 out 30 tool calls 0',
         '  violation missing-ticket (stop 0 m2): ' + result.draft!.violations[0]!.detail,
+        '  violation no-item (stop 0 m2): ' + result.draft!.violations[1]!.detail,
       ]),
     );
-    expect(result.draft?.violations.map((v) => v.rule)).toEqual(['missing-ticket']);
+    expect(result.draft?.violations.map((v) => v.rule)).toEqual(['missing-ticket', 'no-item']);
     expect(smokeTrace(result).draft?.violations).toEqual(result.draft!.violations);
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}warning: repair-rounds: /));
     expect(lines).not.toContain('  violations: none');

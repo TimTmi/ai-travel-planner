@@ -21,8 +21,8 @@ describe('get_menu', () => {
       menus: [
         {
           placeId: 'p016',
-          // Free: its ticket item costs 0 and nobody needs it.
-          entry: 'none',
+          // Free: any item will do, its 0 VND ticket item included (rule 7).
+          entry: 'any-item',
           items: [
             {
               itemId: 'p016-m1',
@@ -90,7 +90,7 @@ describe('get_menu', () => {
     });
   });
 
-  it('says what every member needs, as rule 6 reads it: a ticket, any item, or nothing', async () => {
+  it('says what every member needs, as rules 6 and 7 read it: a ticket, or any item', async () => {
     // A workshop with a ticket price that sells its session as service (like p059–p062), and a
     // free place that sells a paid ticket item (like p150).
     const workshop: Place = { ...catalog.get('p128')!, id: 'p059', ticketPriceVnd: 250000 };
@@ -110,8 +110,13 @@ describe('get_menu', () => {
     expect(result.menus.map((m) => [m.placeId, m.entry])).toEqual([
       ['p001', 'ticket'],
       ['p059', 'any-item'],
-      ['p150', 'none'],
-      ['p128', 'none'],
+      ['p150', 'any-item'],
+      ['p128', 'any-item'],
     ]);
+  });
+
+  it('tells the model every member has an item at every stop, and never that nothing will do', () => {
+    expect(tool.description).toContain('Every member has at least one item at every stop.');
+    expect(tool.description).not.toMatch(/"none"|nothing/);
   });
 });

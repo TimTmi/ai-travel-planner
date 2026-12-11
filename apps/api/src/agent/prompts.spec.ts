@@ -111,6 +111,11 @@ describe('BUILD_SYSTEM', () => {
     );
   });
 
+  it('asks for an item for every member at every stop, never that items are optional (rule 7)', () => {
+    expect(BUILD_SYSTEM).toMatch(/every member has at least\s+one item at every stop/);
+    expect(BUILD_SYSTEM).not.toMatch(/"none"|up to the members/);
+  });
+
   it('names only tools that exist, the ones a schedule needs among them', () => {
     const named = toolsNamed(BUILD_SYSTEM);
     expect(named).toEqual(

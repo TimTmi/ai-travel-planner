@@ -160,6 +160,7 @@ export const VIOLATION_RULES = [
   'over-group-total',
   'rain',
   'missing-ticket',
+  'no-item',
   // Agent drafts only, never a Save rule: the user may edit the schedule by hand.
   'pin-missing',
   'removed-present',
