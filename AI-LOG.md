@@ -849,3 +849,12 @@ Kept: `data/` replaced by the product owners' `data/` at their commit `b8b2dd5` 
 Changed: the assistant's first reading, that `eval.mjs` expects a field the published data never had, was wrong. The product owners' history shows `checked_at` in every version since their first commit (`5c59c1d`, 27 Nov).
 Rejected: adding `checked_at` to our copy, editing `eval.mjs`, or copying only `weather.json` next to the old files. Each would leave a `data/` that is not the published one, which scores 0 on the eval criterion.
 By hand: downloading the export, cloning the product owners' repository, the commit and the push.
+
+## 2026-12-11 — class eval kit added (PA#3, T1.1)
+
+Tool: Claude Code.
+Asked for: adding the class eval (`eval.mjs`, the dev set and its fixtures) to the repository, unchanged.
+Kept: `eval/` copied **whole and unchanged** from the product owners' repository (`DuyITLOR/ai-travel-planner`, commit `b8b2dd5`, "add the class eval and dev set as published on 10 Dec 2026") with `git archive`. Each of the 15 files is byte-identical to that commit and to the lecturer's download (`travel-eval-2026-12-10.zip`). `eval/SHA256SUMS` (ours) lists them, and `eval/` is in `.prettierignore`, since `prettier --check` flags 9 of its files and `pnpm format` would rewrite them. ESLint runs only inside `apps/`, so it needs no change. On the published `data/`, `node eval/eval.mjs --data data --check-data` gives `PASS`.
+Changed: the kit was first unzipped as `travel-eval/` at the root. It now sits in `eval/`, the name both the product owners' repository and our plan use.
+Rejected: keeping a second copy of the dev set's `weather.json` next to the place data. `data/weather.json`, published by the product owners, is already byte-identical to it.
+By hand: downloading the kit, cloning the product owners' repository, the commit and the push.
