@@ -110,7 +110,7 @@ If a change touches a validator rule, its test changes **in its own commit first
 ### T1.6 · Weather from the data folder, in the kit's format (A)
 
 - The kit's format: `{"days": {"2026-12-14": {"holiday": null, "rain": [24 values, % per hour from 00:00]}}}`, at `<data>/weather.json`. Our `fileWeatherSource` reads Open-Meteo's hourly shape, so add a reader for this one (rain per hour, and the holiday name). The CLI uses only this source (criterion 5: "reads weather from the data folder, not from the live forecast"). The deployment keeps Open-Meteo and the committed holiday list (D9).
-- An hour missing inside the forecast window is invalid data in the eval (exit code 2): the reader refuses it too, naming the file and the hour.
+- The reader takes every file the eval accepts and gives every date the file has. It does not know a request's `asOf`, so the forecast window and the missing-hour check are T1.10's.
 - Rain-rule tests keep using fixed weather files, so they prove the rule whatever the live forecast says.
 
 ### T1.7 · Validator: the first leg of each day (A)
@@ -131,7 +131,8 @@ If a change touches a validator rule, its test changes **in its own commit first
 ### T1.10 · Rain only inside the forecast window of `asOf` (A)
 
 - The rain rule applies to dates from `asOf` to `asOf` + 6 (`asOf` is day 1). The dev weather has rows for Dec 21–22, outside the dev set's window (Dec 14–20). Keep the validator clock-free (A7): the CLI's weather source drops rows outside the window of the request's `asOf`. On the deployment, Open-Meteo's `forecast_days=7` already gives that window.
-- Test: a rainy hour on `asOf` + 7 refuses nothing.
+- An hour missing inside the window is invalid data in the eval (exit code 2, `loadRequests`): the agent command refuses it too, before any model call, naming the file, the request, the date and the hour. The range is the eval's: each requested date inside the window, from `hours.from` to `hours.to`.
+- Tests: a rainy hour on `asOf` + 7 refuses nothing; a missing hour inside the window stops the command, one outside it does not.
 
 ### T1.11 · Tool arguments in the eval's names (A, decision first)
 

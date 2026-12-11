@@ -110,7 +110,7 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 ### T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval (A)
 
 - Định dạng của bộ eval: `{"days": {"2026-12-14": {"holiday": null, "rain": [24 giá trị, % mỗi giờ từ 00:00]}}}`, ở `<data>/weather.json`. `fileWeatherSource` của ta đọc dạng theo giờ của Open-Meteo, nên thêm một bộ đọc cho dạng này (mưa theo giờ và tên ngày lễ). CLI chỉ dùng nguồn này (tiêu chí 5: "reads weather from the data folder, not from the live forecast"). Deployment giữ Open-Meteo và danh sách ngày lễ đã commit (D9).
-- Thiếu một giờ trong cửa sổ dự báo là dữ liệu sai với eval (mã thoát 2): bộ đọc cũng từ chối, ghi tên file và giờ đó.
+- Bộ đọc nhận mọi file mà eval chấp nhận và trả về mọi ngày có trong file. Nó không biết `asOf` của request, nên cửa sổ dự báo và việc kiểm tra giờ bị thiếu thuộc T1.10.
 - Test quy tắc mưa vẫn dùng file thời tiết cố định, nên chứng minh được quy tắc dù dự báo trực tiếp nói gì.
 
 ### T1.7 · Validator: chặng đầu của mỗi ngày (A)
@@ -131,7 +131,8 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 ### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A)
 
 - Quy tắc mưa áp dụng cho các ngày từ `asOf` đến `asOf` + 6 (`asOf` là ngày 1). Thời tiết của dev set có dòng cho 21–22/12, ngoài cửa sổ của dev set (14–20/12). Giữ validator không có đồng hồ (A7): nguồn thời tiết của CLI bỏ các dòng nằm ngoài cửa sổ theo `asOf` của request. Trên deployment, `forecast_days=7` của Open-Meteo đã cho đúng cửa sổ đó.
-- Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì.
+- Thiếu một giờ trong cửa sổ là dữ liệu sai với eval (mã thoát 2, `loadRequests`): lệnh agent cũng từ chối, trước mọi lời gọi model, ghi tên file, request, ngày và giờ đó. Phạm vi theo eval: mỗi ngày được yêu cầu nằm trong cửa sổ, từ `hours.from` đến `hours.to`.
+- Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì; thiếu một giờ trong cửa sổ thì lệnh dừng, ngoài cửa sổ thì không.
 
 ### T1.11 · Tham số tool theo tên của eval (A, quyết định trước)
 
