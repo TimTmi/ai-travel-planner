@@ -121,6 +121,13 @@ describe('BUILD_SYSTEM', () => {
     expect(planOfCalls(BUILD_SYSTEM).filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
   });
 
+  it('asks for compute_cost, then validate_plan, before the answer (brief §3 step 5)', () => {
+    const plan = planOfCalls(BUILD_SYSTEM);
+    expect(plan).toContain('compute_cost');
+    expect(plan.indexOf('compute_cost')).toBeLessThan(plan.indexOf('validate_plan'));
+    expect(BUILD_SYSTEM).not.toMatch(/optional/i);
+  });
+
   it('mentions get_menu’s `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
