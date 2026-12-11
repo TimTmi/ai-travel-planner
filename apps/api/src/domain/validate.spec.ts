@@ -1006,6 +1006,65 @@ describe('validate', () => {
       ]);
     });
 
+    // Guards: rules 6 and 7 run at every stop of a known place, whatever else is wrong with it.
+    const noTicket = (stopIndex: number, member: 'm1' | 'm2', placeId: string) => ({
+      rule: 'missing-ticket',
+      stopIndex,
+      member,
+      detail: `${member} has no ticket for ${placeId}`,
+    });
+
+    it('reports every member of a stop whose items are {}, the likeliest empty answer', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', {})], two)).toEqual([
+        noItem(0, 'm1', 'p128'),
+        noItem(0, 'm2', 'p128'),
+      ]);
+    });
+
+    it('reports a member with nothing at two stops once at each', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', {}),
+        stop('p128', SAT, '10:00', '11:00', { m1: [] }),
+      ];
+      expect(check(stops)).toEqual([noItem(0, 'm1', 'p128'), noItem(1, 'm1', 'p128')]);
+    });
+
+    it('checks a closed stop too: p002 on a Monday with nothing is closed, missing-ticket and no-item', () => {
+      expect(check([stop('p002', MON, '09:00', '10:00', {})])).toEqual([
+        { rule: 'closed', stopIndex: 0, detail: 'p002 is closed on Mon' },
+        noTicket(0, 'm1', 'p002'),
+        noItem(0, 'm1', 'p002'),
+      ]);
+    });
+
+    it('checks an outdoor stop in the rain too: p037 with nothing is rain, missing-ticket and no-item', () => {
+      const weather: HourlyWeather[] = [{ date: NEW_YEAR, hour: 14, rainChancePct: 80 }];
+      expect(check([stop('p037', NEW_YEAR, '14:30', '15:10', {})], { weather })).toEqual([
+        { rule: 'rain', stopIndex: 0, detail: 'p037 is outdoor; 2027-01-01 14:00 has 80% rain' },
+        noTicket(0, 'm1', 'p037'),
+        noItem(0, 'm1', 'p037'),
+      ]);
+    });
+
+    it('checks the stops after an invented place: p999, then p001 with nothing', () => {
+      const stops = [
+        stop('p999', SAT, '08:00', '09:00', {}),
+        stop('p001', SAT, '10:00', '11:00', {}),
+      ];
+      expect(check(stops)).toEqual([
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+        noTicket(1, 'm1', 'p001'),
+        noItem(1, 'm1', 'p001'),
+      ]);
+    });
+
+    it('checks a stop past 24:00: p053 from 24:00 Saturday with nothing', () => {
+      expect(check([stop('p053', SAT, '24:00', '24:30', { m1: [] })])).toEqual([
+        noTicket(0, 'm1', 'p053'),
+        noItem(0, 'm1', 'p053'),
+      ]);
+    });
+
     it('does not check a member who joined after the run, nor a label outside it', () => {
       const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] })];
       expect(check(stops, { labels: ['m1'], capsVnd: [null, 500000] })).toEqual([]);
