@@ -42,7 +42,10 @@ const p128 = {
   items: { m1: ['p128-m1'], m2: ['p128-m3'] },
 };
 
-/** m2 has no ticket at p001, p128 was removed, p037 is pinned, p016 ends after 22:00 in rain. */
+/**
+ * m2 has no item at p001 (so no ticket either), p128 was removed, p037 is pinned, p016 ends after
+ * 22:00 in rain.
+ */
 const broken = {
   stops: [
     { ...p001, items: { m1: ['p001-m1'] } },
@@ -85,6 +88,7 @@ describe('validate_plan', () => {
     expect(expected.map((v) => v.rule)).toEqual([
       'rain',
       'missing-ticket',
+      'no-item',
       'pin-missing',
       'removed-present',
       'outside-request',
@@ -96,7 +100,7 @@ describe('validate_plan', () => {
     const invented = {
       stops: [
         { ...p001, placeId: 'p999' },
-        { ...p128, items: { m1: ['x'] } },
+        { ...p128, items: { ...p128.items, m1: ['p128-m1', 'x'] } },
       ],
     };
     expect(await resultOf(tool, invented)).toMatchObject({
@@ -180,7 +184,7 @@ describe('validate_plan', () => {
       violations: unknown[];
     };
     expect(draft.warning?.limit).toBe('repair-rounds');
-    expect(draft.violations).toHaveLength(5);
+    expect(draft.violations).toHaveLength(6);
     expect(told.violations).toEqual(draft.violations);
   });
 

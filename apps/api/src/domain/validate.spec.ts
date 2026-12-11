@@ -84,7 +84,10 @@ describe('validate', () => {
 
     it('reports each bad item once per member, ordered by stop, then member number, then item', () => {
       const stops = [
-        stop('p128', SAT, '08:00', '09:00', { m10: ['p128-m8'], m2: ['p128-m7'] }),
+        stop('p128', SAT, '08:00', '09:00', {
+          m10: ['p128-m1', 'p128-m8'],
+          m2: ['p128-m1', 'p128-m7'],
+        }),
         stop('p001', SAT, '09:30', '11:00', {
           m2: ['p001-m3', 'p001-m9'],
           m10: ['p001-m1', 'p001-m7', 'p001-m8'],
@@ -102,7 +105,7 @@ describe('validate', () => {
     it('checks the stops after an invented place, keeping their own index', () => {
       const stops = [
         stop('p999', SAT, '08:00', '09:00', {}),
-        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m99'] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: ['p128-m1', 'p128-m99'] }),
       ];
       expect(check(stops)).toEqual([
         { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
@@ -127,7 +130,8 @@ describe('validate', () => {
     });
 
     it("does not check m9's items any further: an invented item under m9 is schema only", () => {
-      expect(check([stop('p128', SAT, '09:00', '10:00', { m9: ['p128-m99'] })])).toEqual([
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: ['p128-m99'] })];
+      expect(check(stops)).toEqual([
         { rule: 'schema', stopIndex: 0, member: 'm9', detail: 'm9 is not a member of this run' },
       ]);
     });
@@ -245,13 +249,21 @@ describe('validate', () => {
           sun: [{ opens: 1320, closes: 1560 }],
         },
       };
+      const tea: MenuItem = {
+        id: 'p500-m1',
+        placeId: 'p500',
+        name: 'Tea',
+        kind: 'drink',
+        priceVnd: 20000,
+      };
       const withPlace: ValidationContext['catalog'] = {
         get: (id) => (id === 'p500' ? sundayNight : catalog.get(id)),
-        item: (id) => catalog.item(id),
-        menu: (id) => catalog.menu(id),
+        item: (id) => (id === tea.id ? tea : catalog.item(id)),
+        menu: (id) => (id === 'p500' ? [tea] : catalog.menu(id)),
         travelMinutes: (from, to) => catalog.travelMinutes(from, to),
       };
-      expect(check([stop('p500', MON, '01:00', '03:00', {})], { catalog: withPlace })).toEqual([
+      const stops = [stop('p500', MON, '01:00', '03:00', { m1: ['p500-m1'] })];
+      expect(check(stops, { catalog: withPlace })).toEqual([
         {
           rule: 'closed',
           stopIndex: 0,
@@ -586,12 +598,13 @@ describe('validate', () => {
     });
 
     it('reports a member over both their own cap and the lowest cap once, against the lowest', () => {
-      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m5'], m2: [] })];
+      // m2's free student ticket (0 VND) is their item: m1 alone spends, 60,000 VND.
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'], m2: ['p001-m3'] })];
       expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [40000, 30000] })).toEqual([
         {
           rule: 'over-member-cap',
           member: 'm1',
-          detail: 'm1 spends 59000 VND, above lowest cap 30000 VND',
+          detail: 'm1 spends 60000 VND, above lowest cap 30000 VND',
         },
       ]);
     });
@@ -602,9 +615,10 @@ describe('validate', () => {
     });
 
     it('accepts a cap of 0 when the member spends nothing, and reports any spending above it', () => {
-      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })], { capsVnd: [0] })).toEqual(
-        [],
-      );
+      // Spending nothing is a 0 VND item: p016's free entry.
+      expect(
+        check([stop('p016', SAT, '09:00', '10:00', { m1: ['p016-m1'] })], { capsVnd: [0] }),
+      ).toEqual([]);
       expect(
         check([stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] })], { capsVnd: [0] }),
       ).toEqual([
@@ -824,10 +838,11 @@ describe('validate', () => {
   });
 
   describe('rule 6 (missing-ticket): at a ticketed place, every member of the run has a ticket', () => {
-    it('reports m2 with no item at p001 (ticketed 60,000)', () => {
+    it('reports m2 with no item at p001 (ticketed 60,000), and no-item too', () => {
       const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
       expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
         { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+        { rule: 'no-item', stopIndex: 0, member: 'm2', detail: 'm2 has no item at p001' },
       ]);
     });
 
@@ -835,6 +850,7 @@ describe('validate', () => {
       const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'], m2: [] })];
       expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
         { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+        { rule: 'no-item', stopIndex: 0, member: 'm2', detail: 'm2 has no item at p001' },
       ]);
     });
 
@@ -848,20 +864,25 @@ describe('validate', () => {
       expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m3'] })])).toEqual([]);
     });
 
-    it("does not count another place's ticket: p002's ticket at p001 is unknown-item and missing", () => {
+    it("does not count another place's ticket: p002's ticket at p001 is unknown-item, missing and no item", () => {
       expect(check([stop('p001', SAT, '09:00', '11:00', { m1: ['p002-m1'] })])).toEqual([
         { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p001 has no item p002-m1' },
         { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p001' },
+        { rule: 'no-item', stopIndex: 0, member: 'm1', detail: 'm1 has no item at p001' },
       ]);
     });
 
-    it('asks nothing at a place with no ticket price: p128 with no item', () => {
-      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })])).toEqual([]);
+    it('asks no ticket at a place with no ticket price: p128 with no item is no-item only', () => {
+      expect(check([stop('p128', SAT, '09:00', '10:00', { m1: [] })])).toEqual([
+        { rule: 'no-item', stopIndex: 0, member: 'm1', detail: 'm1 has no item at p128' },
+      ]);
     });
 
-    it('asks no ticket at a free place that sells a 0 VND ticket item: p016, nothing for m2', () => {
+    it('asks no ticket at a free place that sells a 0 VND ticket item: p016, nothing for m2 is no-item only', () => {
       const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
-      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([]);
+      expect(check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null] })).toEqual([
+        { rule: 'no-item', stopIndex: 0, member: 'm2', detail: 'm2 has no item at p016' },
+      ]);
     });
 
     it('does not check a member who joined after the run: they have no label', () => {
@@ -889,7 +910,7 @@ describe('validate', () => {
         travelMinutes: (from, to) => (from === to ? 0 : 10),
       };
 
-      it('accepts the service session as the entry, and reports a member with no item', () => {
+      it('accepts the service session as the entry, and reports a member with no item under both rules', () => {
         const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m1'] })];
         expect(
           check(stops, { labels: ['m1', 'm2'], capsVnd: [null, null], catalog: withWorkshop }),
@@ -900,6 +921,7 @@ describe('validate', () => {
             member: 'm2',
             detail: 'm2 has no ticket for p059',
           },
+          { rule: 'no-item', stopIndex: 0, member: 'm2', detail: 'm2 has no item at p059' },
         ]);
       });
 
@@ -907,6 +929,88 @@ describe('validate', () => {
         const stops = [stop('p059', SAT, '09:00', '11:00', { m1: ['p059-m2'] })];
         expect(check(stops, { catalog: withWorkshop })).toEqual([]);
       });
+    });
+  });
+
+  describe('rule 7 (no-item): every member of the run has an item at every stop (eval NO_ITEM)', () => {
+    const two: Partial<ValidationContext> = { labels: ['m1', 'm2'], capsVnd: [null, null] };
+    const noItem = (stopIndex: number, member: 'm1' | 'm2' | 'm3', placeId: string) => ({
+      rule: 'no-item',
+      stopIndex,
+      member,
+      detail: `${member} has no item at ${placeId}`,
+    });
+
+    it('reports a member with no item at a free sight: p016, whose entry is free', () => {
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'] })];
+      expect(check(stops, two)).toEqual([noItem(0, 'm2', 'p016')]);
+    });
+
+    it('accepts the free entry (0 VND) as the item: p016 for both', () => {
+      const stops = [stop('p016', SAT, '10:00', '11:00', { m1: ['p016-m1'], m2: ['p016-m1'] })];
+      expect(check(stops, two)).toEqual([]);
+    });
+
+    it('accepts a member with only a drink at a café: p128', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m2: ['p128-m3'] })];
+      expect(check(stops, two)).toEqual([]);
+    });
+
+    it('reports an empty list the same as no list', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m2: [] })];
+      expect(check(stops, two)).toEqual([noItem(0, 'm2', 'p128')]);
+    });
+
+    it('reports every member without an item, by member number, not only the first', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m2: ['p128-m1'] })];
+      expect(check(stops, { labels: ['m1', 'm2', 'm3'], capsVnd: [null, null, null] })).toEqual([
+        noItem(0, 'm1', 'p128'),
+        noItem(0, 'm3', 'p128'),
+      ]);
+    });
+
+    it('checks every stop: an item at the first does not cover the second', () => {
+      const stops = [
+        stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] }),
+        stop('p128', SAT, '10:00', '11:00', { m1: [] }),
+      ];
+      expect(check(stops)).toEqual([noItem(1, 'm1', 'p128')]);
+    });
+
+    it("does not count an invented item or another place's: unknown-item and no-item, at a free place too", () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m99', 'p001-m1'] })];
+      expect(check(stops)).toEqual([
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p128 has no item p128-m99' },
+        { rule: 'unknown-item', stopIndex: 0, member: 'm1', detail: 'p128 has no item p001-m1' },
+        noItem(0, 'm1', 'p128'),
+      ]);
+    });
+
+    it('reports a member with no item at a ticketed place under both rules: missing-ticket, then no-item', () => {
+      const stops = [stop('p001', SAT, '09:00', '11:00', { m1: ['p001-m1'] })];
+      expect(check(stops, two)).toEqual([
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm2', detail: 'm2 has no ticket for p001' },
+        noItem(0, 'm2', 'p001'),
+      ]);
+    });
+
+    it('does not check a stop at an invented place: unknown-place is its only violation', () => {
+      expect(check([stop('p999', SAT, '09:00', '10:00', { m1: [] })])).toEqual([
+        { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+      ]);
+    });
+
+    it('checks a place that is not a candidate too (T1.9 refuses it): p902 sells nothing', () => {
+      expect(check([stop('p902', SAT, '09:00', '10:00', { m1: [] })])).toEqual([
+        noItem(0, 'm1', 'p902'),
+      ]);
+    });
+
+    it('does not check a member who joined after the run, nor a label outside it', () => {
+      const stops = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'] })];
+      expect(check(stops, { labels: ['m1'], capsVnd: [null, 500000] })).toEqual([]);
+      const outside = [stop('p128', SAT, '09:00', '10:00', { m1: ['p128-m1'], m9: [] })];
+      expect(check(outside).map((v) => v.rule)).toEqual(['schema']);
     });
   });
 
@@ -940,7 +1044,7 @@ describe('validate', () => {
 
     it('refuses an invented item: unknown-item', () => {
       const stops = day();
-      stops[1] = { ...stops[1]!, items: { m1: ['p128-m42'], m2: ['p128-m3'] } };
+      stops[1] = { ...stops[1]!, items: { m1: ['p128-m1', 'p128-m42'], m2: ['p128-m3'] } };
       expect(rules(stops)).toEqual(['unknown-item']);
     });
 
@@ -1149,7 +1253,7 @@ describe('weatherDates (the rows rule 5 reads for a draft)', () => {
   });
 });
 
-describe('entryNeeded (rule 6, and get_menu’s entry)', () => {
+describe('entryNeeded (rules 6 and 7, and get_menu’s entry)', () => {
   it('asks for a ticket item at a ticketed place that sells one', () => {
     expect(entryNeeded({ ticketPriceVnd: 60000 }, [{ kind: 'food' }, { kind: 'ticket' }])).toBe(
       'ticket',
@@ -1160,8 +1264,8 @@ describe('entryNeeded (rule 6, and get_menu’s entry)', () => {
     expect(entryNeeded({ ticketPriceVnd: 250000 }, [{ kind: 'service' }])).toBe('any-item');
   });
 
-  it('asks for nothing at a free place, even one that sells ticket items', () => {
-    expect(entryNeeded({ ticketPriceVnd: 0 }, [{ kind: 'ticket' }])).toBe('none');
-    expect(entryNeeded({ ticketPriceVnd: 0 }, [])).toBe('none');
+  it('asks for any item at a free place, even one that sells ticket items (rule 7)', () => {
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [{ kind: 'ticket' }])).toBe('any-item');
+    expect(entryNeeded({ ticketPriceVnd: 0 }, [])).toBe('any-item');
   });
 });
