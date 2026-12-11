@@ -16,6 +16,7 @@ import {
   assertNoSecret,
   checkSmokeFiles,
   chooseConfirmation,
+  finishSmoke,
   formatReport,
   runSmoke,
   smokeOutPath,
@@ -29,7 +30,7 @@ import {
 const API_DIR = resolve(__dirname, '../../..');
 const KEY = 'test-key-test-key-test-key-0001';
 
-/** The fixture's places: p001 and p002 ticketed, p016 free; New Year's Day, rain at 14:00–16:00. */
+/** The fixture's places: p001 and p002 ticketed, p016 free; New Year's Day, rain at 14:00–17:00. */
 const REQUEST: PlanRequest = {
   dates: ['2027-01-01'],
   dayStart: '13:00',
@@ -182,6 +183,7 @@ describe('runSmoke and formatReport', () => {
       ]),
     );
     expect(result.draft?.violations.map((v) => v.rule)).toEqual(['missing-ticket']);
+    expect(smokeTrace(result).draft?.violations).toEqual(result.draft!.violations);
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}warning: repair-rounds: /));
     expect(lines).not.toContain('  violations: none');
   });
@@ -252,6 +254,55 @@ describe('assertNoSecret', () => {
   });
 });
 
+describe('finishSmoke', () => {
+  function writes() {
+    const written: { path: string; text: string }[] = [];
+    return { written, write: (path: string, text: string) => written.push({ path, text }) };
+  }
+
+  it('writes the trace, prints the report with its path, and exits 0 after a finished run', async () => {
+    const model = new FakeModel([answer(1, PROPOSAL), answer(2, stop(['p001-m1']))]);
+    const result = await runSmoke(deps(model), 'ordinary', REQUEST);
+    const { written, write } = writes();
+
+    const done = finishSmoke(result, '/home/someone/smoke/run.json', KEY, write);
+
+    expect(done.exitCode).toBe(0);
+    expect(done.report).toBe(`${formatReport(result)}\n\ntrace: /home/someone/smoke/run.json`);
+    expect(written).toEqual([
+      { path: '/home/someone/smoke/run.json', text: JSON.stringify(smokeTrace(result), null, 2) },
+    ]);
+  });
+
+  it('exits 1 when a stage failed, after writing what it did', async () => {
+    const model = new FakeModel([
+      () => {
+        throw new ModelError('http', 'The model service answered HTTP 401', { status: 401 });
+      },
+    ]);
+    const result = await runSmoke(deps(model), 'ordinary', REQUEST);
+    const { written, write } = writes();
+
+    expect(finishSmoke(result, '/out.json', KEY, write).exitCode).toBe(1);
+    expect(written).toHaveLength(1);
+  });
+
+  it('writes nothing when only the trace holds the key', async () => {
+    const long = `{"note":"${'a'.repeat(250)}${KEY}"}`;
+    const model = new FakeModel([
+      tools(1, ['get_profile', long]),
+      answer(2, PROPOSAL),
+      answer(3, stop(['p001-m1'])),
+    ]);
+    const result = await runSmoke(deps(model), 'ordinary', REQUEST);
+    const { written, write } = writes();
+
+    expect(formatReport(result)).not.toContain(KEY);
+    expect(() => finishSmoke(result, '/out.json', KEY, write)).toThrow(/API key/);
+    expect(written).toEqual([]);
+  });
+});
+
 describe('chooseConfirmation', () => {
   const catalog = fixtureCatalog();
   const candidates = (...totals: [string, number][]) => ({
@@ -306,7 +357,9 @@ describe('the script’s files', () => {
 
   it('stops with the missing paths and where to run from, elsewhere', () => {
     const paths = smokePaths(tmpdir());
-    expect(() => checkSmokeFiles(paths)).toThrow(resolve(paths.dataDir, 'places.json'));
+    for (const file of ['places.json', 'menu_items.json', 'travel_time_matrix.json']) {
+      expect(() => checkSmokeFiles(paths)).toThrow(resolve(paths.dataDir, file));
+    }
     expect(() => checkSmokeFiles(paths)).toThrow('Run the smoke script from apps/api.');
   });
 

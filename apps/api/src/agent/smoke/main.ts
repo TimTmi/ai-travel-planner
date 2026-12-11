@@ -7,13 +7,11 @@ import { fileWeatherSource } from '../../weather/file-weather-source';
 import { systemClock } from '../run-clock';
 import {
   SMOKE_NAMES,
-  assertNoSecret,
   checkSmokeFiles,
-  formatReport,
+  finishSmoke,
   runSmoke,
   smokeOutPath,
   smokePaths,
-  smokeTrace,
   type SmokeName,
 } from './smoke-run';
 
@@ -35,14 +33,13 @@ async function main(): Promise<void> {
 
   const result = await runSmoke({ model, catalog, weather, clock: systemClock }, name as SmokeName);
   const out = smokeOutPath(name as SmokeName, homedir(), new Date());
-  const report = `${formatReport(result)}\n\ntrace: ${out}`;
-  const trace = JSON.stringify(smokeTrace(result), null, 2);
   const secret = process.env.FIREWORKS_API_KEY?.trim();
-  assertNoSecret(report, secret);
-  assertNoSecret(trace, secret);
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, trace);
+  const { report, exitCode } = finishSmoke(result, out, secret, (path, text) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  });
   console.log(report);
+  process.exitCode = exitCode;
 }
 
 main().catch((error: unknown) => {

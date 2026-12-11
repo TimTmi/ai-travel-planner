@@ -39,8 +39,8 @@ const MEMBERS: MemberBudget[] = [
 ];
 
 /**
- * 2027-01-01 is a Friday and a public holiday, with 80% rain at 14:00–16:00 in the fixture's
- * weather. The ordinary day decides the verdict; the long day, past midnight, is reported apart.
+ * 2027-01-01 is a Friday and a public holiday, with 80% rain at 14:00–17:00 (hours 14, 15 and 16)
+ * in the fixture's weather. The ordinary day decides the verdict; the long day, past midnight, is reported apart.
  */
 export const SMOKE_REQUESTS: Record<SmokeName, PlanRequest> = {
   ordinary: {
@@ -94,6 +94,24 @@ export function checkSmokeFiles(paths: ReturnType<typeof smokePaths>): void {
 export function smokeOutPath(name: SmokeName, home: string, at: Date): string {
   const time = at.toISOString().slice(0, 19).replaceAll(':', '-');
   return join(home, 'smoke', `${name}-${time}.json`);
+}
+
+/**
+ * The run's output: the report to print and the trace, written to `out` by `write`. Both are checked
+ * for the key before anything is written. The exit code is 1 when a stage failed.
+ */
+export function finishSmoke(
+  result: SmokeResult,
+  out: string,
+  secret: string | undefined,
+  write: (path: string, text: string) => void,
+): { report: string; exitCode: 0 | 1 } {
+  const report = `${formatReport(result)}\n\ntrace: ${out}`;
+  const trace = JSON.stringify(smokeTrace(result), null, 2);
+  assertNoSecret(report, secret);
+  assertNoSecret(trace, secret);
+  write(out, trace);
+  return { report, exitCode: result.failure ? 1 : 0 };
 }
 
 /** Refuses output that holds the key. The client never gives it out; this is the last guard. */
