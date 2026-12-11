@@ -12,7 +12,7 @@ import { WeatherError, type WeatherSource } from './weather-source';
 // The data folder's weather.json is in the eval kit's format instead (file-weather-source.ts).
 
 /**
- * Hourly chance of rain for Ho Chi Minh City (the fixture's point), in Vietnam time, from 00:00
+ * Hourly chance of rain for central Ho Chi Minh City (10.78, 106.7), in Vietnam time, from 00:00
  * today for 7 days (168 hours). No `past_days`, and no key: Open-Meteo's free API needs none.
  */
 export const OPEN_METEO_URL =

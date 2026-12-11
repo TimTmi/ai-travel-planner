@@ -7,9 +7,10 @@ import type { WeatherSource } from './weather-source';
 /**
  * The eval kit's weather.json (eval/README.md, "weather.json"), the one in the data folder:
  * `{"days": {"2026-12-14": {"holiday": null, "rain": [24 values]}}}`, the chance of rain in percent
- * for each hour from 00:00, Vietnam time. null is an hour with no forecast. Other fields (the kit's
- * `source`, `timezone`, `downloadedOn`) are ignored, as the eval ignores them. The eval never reads
- * `holiday` either, so a file it accepts is never refused for it: anything but a name is no holiday.
+ * for each hour from 00:00, Vietnam time. null is an hour with no forecast. Other fields (the
+ * kit's `source`, `timezone`, `downloadedOn`) are ignored, as the eval ignores them. The eval never
+ * reads `holiday` either, so a file it accepts is never refused for it: anything but a name is no
+ * holiday.
  */
 const kitWeather = z.object({
   days: z.record(
@@ -23,8 +24,10 @@ const kitWeather = z.object({
 
 /**
  * Weather from the data folder's weather.json, for tests and the agent command (CLI), which must
- * never read the live forecast, nor the committed holiday list. The file is read and checked when the source is built, so a missing
- * or malformed file stops the command at once, naming the file and where it is wrong.
+ * never read the live forecast, nor the committed holiday list. The file is read and checked when
+ * the source is built, so a missing or malformed file stops the command at once, naming the file
+ * and where it is wrong. It answers every date it has: limiting rule 5 to the forecast window of a
+ * request's `asOf` is the agent command's job (T1.10).
  */
 export function fileWeatherSource(path: string): WeatherSource {
   let json: unknown;

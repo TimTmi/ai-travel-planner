@@ -3,9 +3,9 @@ import { FakeClock } from '../../test/helpers/fake-clock';
 import { OPEN_METEO_URL, OpenMeteoWeatherSource, parseOpenMeteoHourly } from './open-meteo';
 import { WeatherError } from './weather-source';
 
-// The reader of Open-Meteo's hourly answer, which the live source reads the service's reply with. The live source
-// gets a fake fetch in every test: no test reaches Open-Meteo, and the global fetch fails
-// (test/helpers/no-network.ts).
+// The reader of Open-Meteo's hourly answer, which the live source reads the service's reply with.
+// The live source gets a fake fetch in every test: no test reaches Open-Meteo, and the global fetch
+// fails (test/helpers/no-network.ts).
 
 function answer(overrides: Record<string, unknown> = {}, hourly?: Record<string, unknown>) {
   return {

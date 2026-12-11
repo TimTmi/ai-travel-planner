@@ -7,7 +7,8 @@ import { readWeather } from './read-weather';
 // get_weather: the chance of rain the validator's rain rule will read, for the run's own dates (and
 // the next date's early hours when the day ends past 24:00): no arguments, so the model cannot ask
 // for dates it made up. One row of 24 numbers per date keeps 7 days short. It also names the public
-// holidays among those dates, as the weather source has them (D9, T1.6), which the agent may mention but which change no hours.
+// holidays among those dates, as the weather source has them (D9, T1.6), which the agent may
+// mention but which change no hours.
 
 export function getWeatherTool(weather: WeatherSource) {
   return defineTool({
