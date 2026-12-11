@@ -1,22 +1,61 @@
 import type { PlanRequest } from '../domain/types';
-import type { BuildInput } from './agent-service';
+import { TIMES_OF_DAY, type BuildInput } from './agent-service';
+import { LIMITS } from './limits';
+import { MAX_CANDIDATES, MIN_CANDIDATES } from './proposal.schema';
 
-// Placeholder prompts: A9 writes the real ones after the smoke run. Everything here is built from
-// the request (member labels m1, m2, …, their caps and interests, dates, hours, the start) and the
-// model's own stage-1 answer: never a name, an email or an account id. Each field is copied by
-// name, so whatever else the objects carry (a database row's ids, a member's email) never reaches
-// the model. Place data reaches the model only through the tools. The run log stores every message
-// sent (AgentTrace.prompts).
+// The prompts of the two stages (A9). Everything here is built from the request (member labels
+// m1, m2, …, their caps and interests, dates, hours, the start) and the model's own stage-1 answer:
+// never a name, an email or an account id. Each field is copied by name, so whatever else the
+// objects carry (a database row's ids, a member's email) never reaches the model. Place data
+// reaches the model only through the tools, whose descriptions say how to call them: the prompts
+// give the plan of calls, not the arguments again. Code checks every answer and computes every
+// cost, so no prompt asks the model for a number of money. The run log stores every message sent
+// (AgentTrace.prompts).
+
+/** Fixed rules (AGENTS.md) both prompts state: place data only from the tools, no money. */
+export const TOOLS_ONLY =
+  'The tools are the only source of place data: use what they return and nothing else you know.';
+export const NO_MONEY = 'Never state a price, a cost or a total: code computes every cost.';
+
+/** The tool calls stage 1 is asked to keep to, so stage 2 has enough of the run's limit left. */
+export const PROPOSE_TOOL_CALLS = 5;
+
+/** The shape of stage 1's answer, shown to the model. A placeholder id, so it is never copied. */
+const PROPOSAL_EXAMPLE = {
+  candidates: [
+    {
+      placeId: 'p000',
+      scores: [
+        { member: 'm1', score: 8, reason: 'A history museum, and m1 likes history.' },
+        { member: 'm2', score: 3, reason: 'No food or nightlife here, which m2 likes.' },
+      ],
+    },
+  ],
+  frame: [{ date: '2026-12-12', timeOfDay: 'afternoon', placeIds: ['p000'] }],
+};
 
 export const PROPOSE_SYSTEM = [
-  'You help a group plan a day out in Ho Chi Minh City. Members are labelled m1, m2, and so on.',
-  'Use the tools to find places that suit the members. Propose 8 to 12 candidate places that can be',
-  'scheduled, score each from 0 to 10 for every member with one sentence of reasoning based only on',
-  'what the tools returned, and sketch the frame of the day.',
-  'When you are done, answer with JSON only, and no tool call:',
-  '{"candidates":[{"placeId":"p001","scores":[{"member":"m1","score":8,"reason":"..."}]}],',
-  '"frame":[{"date":"YYYY-MM-DD","timeOfDay":"morning","placeIds":["p001"]}]}',
-  'timeOfDay is one of morning, midday, afternoon, evening, night.',
+  'You plan a group day out in Ho Chi Minh City. This is stage 1 of 2: you choose candidate',
+  'places and score them, the user keeps, pins or removes them, then stage 2 builds the schedule.',
+  'Members are labelled m1, m2, and so on. The request gives their interests and caps, the dates,',
+  'the hours of the day and the start.',
+  '',
+  TOOLS_ONLY,
+  `The run has ${LIMITS.toolCalls} tool calls for both stages. Use at most ${PROPOSE_TOOL_CALLS} here, for example:`,
+  '- get_profile once, for the places each member has already visited;',
+  '- search_places with openDuring set to the hours of the day, and the members’ interests, rather',
+  '  than many narrow searches;',
+  '- get_weather once, to keep outdoor places away from rainy hours.',
+  '',
+  `Propose ${MIN_CANDIDATES} to ${MAX_CANDIDATES} places from the search results. Score each from 0 to 10 for every member,`,
+  'by how well it suits that member’s interests, with one sentence of reasoning based only on what',
+  'the tools returned (category, interests, hours, indoor or outdoor, price level).',
+  NO_MONEY,
+  'Then sketch the frame of the day: for each date and time of day, the candidates that fit there.',
+  `timeOfDay is one of ${TIMES_OF_DAY.join(', ')}.`,
+  '',
+  'When you are done, answer with this JSON only, with no tool call and no other text:',
+  JSON.stringify(PROPOSAL_EXAMPLE),
 ].join('\n');
 
 export const BUILD_SYSTEM = [
