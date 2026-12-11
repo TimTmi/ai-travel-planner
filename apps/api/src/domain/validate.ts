@@ -36,7 +36,7 @@ export interface ValidationContext {
    */
   capsVnd: readonly (number | null)[];
   groupTotalVnd: number;
-  catalog: Pick<PlaceCatalog, 'get' | 'item' | 'menu' | 'travelMinutes'>;
+  catalog: Pick<PlaceCatalog, 'get' | 'item' | 'menu' | 'travelMinutes' | 'isCandidate'>;
   /**
    * Chance of rain by hour, from the weather source (A7). Only hours with a row are checked, so the
    * rows given are the forecast window: Open-Meteo's 7 days live; in the CLI, the data folder's
@@ -51,7 +51,7 @@ export interface ValidationContext {
   dayStart: string;
 }
 
-/** Every violation of the seven rules and the label check, in a fixed order (see `byOrder`). */
+/** Every violation of the eight rules and the label check, in a fixed order (see `byOrder`). */
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
   const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
@@ -76,6 +76,15 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     if (!place) {
       violations.push({ rule: 'unknown-place', stopIndex, detail: `no place ${stop.placeId}` });
       return;
+    }
+    // Rule 8 (the eval's PLACE_NOT_CANDIDATE). The stop's other rules still run, as the eval still
+    // checks CLOSED and RAIN there: p901 (no opening period) is closed too, p902 (no menu) no-item.
+    if (!ctx.catalog.isCandidate(place)) {
+      violations.push({
+        rule: 'not-candidate',
+        stopIndex,
+        detail: `${place.id} is not a candidate: no opening period or no menu item`,
+      });
     }
     for (const member of ctx.labels) {
       for (const itemId of stop.items[member] ?? []) {
@@ -223,10 +232,15 @@ export function checkPins(
 }
 
 /**
- * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A draft
- * with no stop, or a stop outside the dates and hours asked for, sends the agent into a repair
- * round: validate() alone accepts both. A stop past midnight is written on the day it belongs to
- * ("25:00"), so every stop is compared with the same dayStart–dayEnd.
+ * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A date
+ * of the request with no stop (the eval's EMPTY_DAY), or a stop outside the dates and hours asked
+ * for, sends the agent into a repair round: validate() alone accepts both. A draft with no stop at
+ * all is one no-stops, whatever the number of dates. A stop past midnight is written on the day it
+ * belongs to ("25:00"), so every stop is compared with the same dayStart–dayEnd.
+ *
+ * A date has a stop when a stop on it starts before 24:00. A stop from 24:00 is the evening's
+ * here, but the eval reads it on the next date (the CLI moves it there), so it fills neither:
+ * never looser than the eval, and one evening's late stop never stands in for the next day.
  */
 export function checkRequest(
   schedule: Schedule,
@@ -235,10 +249,15 @@ export function checkRequest(
   if (schedule.stops.length === 0) {
     return [{ rule: 'no-stops', detail: 'the schedule has no stop' }];
   }
+  const filled = new Set(
+    schedule.stops.filter((stop) => stop.start < DAY).map((stop) => stop.date),
+  );
+  const violations: Violation[] = request.dates
+    .filter((date) => !filled.has(date))
+    .map((date) => ({ rule: 'no-stops', detail: `no stop on ${date} before 24:00` }));
   const dates = new Set(request.dates);
   const dayStart = parseClock(request.dayStart);
   const dayEnd = parseClock(request.dayEnd);
-  const violations: Violation[] = [];
   schedule.stops.forEach((stop, stopIndex) => {
     let detail: string | undefined;
     if (!dates.has(stop.date)) {

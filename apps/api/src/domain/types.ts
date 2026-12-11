@@ -153,6 +153,7 @@ export interface CostSummary {
 export const VIOLATION_RULES = [
   'schema',
   'unknown-place',
+  'not-candidate',
   'unknown-item',
   'closed',
   'travel-time',
