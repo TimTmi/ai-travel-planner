@@ -763,3 +763,52 @@ Changed: the user asked whether part D's wording could hurt before it was added.
 Rejected: dropping unknown keys in the schemas instead of the wording (it would weaken a check); a test matching part D's sentence (a wording check, of the kind the A9 entry keeps few); a fix for the empty afternoon (no rule asks for it).
 By hand: the two long runs, the decision to add part D, the commits and the pushes. CI not checked by the assistant (`gh` is off limits under the no-network rule).
 Still to do, for T2.4: the fourth run's long day ends at 19:30 with 12:45–18:00 empty, four stops for 09:00–25:00. No rule asks a day to be filled, so this is quality, for the eval to judge. The reasons spoke of rain at 13:00–17:00, where the fixture has 80% at 14:00–16:00 and 40% at 13:00 and 17:00: cautious, and in reasons only.
+
+## 2026-12-11 — PA#3 A9 review and fixes
+
+Tool: Claude Code.
+Asked for: a second agent reviewed A9 read-only from a handoff prompt the assistant wrote: 14 findings, and 28 wrong versions of its own, of which 15 passed every test. The user passed the review on and decided: follow the brief's step 5 for `compute_cost`, widen `NO_MONEY`, keep `get_profile`; and, after the first runs below, a firmer stage 2 line and a district enum, as the assistant proposed. Then the fixes, one part per commit with its test and wrong versions, and four runs by the user.
+Kept: five commits.
+
+- `198a21e`, the smoke run's exit code (finding 2). A failed stage exited 0. `finishSmoke` in `smoke-run.ts` now builds the report and the trace, checks both for the key, writes the trace, and returns exit code 1 when a stage failed; `main.ts` only wires it to the file system and sets `process.exitCode`. New tests: a finished run (written trace, report with its path, 0), a 401 (1, trace still written), and a key only the trace holds (past the report's 200-character cut: nothing written). Stronger tests: the missing-files error names all three data files, and the trace keeps the violations (findings 6, M16, M17, M18, M28). The rain comments say 14:00–17:00.
+- `46abf36`, the prompt spec (findings 3, 4, 5, 10, 12, 13). `NO_MONEY` is now "Never state an amount of money, such as a price, a cost, a cap or a total: code computes every cost." (a reason had said "strains m2's 350000 cap"). `TOOLS_ONLY`, `NO_MONEY` and `REGULAR_TICKET` are pinned word for word, the one exception to checking structure, so changing a fixed rule takes a visible test edit. Each first word of a prompt's plan of calls must be a tool, so a camelCase name no longer passes. Stage 1's budget must be less than half the run's. The clamp has a test (13 calls give 0 left). The `entry` and weather test is renamed: it checks presence, not meaning.
+- `4ce1620`, step 5 (finding 1). Stage 2's plan of calls asks for `compute_cost`, then `validate_plan`, before the answer, and the "optional" sentence is gone; a test requires both in the plan, in that order, and no "optional".
+- `7273792`, after the ordinary run answered without either call (below): the line "Answer only after compute_cost and validate_plan on this schedule, unless no calls are left." just above the answer instruction, with a test that it stays there.
+- `a677fd3`, `search_places`' district. It was a free string matched exactly, and both runs after `4ce1620` passed a guessed district (`"Ho Chi Minh City"`, `"District 1"`; the data writes `Quận 1`) and got no place. `district` is now an enum of the candidates' districts as the data writes them (`candidateDistricts`, 20 in `data/`), shown in the JSON Schema; a guess is refused naming the choices. The expectation that `{ district: 'Nowhere' }` returns no place is removed on purpose: such a district is now refused, which the new test checks with `District 4`. A district with no candidate is not offered.
+
+621 unit tests (8 new); `tsc`, ESLint and Prettier clean at every commit.
+
+**Corrections to the A9 entries**, from the review:
+
+- The before/after table (A9 entry): the "before" runs had neither part A nor part B, so the columns differ in both. The time result is still mostly part B's (the ordinary stage 1 answer fell from 5,435 to 1,323 output tokens), but read the columns as "before parts A and B" and "after" (finding 7).
+- The rain: the fixture has 80% at hours 14, 15 and 16 and 40% at 13 and 17, so by `validate.ts`'s own convention the window is 14:00–17:00, not 14:00–16:00. The follow-up's "cautious" is wrong: the model's 13:00–17:00 is one hour early at the start only. The quoted `hoursNote` ("14:00-16:00") and the ordinary run's `rain` violation at `p017` 16:00 are the model misreading the end (finding 8).
+- Stage 2 is offered all seven tools, `search_places` included; the gap is that its prompt never plans for that call and `search_places` cannot look a place up by id, so stage 2 has no way to read the hours or the typical duration of the places it schedules. Both runs where `validate_plan` found a problem first found `closed` (finding 9).
+- "No call was repeated" holds within a stage: `get_weather` runs in both stages of every run. The empty afternoon is in every long run, not only the fourth, and every long run ends by 21:30 although the day ends at 25:00 (finding 11). Stage 1 once called `search_places {}` without interests (finding 14).
+- Stage 1 departs from the brief's step 1 (`get_profile`, `search_places`, `get_menu`): it calls `get_weather` where step 1 has `get_menu`, since D1 put `get_menu` in stage 2. Recorded, not changed (finding 1). `get_profile` is kept: it returns `visitedPlaceIds: []` until PA5, but runs in stage 1's first model turn with the other calls, so it costs a call and no time (finding 14).
+
+**The runs**, same requests as the A9 entry:
+
+| Run      | After     | Tool calls | Time   | Repairs | Step 5 in stage 2                                | Cost a member (code) |
+| -------- | --------- | ---------- | ------ | ------- | ------------------------------------------------ | -------------------- |
+| ordinary | `4ce1620` | 8          | 15.1 s | 0       | neither; `get_profile` instead                   | 320,000–345,000      |
+| long     | `4ce1620` | 9          | 17.4 s | 0       | `validate_plan`, then `compute_cost`             | 165,000              |
+| ordinary | `a677fd3` | 9          | 32.3 s | 0       | `compute_cost`, `validate_plan`, `validate_plan` | 140,000–165,000      |
+| long     | `a677fd3` | 8          | 15.8 s | 0       | `validate_plan`, then `compute_cost`             | 290,000–330,000      |
+
+No violation in any final draft. In the last ordinary run the model's first schedule cost each member 915,000 VND by `compute_cost`; `validate_plan` named `over-member-cap` for the lowest cap, 350,000; the model chose a cheaper item at `p006` and the second `validate_plan` was ok: the money loop ran on code's numbers only. No search after `a677fd3` passed a district.
+
+| Run      | After     | Stage 1 in / out | Stage 2 in / out | Run in / out   | Cost, no input cached |
+| -------- | --------- | ---------------- | ---------------- | -------------- | --------------------- |
+| ordinary | `4ce1620` | 10,324 / 1,290   | 10,879 / 825     | 21,203 / 2,115 | $0.0042               |
+| long     | `4ce1620` | 10,516 / 1,396   | 28,803 / 1,755   | 39,319 / 3,151 | $0.0075               |
+| ordinary | `a677fd3` | 7,546 / 1,307    | 33,942 / 4,512   | 41,488 / 5,819 | $0.0091               |
+| long     | `a677fd3` | 7,673 / 1,394    | 27,258 / 1,587   | 34,931 / 2,981 | $0.0067               |
+
+On the final prompts the two plans average 38,210 in and 4,400 out: $0.0079 a plan with no input cached, $0.0034 with all of it cached. The eight finished plans of A9 average $0.0069. Same prices and caveats as the A9 entry.
+Changed: (1) Wrong versions, each compiling and applied alone, with the A9 runner: 7 for the smoke run's output step, 9 for the prompt spec, 4 for step 5, 3 for the firmer line, 4 for the district enum, all caught; two did not compile at first or no longer matched the formatted code, and were rewritten. They cover the review's M01–M05, M11, M16–M18 and M28. The review's other passing versions (M07, M08, M09, M14, M15) are wording, untested by the A9 entry's decision. (2) The step 5 line was tried in the prompt before code: after it, both runs made both calls.
+Rejected: code running `compute_cost` and `validate_plan` when stage 2 answers without them, recorded as made by code: the prompt worked in both runs, and it stays the option if the eval shows skips. Keeping "optional" and noting the departure in the log. Districts of every place, not only candidates. A test of the order in which the model calls the two checks: the brief gives none, and two of the three runs that made both called `validate_plan` first.
+By hand: the review (a second agent), the decisions, the four runs, the commits and the pushes. CI not checked by the assistant (`gh` is off limits under the no-network rule). Still to do:
+
+- Step 5 rests on the prompt: one run in four skipped it. If the eval kit's runs skip it, code can make the calls (above).
+- Stage 2 cannot read the hours or the typical duration of the places it schedules (above): a `get_menu` that returns them, or an id filter on `search_places`, is a part for T2.4.
+- The last ordinary run took 32.3 s, the longest since `reasoning_effort: "low"`, with one 10.5 s turn of 2,123 output tokens, and used 9 of 12 calls.
