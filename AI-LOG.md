@@ -876,3 +876,12 @@ Kept: `apps/api/src/catalog/published-files.spec.ts`, in `pnpm test` (no network
 Changed: the first version read the regex groups as `match[1]`, which `noUncheckedIndexedAccess` types as `string | undefined`. Typecheck caught it; both groups are now checked before use.
 Rejected: hashing a fixed list of file names in the test itself. `SHA256SUMS` is already that list, and a second copy could drift from it.
 By hand: the commit and the push.
+
+## 2026-12-11 — PA#3 after plan checked against the eval kit
+
+Tool: Claude Code.
+Asked for: whether `docs/PAs/PA3/pa3-plan-after.md` is still up to date now that the eval kit is published, and an update of it and its Vietnamese copy.
+Kept: the plan's order and rules (T2.1 → T2.3 → T2.4, I1–I3, hand-in, honest reporting), with the parts the kit made out of date rewritten. T1.2 now holds what the assistant found by reading `eval/README.md` against our domain types, `validate.ts`, the seven tools and the agent: the request, plan and tool-log formats the agent command must map; the eval rules we lack or read differently (the first leg of each day from `startingPoint`, `NO_ITEM` at every stop, `EMPTY_DAY`, `PLACE_NOT_CANDIDATE` in the validator, the rain window from `asOf`); and tool arguments that differ in every tool, so every call would fail the eval's structure check (at least 80% from PA#4). New tasks T1.6–T1.11 cover them; T1.6 now reads the kit's own weather format (`days` → `rain[24]`, `holiday`), not Open-Meteo's. The status table shows that B6–B8 of the before plan are still open and that I1–I2 wait for them.
+Changed: the plan gave T1.2 "1 h, together", and earlier the same day the assistant suggested going from T1.2 straight to the weather and the agent command. Reading the kit showed validator rule changes, a weather reader and a tool-argument redesign before the command, so they became their own tasks. Since the eval requires `get_profile {member}`, which is the criterion 2 trap of a member id read from the model's arguments, T1.11 requires the label to resolve only inside the session's run, with a test.
+Rejected: renaming our API's rule codes to the eval's (the eval reads only the plans; PA3.md maps the names instead); checking the rain window in the validator (it stays clock-free, as A7 decided: the agent command's weather source drops rows outside the window). Updating the calendar and the feature freeze, left as they were.
+By hand: the decision on T1.11, the commit and the push.
