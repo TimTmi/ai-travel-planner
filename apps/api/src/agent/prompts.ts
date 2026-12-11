@@ -1,7 +1,8 @@
 import type { PlanRequest } from '../domain/types';
-import { TIMES_OF_DAY, type BuildInput } from './agent-service';
+import { TIMES_OF_DAY, type AgentUsage, type BuildInput } from './agent-service';
 import { LIMITS } from './limits';
 import { MAX_CANDIDATES, MIN_CANDIDATES } from './proposal.schema';
+import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 
 // The prompts of the two stages (A9). Everything here is built from the request (member labels
 // m1, m2, …, their caps and interests, dates, hours, the start) and the model's own stage-1 answer:
@@ -58,15 +59,66 @@ export const PROPOSE_SYSTEM = [
   JSON.stringify(PROPOSAL_EXAMPLE),
 ].join('\n');
 
+/**
+ * The product's choice (AI-LOG, A9 design): nothing says a member qualifies for a reduced or free
+ * ticket, so the regular one is chosen and the costs shown are cautious. Rule 6 accepts any ticket.
+ */
+export const REGULAR_TICKET =
+  'Choose the regular ticket, not a reduced or free one: nothing says a member qualifies for one.';
+
+/** The shape of stage 2's answer, shown to the model: a second stop running past midnight. */
+const SCHEDULE_EXAMPLE = {
+  stops: [
+    {
+      placeId: 'p000',
+      date: '2026-12-12',
+      start: '14:00',
+      end: '15:30',
+      items: { m1: ['p000-m1'], m2: ['p000-m1'] },
+    },
+    {
+      placeId: 'p999',
+      date: '2026-12-12',
+      start: '23:30',
+      end: '24:30',
+      items: { m1: ['p999-m2'], m2: ['p999-m3'] },
+    },
+  ],
+};
+
 export const BUILD_SYSTEM = [
-  'You build the schedule of a group day out in Ho Chi Minh City from the candidates the members kept.',
-  'Every pinned place must be in the schedule and no removed place may be. Stay within the dates and',
-  'the hours of the request, the opening hours, the travel times between stops and the budgets.',
-  'At a ticketed place, choose a ticket item for every member.',
-  'Code computes the cost and checks every answer you give, so compute_cost and validate_plan are',
-  'optional. Never state a price or a total: list item ids only.',
-  'When you are done, answer with JSON only, and no tool call:',
-  '{"stops":[{"placeId":"p001","date":"YYYY-MM-DD","start":"09:00","end":"10:30","items":{"m1":["p001-m1"]}}]}',
+  'You plan a group day out in Ho Chi Minh City. This is stage 2 of 2: you build the schedule from',
+  'the candidates the user kept. Every pinned place must be in it, and no removed place.',
+  '',
+  TOOLS_ONLY,
+  'This stage starts afresh: the tool results of stage 1 are not here, only your proposal. The',
+  'opening says how many tool calls are left. For example:',
+  '- get_menu once, with every place you may schedule;',
+  '- get_travel_time once, with the same places;',
+  '- get_weather once, if you schedule an outdoor place;',
+  '- validate_plan once on your schedule before you answer, if a call is left.',
+  'compute_cost and validate_plan are optional: code computes the cost and checks every answer.',
+  '',
+  'The schedule:',
+  '- every stop on a date of the request, within its dayStart and dayEnd, and within one opening',
+  '  period of the place (your frame says roughly when each place fits; validate_plan names a stop',
+  '  that is closed);',
+  '- times are HH:MM. A stop after midnight keeps the date of the evening it belongs to and runs',
+  '  past 24:00 (24:30 is 00:30 the next morning), never the next date;',
+  '- between two stops, at least the minutes get_travel_time gives from the first to the second;',
+  '- no outdoor stop in an hour whose chance of rain is above the limit get_weather gives;',
+  '- at each stop, the item ids each member has, from that place’s menu. Where get_menu’s `entry`',
+  '  is "ticket", every member has one ticket item; where it is "any-item", every member has one',
+  '  item; where it is "none", items are up to the members’ interests.',
+  REGULAR_TICKET,
+  '- every member within the lowest cap of the group, and the group within its total: when',
+  '  validate_plan says a member is over, choose cheaper items or fewer stops.',
+  NO_MONEY,
+  `If get_weather or validate_plan answers "${WEATHER_UNAVAILABLE}", go on without it: code`,
+  'still checks your answer against the forecast.',
+  '',
+  'When you are done, answer with this JSON only, with no tool call and no other text:',
+  JSON.stringify(SCHEDULE_EXAMPLE),
 ].join('\n');
 
 export function proposeOpening(request: PlanRequest): string {
@@ -91,7 +143,13 @@ export function buildOpening(input: BuildInput): string {
     `Your proposal:\n${JSON.stringify(answer)}`,
     `Pinned: ${JSON.stringify(pins)}`,
     `Removed: ${JSON.stringify(removals)}`,
+    `Tool calls left: ${toolCallsLeft(proposal.usage)}`,
   ].join('\n');
+}
+
+/** What the run's limit leaves stage 2 after stage 1's calls. */
+function toolCallsLeft(usage: Pick<AgentUsage, 'toolCalls'>): number {
+  return Math.max(0, LIMITS.toolCalls - usage.toolCalls);
 }
 
 /**
