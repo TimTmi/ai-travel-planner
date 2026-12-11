@@ -120,6 +120,27 @@ describe('fileWeatherSource', () => {
     }
   });
 
+  it('names the file’s own holidays among the dates asked, not the committed list', () => {
+    const source = fileWeatherSource(FIXTURE_WEATHER);
+    expect(source.holidays([NEW_YEAR_EVE, NEW_YEAR, '2027-01-02'])).toEqual([
+      { date: NEW_YEAR, name: 'Tết Dương lịch (New Year’s Day)' },
+    ]);
+    expect(source.holidays([NEW_YEAR_EVE])).toEqual([]);
+
+    const rain = Array<number>(24).fill(0);
+    const path = tempFile(
+      JSON.stringify({
+        days: {
+          [NEW_YEAR]: { holiday: null, rain },
+          '2026-12-24': { holiday: 'A holiday only this file has', rain },
+        },
+      }),
+    );
+    expect(fileWeatherSource(path).holidays([NEW_YEAR, '2026-12-24'])).toEqual([
+      { date: '2026-12-24', name: 'A holiday only this file has' },
+    ]);
+  });
+
   it('leaves out an hour with no forecast (null): unknown, never 0%', async () => {
     const rain = Array.from({ length: 24 }, (_, hour) => (hour === 14 ? null : 70));
     const path = tempFile(JSON.stringify({ days: { [NEW_YEAR]: { holiday: null, rain } } }));

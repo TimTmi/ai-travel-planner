@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import type { PublicHoliday } from '../domain/holidays';
 import type { HourlyWeather } from '../domain/types';
 import type { WeatherSource } from './weather-source';
 
@@ -21,7 +22,7 @@ const kitWeather = z.object({
 
 /**
  * Weather from the data folder's weather.json, for tests and the agent command (CLI), which must
- * never read the live forecast. The file is read and checked when the source is built, so a missing
+ * never read the live forecast, nor the committed holiday list. The file is read and checked when the source is built, so a missing
  * or malformed file stops the command at once, naming the file and where it is wrong.
  */
 export function fileWeatherSource(path: string): WeatherSource {
@@ -40,10 +41,18 @@ export function fileWeatherSource(path: string): WeatherSource {
   const rows: HourlyWeather[] = Object.entries(parsed.data.days).flatMap(([date, day]) =>
     day.rain.flatMap((pct, hour) => (pct === null ? [] : [{ date, hour, rainChancePct: pct }])),
   );
+  // The file's own holiday names: the eval kit's data, not the committed list of the deployment.
+  const holidays: PublicHoliday[] = Object.entries(parsed.data.days)
+    .flatMap(([date, day]) => (day.holiday === null ? [] : [{ date, name: day.holiday }]))
+    .sort((a, b) => a.date.localeCompare(b.date));
   return {
     hourly: (dates) => {
       const wanted = new Set(dates);
       return Promise.resolve(rows.filter((row) => wanted.has(row.date)));
+    },
+    holidays: (dates) => {
+      const wanted = new Set(dates);
+      return holidays.filter((holiday) => wanted.has(holiday.date));
     },
   };
 }

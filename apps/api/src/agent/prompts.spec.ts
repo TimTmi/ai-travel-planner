@@ -25,7 +25,7 @@ import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 
 const TOOL_NAMES = agentTools({
   catalog: fixtureCatalog(),
-  weather: { hourly: () => Promise.resolve([]) },
+  weather: { hourly: () => Promise.resolve([]), holidays: () => [] },
 }).map((t) => t.name);
 
 /** The one line of the prompt that is a JSON object: the shape of the answer it shows. */

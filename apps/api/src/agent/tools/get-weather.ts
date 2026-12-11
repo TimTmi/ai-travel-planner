@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { holidaysOn } from '../../domain/holidays';
 import { RAIN_LIMIT_PCT, weatherDates } from '../../domain/validate';
 import type { WeatherSource } from '../../weather/weather-source';
 import { defineTool } from '../tool';
@@ -8,7 +7,7 @@ import { readWeather } from './read-weather';
 // get_weather: the chance of rain the validator's rain rule will read, for the run's own dates (and
 // the next date's early hours when the day ends past 24:00): no arguments, so the model cannot ask
 // for dates it made up. One row of 24 numbers per date keeps 7 days short. It also names the public
-// holidays among those dates (D9), which the agent may mention but which change no hours.
+// holidays among those dates, as the weather source has them (D9, T1.6), which the agent may mention but which change no hours.
 
 export function getWeatherTool(weather: WeatherSource) {
   return defineTool({
@@ -34,7 +33,7 @@ export function getWeatherTool(weather: WeatherSource) {
         // Two rows for one hour keep the higher, as the rain rule does.
         day.rainChancePct[row.hour] = Math.max(day.rainChancePct[row.hour] ?? 0, row.rainChancePct);
       }
-      return { days, outdoorLimitPct: RAIN_LIMIT_PCT, holidays: holidaysOn(dates) };
+      return { days, outdoorLimitPct: RAIN_LIMIT_PCT, holidays: weather.holidays(dates) };
     },
   });
 }

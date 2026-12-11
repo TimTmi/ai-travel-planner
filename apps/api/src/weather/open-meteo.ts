@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
 import { vietnamDate } from '../domain/clock';
+import { holidaysOn, type PublicHoliday } from '../domain/holidays';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
 import { WeatherError, type WeatherSource } from './weather-source';
@@ -106,6 +107,11 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     }
     const wanted = new Set(dates);
     return rows.filter((row) => wanted.has(row.date));
+  }
+
+  /** The committed list (D9): Open-Meteo knows no holidays. */
+  holidays(dates: readonly string[]): PublicHoliday[] {
+    return holidaysOn(dates);
   }
 
   /** Today's answer of the last hour, the fetch on its way, or a new fetch. */

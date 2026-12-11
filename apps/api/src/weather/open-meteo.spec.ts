@@ -196,6 +196,15 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 const live = () => new AbortController().signal;
 
 describe('OpenMeteoWeatherSource', () => {
+  it('names the holidays of the committed list (D9), with no request', () => {
+    const { source, sent } = liveSource(() => reply(answer()));
+    expect(source.holidays(['2026-12-31', '2027-01-01'])).toEqual([
+      { date: '2027-01-01', name: 'Tết Dương lịch (New Year’s Day)' },
+    ]);
+    expect(source.holidays(['2026-12-24'])).toEqual([]);
+    expect(sent).toHaveLength(0);
+  });
+
   it('asks for 7 days of hourly rain chance in Ho Chi Minh City, in Vietnam time', () => {
     expect(OPEN_METEO_URL).toBe(
       'https://api.open-meteo.com/v1/forecast?latitude=10.78&longitude=106.7' +

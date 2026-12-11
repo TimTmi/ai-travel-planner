@@ -37,7 +37,7 @@ describe('get_weather', () => {
       { date: SUN, hour: 23, rainChancePct: 61 },
       { date: MON, hour: 9, rainChancePct: 90 },
     ];
-    const weather: WeatherSource = { hourly: () => Promise.resolve(rows) };
+    const weather: WeatherSource = { hourly: () => Promise.resolve(rows), holidays: () => [] };
 
     expect(await resultOf(getWeatherTool(weather), {})).toEqual({
       days: [
@@ -110,6 +110,15 @@ describe('get_weather', () => {
       });
     });
 
+    it('gives the weather source’s holidays, asked for the run’s weather dates', async () => {
+      const weather = weatherSource();
+      weather.holidays.mockReturnValue([{ date: SAT, name: 'A holiday of the data folder' }]);
+      expect(await resultOf(getWeatherTool(weather), {})).toMatchObject({
+        holidays: [{ date: SAT, name: 'A holiday of the data folder' }],
+      });
+      expect(weather.holidays).toHaveBeenCalledWith([SAT, SUN]);
+    });
+
     it('tells the model a holiday changes no opening hours', () => {
       expect(getWeatherTool(weatherSource()).description).toContain(
         'A public holiday does not change opening hours',
@@ -131,6 +140,7 @@ describe('get_weather', () => {
   describe('when the weather service fails', () => {
     const failing = (error: Error): WeatherSource => ({
       hourly: vi.fn(() => Promise.reject(error)),
+      holidays: () => [],
     });
 
     for (const retryable of [true, false]) {
