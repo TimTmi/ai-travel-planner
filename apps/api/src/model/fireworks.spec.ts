@@ -181,13 +181,26 @@ describe('FireworksModelClient: the request', () => {
     ]);
   });
 
-  it('sends no tools field when there are no tools, and no generation settings', async () => {
-    expect(Object.keys(await sentBody(ask())).sort()).toEqual(['messages', 'model']);
+  it('sends no tools field when there are no tools, and no generation setting but the reasoning', async () => {
+    expect(Object.keys(await sentBody(ask())).sort()).toEqual([
+      'messages',
+      'model',
+      'reasoning_effort',
+    ]);
     const withTool = await sentBody({
       ...ask(),
       tools: [{ name: 't', description: 'd', parameters: { type: 'object' } }],
     });
-    expect(Object.keys(withTool).sort()).toEqual(['messages', 'model', 'tools']);
+    expect(Object.keys(withTool).sort()).toEqual([
+      'messages',
+      'model',
+      'reasoning_effort',
+      'tools',
+    ]);
+  });
+
+  it('asks for the least reasoning, so a run fits its 90 seconds (A9 smoke run)', async () => {
+    expect((await sentBody(ask())).reasoning_effort).toBe('low');
   });
 
   it('puts the key in the Authorization header and nowhere else', async () => {
