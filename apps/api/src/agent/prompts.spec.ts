@@ -20,7 +20,8 @@ import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 
 // What the prompts must hold, checked by structure rather than wording: the JSON shape each one
 // shows passes the schema the answer is checked with, every tool it names exists, and its numbers
-// come from the constants code enforces.
+// come from the constants code enforces. The fixed-rule sentences are the exception, pinned word
+// for word, so changing one takes a visible test edit.
 
 const TOOL_NAMES = agentTools({
   catalog: fixtureCatalog(),
@@ -41,6 +42,33 @@ function toolsNamed(prompt: string): string[] {
   return [...new Set(words)].filter((w) => !others.has(w));
 }
 
+/** The first word of each line of the plan of calls, the list after "For example:". */
+function planOfCalls(prompt: string): string[] {
+  const lines = prompt.split('\n');
+  const start = lines.findIndex((line) => line.toLowerCase().endsWith('for example:'));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const plan: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('- ')) plan.push(line.slice(2).split(/[\s,;.]/)[0]!);
+    else if (!line.startsWith('  ')) break;
+  }
+  return plan;
+}
+
+describe('the fixed-rule sentences', () => {
+  it('say place data comes only from the tools, no amount of money, and the regular ticket', () => {
+    expect(TOOLS_ONLY).toBe(
+      'The tools are the only source of place data: use what they return and nothing else you know.',
+    );
+    expect(NO_MONEY).toBe(
+      'Never state an amount of money, such as a price, a cost, a cap or a total: code computes every cost.',
+    );
+    expect(REGULAR_TICKET).toBe(
+      'Choose the regular ticket, not a reduced or free one: nothing says a member qualifies for one.',
+    );
+  });
+});
+
 describe('PROPOSE_SYSTEM', () => {
   it('shows an answer that passes the proposal schema', () => {
     expect(proposalSchema.safeParse(example(PROPOSE_SYSTEM)).success).toBe(true);
@@ -54,6 +82,8 @@ describe('PROPOSE_SYSTEM', () => {
     const named = toolsNamed(PROPOSE_SYSTEM);
     expect(named).toContain('search_places');
     expect(named.filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
+    expect(planOfCalls(PROPOSE_SYSTEM).length).toBeGreaterThan(0);
+    expect(planOfCalls(PROPOSE_SYSTEM).filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
   });
 
   it('asks for as many candidates as the check accepts, in every time of day it accepts', () => {
@@ -64,7 +94,7 @@ describe('PROPOSE_SYSTEM', () => {
   it('states the run’s limit of tool calls, and leaves stage 2 most of it', () => {
     expect(PROPOSE_SYSTEM).toContain(`${LIMITS.toolCalls} tool calls`);
     expect(PROPOSE_SYSTEM).toContain(`at most ${PROPOSE_TOOL_CALLS}`);
-    expect(PROPOSE_TOOL_CALLS).toBeLessThanOrEqual(LIMITS.toolCalls / 2);
+    expect(PROPOSE_TOOL_CALLS).toBeLessThan(LIMITS.toolCalls / 2);
   });
 });
 
@@ -87,9 +117,11 @@ describe('BUILD_SYSTEM', () => {
       expect.arrayContaining(['get_menu', 'get_travel_time', 'get_weather', 'validate_plan']),
     );
     expect(named.filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
+    expect(planOfCalls(BUILD_SYSTEM).length).toBeGreaterThan(0);
+    expect(planOfCalls(BUILD_SYSTEM).filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
   });
 
-  it('names get_menu’s entry, and quotes the weather tools’ own failure', () => {
+  it('mentions get_menu’s `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
   });
@@ -120,5 +152,6 @@ describe('buildOpening', () => {
     expect(opening(0)).toContain(`Tool calls left: ${LIMITS.toolCalls}`);
     expect(opening(5)).toContain(`Tool calls left: ${LIMITS.toolCalls - 5}`);
     expect(opening(LIMITS.toolCalls)).toContain('Tool calls left: 0');
+    expect(opening(LIMITS.toolCalls + 1)).toContain('Tool calls left: 0');
   });
 });

@@ -16,7 +16,8 @@ import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 /** Fixed rules (AGENTS.md) both prompts state: place data only from the tools, no money. */
 export const TOOLS_ONLY =
   'The tools are the only source of place data: use what they return and nothing else you know.';
-export const NO_MONEY = 'Never state a price, a cost or a total: code computes every cost.';
+export const NO_MONEY =
+  'Never state an amount of money, such as a price, a cost, a cap or a total: code computes every cost.';
 
 /** The tool calls stage 1 is asked to keep to, so stage 2 has enough of the run's limit left. */
 export const PROPOSE_TOOL_CALLS = 5;
