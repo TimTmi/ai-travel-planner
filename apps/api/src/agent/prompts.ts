@@ -58,6 +58,7 @@ export const PROPOSE_SYSTEM = [
   'you propose it.',
   `timeOfDay is one of ${TIMES_OF_DAY.join(', ')}.`,
   '',
+  'Use only the keys of the example below: a note on hours or rain goes in the reason.',
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(PROPOSAL_EXAMPLE),
 ].join('\n');
@@ -120,6 +121,7 @@ export const BUILD_SYSTEM = [
   `If get_weather or validate_plan answers "${WEATHER_UNAVAILABLE}", go on without it: code`,
   'still checks your answer against the forecast.',
   '',
+  'Use only the keys of the example below.',
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(SCHEDULE_EXAMPLE),
 ].join('\n');
