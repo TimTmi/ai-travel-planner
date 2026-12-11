@@ -33,7 +33,10 @@ function stop(
   return { placeId, date, start: parseClock(start), end: parseClock(end), items };
 }
 
-/** One member, no cap, a group total no test reaches, no weather: each test adds its one fault. */
+/**
+ * One member, no cap, a group total no test reaches, no weather, and a start on the map, whose leg
+ * to the first stop is never checked (D8): each test adds its one fault.
+ */
 function ctx(overrides: Partial<ValidationContext> = {}): ValidationContext {
   return {
     labels: ['m1'],
@@ -41,6 +44,8 @@ function ctx(overrides: Partial<ValidationContext> = {}): ValidationContext {
     groupTotalVnd: 10_000_000,
     catalog,
     weather: [],
+    start: { lat: 10.7769, lon: 106.7009 },
+    dayStart: '08:00',
     ...overrides,
   };
 }
@@ -394,6 +399,120 @@ describe('validate', () => {
       expect(check(stops)).toEqual([
         { rule: 'unknown-place', stopIndex: 1, detail: 'no place p999' },
       ]);
+    });
+
+    describe('the leg from a place-id start to the first stop of each date, from dayStart', () => {
+      /** The day starts at p001 at 14:00: p001 → p098 takes 11 minutes, p098 → p001 takes 9. */
+      const FROM_P001: Partial<ValidationContext> = {
+        start: { placeId: 'p001' },
+        dayStart: '14:00',
+      };
+
+      it('reports a first stop too soon after dayStart on each date of a two-day schedule', () => {
+        const stops = [
+          stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+          stop('p098', SUN, '14:10', '15:00', { m1: ['p098-m3'] }),
+        ];
+        const detail = 'the start p001 to p098 takes 11 min, the gap from 14:00 is 10 min';
+        expect(check(stops, FROM_P001)).toEqual([
+          { rule: 'travel-time', stopIndex: 0, detail },
+          { rule: 'travel-time', stopIndex: 1, detail },
+        ]);
+      });
+
+      it('accepts a first stop exactly the travel time after dayStart (11 minutes)', () => {
+        const stops = [
+          stop('p098', SAT, '14:11', '15:00', { m1: ['p098-m3'] }),
+          stop('p098', SUN, '14:11', '15:00', { m1: ['p098-m3'] }),
+        ];
+        expect(check(stops, FROM_P001)).toEqual([]);
+      });
+
+      it('looks the leg up from the start to the stop: p098 → p001 takes 9 minutes, not 11', () => {
+        const stops = [stop('p001', SAT, '09:10', '10:00', { m1: ['p001-m1'] })];
+        expect(check(stops, { start: { placeId: 'p098' }, dayStart: '09:00' })).toEqual([]);
+      });
+
+      it('takes the earliest stop of the date as its first, whatever the schedule order', () => {
+        const stops = [
+          stop('p001', SAT, '16:00', '17:00', { m1: ['p001-m1'] }),
+          stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] }),
+        ];
+        expect(check(stops, FROM_P001)).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'the start p001 to p098 takes 11 min, the gap from 14:00 is 10 min',
+          },
+        ]);
+      });
+
+      it('checks the morning after a stop past midnight from the start: p053 until 25:00 Saturday', () => {
+        const stops = [
+          stop('p053', SAT, '23:00', '25:00', { m1: ['p053-m3'] }),
+          stop('p016', SUN, '08:05', '09:00', { m1: ['p016-m1'] }),
+        ];
+        expect(check(stops, { start: { placeId: 'p001' }, dayStart: '08:00' })).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'the start p001 to p016 takes 7 min, the gap from 08:00 is 5 min',
+          },
+        ]);
+      });
+
+      it('leaves a first stop before dayStart to outside-request, but still checks the leg from the night before', () => {
+        // Sunday's first stop is at 01:05, before 08:00: no leg from the start. p053 → p016 is 8 min.
+        const stops = [
+          stop('p053', SAT, '23:00', '25:00', { m1: ['p053-m3'] }),
+          stop('p016', SUN, '01:05', '02:00', { m1: ['p016-m1'] }),
+        ];
+        expect(check(stops, { start: { placeId: 'p001' }, dayStart: '08:00' })).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'p053 to p016 takes 8 min, the gap is 5 min',
+          },
+        ]);
+      });
+
+      it('checks no leg from the start when the first stop is an invented place, nor to the stop after it', () => {
+        // From 14:00, p098 at 14:06 would be 5 minutes short of the 11 it takes from p001.
+        const stops = [
+          stop('p999', SAT, '14:01', '14:05', {}),
+          stop('p098', SAT, '14:06', '15:00', { m1: ['p098-m3'] }),
+        ];
+        expect(check(stops, FROM_P001)).toEqual([
+          { rule: 'unknown-place', stopIndex: 0, detail: 'no place p999' },
+        ]);
+      });
+
+      it('reports a start the matrix has no time from, rather than passing a leg it cannot check', () => {
+        const noMatrix: ValidationContext['catalog'] = {
+          get: (id) => catalog.get(id),
+          item: (id) => catalog.item(id),
+          menu: (id) => catalog.menu(id),
+          travelMinutes: () => undefined,
+        };
+        const stops = [stop('p128', SAT, '15:00', '16:00', { m1: ['p128-m1'] })];
+        expect(check(stops, { ...FROM_P001, catalog: noMatrix })).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 0,
+            detail: 'no travel time known from the start p001 to p128',
+          },
+        ]);
+      });
+
+      it('does not check the leg from a lat/lon start: the matrix has no time from a point (D8)', () => {
+        const stops = [
+          stop('p098', SAT, '14:00', '15:00', { m1: ['p098-m3'] }),
+          stop('p098', SUN, '14:00', '15:00', { m1: ['p098-m3'] }),
+        ];
+        expect(check(stops, { start: { lat: 10.7769, lon: 106.7009 }, dayStart: '14:00' })).toEqual(
+          [],
+        );
+      });
     });
   });
 
@@ -938,6 +1057,25 @@ describe('draftViolations (agent drafts: the loop’s check and validate_plan)',
       { rule: 'pin-missing', stopIndex: undefined, member: undefined },
       { rule: 'removed-present', stopIndex: 0, member: undefined },
       { rule: 'outside-request', stopIndex: 1, member: undefined },
+    ]);
+  });
+
+  it('checks the leg from the start with the request’s start and dayStart', () => {
+    const request: PlanRequest = {
+      dates: [SAT],
+      dayStart: '14:00',
+      dayEnd: '22:00',
+      start: { placeId: 'p001' },
+      groupTotalVnd: 10_000_000,
+      members: [{ label: 'm1', capVnd: null, interests: [] }],
+    };
+    const stops = [stop('p098', SAT, '14:10', '15:00', { m1: ['p098-m3'] })];
+    expect(draftViolations({ stops }, { request, pins: [], removals: [] }, catalog, [])).toEqual([
+      {
+        rule: 'travel-time',
+        stopIndex: 0,
+        detail: 'the start p001 to p098 takes 11 min, the gap from 14:00 is 10 min',
+      },
     ]);
   });
 });
