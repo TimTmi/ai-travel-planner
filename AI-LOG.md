@@ -290,6 +290,15 @@ Changed: the first idea, "every member needs an item at a ticketed place", was c
 Rejected: adding `ticket_price_vnd` in `compute_cost` when no ticket is chosen, which brings back the double count the data warns about and ignores free tickets. A prompt rule alone (A9), which relies on the model. Leaving the gap as a known limit. Folding it into `unknown-item`, which is about items that do not exist.
 By hand: choosing the validator rule over a prompt-only fix, since Track B has no plan screens yet and a new rule code costs least now; doing the docs PR before A2 so Minh's review runs in parallel; the branch, the commits and the PR. Minh reviews the contract change.
 
+## 2026-12-08 — PA#3 web auth, API client, Vietnamese layout and attribution footer (B2)
+
+Tool: Antigravity.
+Asked for: Supabase Auth sign-in/sign-up in `apps/web`, a shared Bearer-token API client parsing RFC 9457 problem details with offline unit tests, a Vietnamese UI shell styled with Tailwind CSS v4, and a site-wide footer crediting OpenStreetMap, OSRM, Wikimedia Commons and Open-Meteo.
+Kept: `@supabase/supabase-js` (pinned exact) + Tailwind CSS v4 (`tailwindcss`, `@tailwindcss/postcss`), lazy `getSupabaseClient()` reading only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `AuthProvider`/`useAuth`, Vietnamese `/login` page with safe internal `?next=` redirect wrapped in `<Suspense>` for static prerendering, `apiFetch` + `ApiProblemError` with 4 offline unit tests (`api-client.test.ts`), `SiteHeader` and `SiteFooter` crediting all four sources on every page, and all 17 `no-server-secrets` checks passing.
+Changed: the first draft of `AuthProvider` called `setLoading(false)` synchronously inside `useEffect` when Supabase env vars were missing, which failed ESLint's `react-hooks/set-state-in-effect`; replaced with `hasSupabaseConfig()` as the initial `useState` value so `useEffect` returns early without synchronous state updates. Switched the UI copy from English to Vietnamese to match the Vietnamese place and menu dataset, and adopted Tailwind CSS v4 instead of plain CSS for faster styling across B4–B8.
+Rejected: eagerly instantiating the Supabase client at module load time (would break static Next.js builds when env vars are absent in CI), and accepting arbitrary external URLs in `/login?next=` (open-redirect risk; restricted to internal `/` paths).
+By hand: approving the `@supabase/supabase-js` and Tailwind CSS v4 dependencies, deciding Vietnamese UI copy and Tailwind styling, and verifying the build and tests.
+
 ## 2026-12-08 — PA#3 A2 `compute_cost`
 
 Tool: Claude Code.
@@ -676,6 +685,24 @@ Still to do for B7 (this list replaces the one in "PA#3 A8 the run log"):
 - When `record` itself throws, or `build` throws something other than an `AgentFailure`, the stage change rolls back. A fallback must still move `BUILDING` back to `PROPOSED`, or the run is stuck.
 - Refuse a NUL in the request body's strings: `start` stores the request in jsonb.
 - The red warning, gone when the review screen reloads, can come from `agent_runs.warning.build` through `Plan.runId`.
+
+## 2026-12-11 — PA#3 Groups API: CRUD, invite rotation and idempotent join (B3)
+
+Tool: Antigravity.
+Asked for: B3 of the PA#3 plan, tests first against `docs/contract/groups.md`: contract tests covering all five endpoints (`POST /v1/groups`, `GET /v1/groups`, `GET /v1/groups/{groupId}`, `POST /v1/groups/{groupId}/invite-token`, `POST /v1/groups/join`) including the two-account invite flow and idempotent rejoin, followed by `GroupsService`, `GroupsController` and `AppModule` wiring.
+Kept: two commits, red then green. First `acf6c24`: `apps/api/test/contract/groups.contract.test.ts` (45 tests covering auth, first-time `User` auto-creation, boundary `totalVnd` values, `createdAt DESC, id ASC` ordering, `userId ASC` member ordering, `404` concealment for non-members, creator-only invite rotation returning `403` for non-creator members and pre-PA#3 `createdBy: null` groups, second-account join + spending-cap ownership integration, idempotent rejoin preserving `capVnd` and `updatedAt`, body size/JSON/validation rules, and `500` error hygiene); ran locally against Docker PostgreSQL 18 (`45 failed | 78 passed`, with lint, typecheck, Prettier and 608 unit tests green). Second `af539d1`: `apps/api/src/groups/groups.service.ts`, `apps/api/src/groups/groups.controller.ts` and `apps/api/src/app.module.ts`, with no edits to the spec (`123/123` contract tests, `608/608` unit tests, lint, typecheck and Prettier all green). Used `createMany(..., { skipDuplicates: true })` (`ON CONFLICT DO NOTHING`) for both first-time `User` creation and idempotent `GroupMember` insertion so concurrent joins never collide or overwrite `capVnd`/`updatedAt`. Generated invite tokens with `crypto.randomBytes(16).toString('hex')` and used zero-entropy placeholders (`00000000000000000000000000000000`) in tests so Gitleaks stays clean.
+Changed: the first draft of `groups.contract.test.ts` inline-called `expect.stringMatching(ISO_UTC)`, which failed `@typescript-eslint/no-unsafe-assignment`; extracted a typed `ANY_ISO_UTC: unknown` helper matching `ANY_STRING` before committing `acf6c24`. Rejected `\u0000` inside `inviteToken` at validation (`400`) rather than letting PostgreSQL raise a `TEXT` NUL error (`500`).
+Rejected: using Prisma `upsert` for `User` and `GroupMember` (can race on concurrent first-time requests or touch `updatedAt` if not careful), trimming `inviteToken` silently on join (padded tokens must return `404`, while whitespace-only strings return `400`), and adding any new dependency or schema migration.
+By hand: resolving a local port-5432 clash with a native Windows PostgreSQL 15 service so Docker PostgreSQL 18 handled `db:migrate` and local `test:contract`, approving the tests-first plan and token format, committing and pushing `acf6c24` (red) before `af539d1` (green).
+
+## 2026-12-11 — PA#3 Groups UI screens: list, detail, invite flow and self-only spending cap (B4)
+
+Tool: Antigravity.
+Asked for: B4 of the PA#3 plan in `apps/web`: typed Groups API helpers with offline unit tests, `/groups` (list, create group with total budget, quick join by link/token), `/groups/[id]` (budget summary, lowest cap display, copy/rotate invite link, member list where only the caller can edit their own spending cap), and `/join/[token]` (invite landing page for a second account).
+Kept: `apps/web/src/lib/groups-api.ts` (typed wrappers around `apiFetch` plus pure helpers `formatVnd`, `parseVndInput`, `extractInviteToken`, `computeLowestCap`, `labelGroupMembers`, `formatProblemMessage`), `apps/web/test/groups-api.test.ts` (7 offline unit tests verifying pure helpers and all HTTP paths/methods/payloads), `apps/web/src/app/groups/page.tsx`, `apps/web/src/app/groups/[id]/page.tsx` (using `useSyncExternalStore` for browser origin without hydration mismatch or synchronous `setState` in `useEffect`), and `apps/web/src/app/join/[token]/page.tsx`. All `no-server-secrets` checks and Next.js production build pass with zero new dependencies.
+Changed: two UX/security refinements made during planning before coding: (1) `/join/[token]` shows an explicit confirmation screen displaying the signed-in email with "Tham gia nhóm" and "Đăng xuất để dùng tài khoản khác" instead of firing `POST /v1/groups/join` automatically on `GET`, preventing accidental joins and making two-account switching clear; (2) member rows display `"Bạn"` and `"Thành viên 2"`, `"Thành viên 3"` (plus `"Chủ nhóm"` badge) with no UUID fragments on screen for cleaner UX while preserving privacy (no names or emails stored in the database).
+Rejected: auto-joining on `GET /join/[token]` without explicit user confirmation, showing raw or truncated UUIDs in the member list, and rendering edit controls for other members' spending caps (other rows are strictly read-only alongside the backend's `403`).
+By hand: choosing the explicit join confirmation click and UUID-free member labels during plan review, and verifying the checks.
 
 ## 2026-12-11 — PA#3 A9 prompts and the smoke run: design
 
