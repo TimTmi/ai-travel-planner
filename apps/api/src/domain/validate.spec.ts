@@ -420,6 +420,17 @@ describe('validate', () => {
         ]);
       });
 
+      it('checks a first stop that starts exactly at dayStart: a gap of 0 minutes', () => {
+        const stops = [stop('p098', SAT, '14:00', '15:00', { m1: ['p098-m3'] })];
+        expect(check(stops, FROM_P001)).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 0,
+            detail: 'the start p001 to p098 takes 11 min, the gap from 14:00 is 0 min',
+          },
+        ]);
+      });
+
       it('accepts a first stop exactly the travel time after dayStart (11 minutes)', () => {
         const stops = [
           stop('p098', SAT, '14:11', '15:00', { m1: ['p098-m3'] }),
@@ -457,6 +468,40 @@ describe('validate', () => {
             rule: 'travel-time',
             stopIndex: 1,
             detail: 'the start p001 to p016 takes 7 min, the gap from 08:00 is 5 min',
+          },
+        ]);
+      });
+
+      it('takes the first stop by its date, not by the clock: p053 from 24:00 Saturday is Saturday’s', () => {
+        // p053 runs 00:00–01:00 Sunday by the clock, but belongs to Saturday: Sunday's first is p016.
+        const stops = [
+          stop('p053', SAT, '24:00', '25:00', { m1: ['p053-m3'] }),
+          stop('p016', SUN, '08:05', '09:00', { m1: ['p016-m1'] }),
+        ];
+        expect(check(stops, { start: { placeId: 'p001' }, dayStart: '08:00' })).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'the start p001 to p016 takes 7 min, the gap from 08:00 is 5 min',
+          },
+        ]);
+      });
+
+      it('reports both legs into one stop when both are short: from the night before, and from the start', () => {
+        const stops = [
+          stop('p053', SAT, '23:00', '24:00', { m1: ['p053-m3'] }),
+          stop('p016', SUN, '00:03', '01:00', { m1: ['p016-m1'] }),
+        ];
+        expect(check(stops, { start: { placeId: 'p001' }, dayStart: '00:00' })).toEqual([
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'p053 to p016 takes 8 min, the gap is 3 min',
+          },
+          {
+            rule: 'travel-time',
+            stopIndex: 1,
+            detail: 'the start p001 to p016 takes 7 min, the gap from 00:00 is 3 min',
           },
         ]);
       });
