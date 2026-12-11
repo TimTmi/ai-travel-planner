@@ -159,7 +159,7 @@ If we align:
 - It runs the **same** `AgentService`, tools, validator and limits as the API, with the weather of T1.6 and the window of T1.10. Requests carry no pins or removals, so the command **accepts the proposal as is**: PA3.md says so.
 - **One line per request, always**: the best draft when a limit is hit, and a plan with the stops it has (or none) when the run fails, so the eval reports a rule, never `MISSING_PLAN`.
 - `perPersonCost` comes from `compute_cost`, keyed by the request's member ids, every member included. `toolCalls` and `seconds` come from the same records that go into `tool-log.jsonl` (`seconds` is the whole run, both stages): otherwise `TOOL_COUNT_MISMATCH`.
-- Items: each item id of one of our members becomes an entry `{item, for: [that member's request id]}`, or one entry with no `for` when every member has it, so the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8).
+- Items: one entry per member and item, `{item, qty, for: [that member's request id]}`, with `qty` the number of times that member has the item (our schedule may list an item twice, and `compute_cost` counts each); an entry has no `for` only when every member has the item the same number of times. Then the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8), and its cost is `compute_cost`'s (one entry with no `for` for m1 `[p001-m1, p001-m1]` and m2 `[p001-m1]` would be 60,000 each to the eval, 120,000 for m1 to us: `COST_MISMATCH`).
 - The real model is called here (a local run with the key in `.env`), never in `pnpm test`. A test runs the command with `FakeModel` on the kit's fixture requests and checks the output with `eval.mjs`'s own formats.
 
 ### T2.2 · Our own requests (B)

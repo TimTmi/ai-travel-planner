@@ -159,7 +159,7 @@ Nếu đổi:
 - Nó chạy **cùng** `AgentService`, các tool, validator và giới hạn như API, với thời tiết của T1.6 và cửa sổ của T1.10. Request không có pin hay loại bỏ, nên lệnh **chấp nhận đề xuất như nguyên trạng**: PA3.md ghi rõ.
 - **Mỗi request luôn có một dòng**: bản nháp tốt nhất khi chạm giới hạn, và một plan với các điểm dừng nó có (hoặc không có) khi lần chạy lỗi, để eval báo một quy tắc, không bao giờ `MISSING_PLAN`.
 - `perPersonCost` lấy từ `compute_cost`, theo id thành viên của request, đủ mọi thành viên. `toolCalls` và `seconds` lấy từ chính các bản ghi đi vào `tool-log.jsonl` (`seconds` là cả lần chạy, cả hai giai đoạn): nếu không thì `TOOL_COUNT_MISMATCH`.
-- Món: mỗi id món của một thành viên của ta thành một mục `{item, for: [id của thành viên đó trong request]}`, hoặc một mục không có `for` khi mọi thành viên đều có món đó, để `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8).
+- Món: mỗi thành viên và mỗi món là một mục, `{item, qty, for: [id của thành viên đó trong request]}`, với `qty` là số lần thành viên đó có món này (lịch trình của ta có thể ghi một món hai lần, và `compute_cost` tính từng lần); một mục không có `for` chỉ khi mọi thành viên đều có món đó cùng số lần. Khi đó `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8), và chi phí của eval bằng của `compute_cost` (một mục không có `for` cho m1 `[p001-m1, p001-m1]` và m2 `[p001-m1]` sẽ là 60.000 mỗi người với eval, 120.000 cho m1 với ta: `COST_MISMATCH`).
 - Model thật được gọi ở đây (lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh với `FakeModel` trên các request fixture của bộ eval và kiểm đầu ra theo định dạng của chính `eval.mjs`.
 
 ### T2.2 · Request của riêng ta (B)

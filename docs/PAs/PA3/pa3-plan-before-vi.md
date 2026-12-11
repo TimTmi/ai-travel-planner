@@ -42,7 +42,7 @@ Mọi việc phụ thuộc vào bộ eval nằm ở `pa3-plan-after-vi.md`. Dữ
 | S3 · Contract: groups, places, plan runs        | cả hai | ⬜         |
 | A1 · Giờ mở cửa                                 | A      | ⬜         |
 | A2 · `compute_cost`                             | A      | ⬜         |
-| A3 · Validator (6 quy tắc)                      | A      | ⬜         |
+| A3 · Validator (7 quy tắc)                      | A      | ⬜         |
 | A4 · Model client + model giả                   | A      | ⬜         |
 | A5 · Vòng lặp agent + giới hạn                  | A      | ⬜         |
 | A6 · Bảy tool                                   | A      | ⬜         |
@@ -179,7 +179,7 @@ Quy tắc cho mọi việc của A là quy tắc validator hoặc giới hạn (
 - Code thuần, không có model. Model không bao giờ được đưa ra con số mà ta dùng: lịch trình của nó ghi địa điểm, giờ và **id món**; giá luôn lấy từ catalog.
 - Rubric cho biết các giới hạn: mỗi thành viên trong cap thấp nhất của group, và group trong tổng tiền. Việc `eval.mjs` có đọc "chi tiêu" theo cách nào khác không là điều duy nhất còn phải kiểm tra khi có bộ eval. Giữ công thức ở đúng một chỗ.
 
-### A3 · Validator, sáu quy tắc (Chủ Nhật–Thứ Ba)
+### A3 · Validator, bảy quy tắc (Chủ Nhật–Thứ Ba)
 
 Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 

@@ -42,7 +42,7 @@ Read `data/README.md` (in Vietnamese) once. What changes our code:
 | S3 · Contracts: groups, places, plan runs     | both  | ⬜     |
 | A1 · Opening hours                            | A     | ⬜     |
 | A2 · `compute_cost`                           | A     | ⬜     |
-| A3 · Validator (6 rules)                      | A     | ⬜     |
+| A3 · Validator (7 rules)                      | A     | ⬜     |
 | A4 · Model client + fake model                | A     | ⬜     |
 | A5 · Agent loop + limits                      | A     | ⬜     |
 | A6 · The seven tools                          | A     | ⬜     |
@@ -179,7 +179,7 @@ Rule for every A task that is a validator rule or a limit (criterion 6): **the t
 - Plain code, no model. The model never gets to supply a number we use: its schedule names places, times and **item ids**; prices always come from the catalog.
 - The rubric gives the limits: each member within the lowest cap in the group, and the group within its total. Whether `eval.mjs` reads "spending" any differently is the one thing left to check when the kit arrives. Keep the formula in one place.
 
-### A3 · Validator, six rules (Sun–Tue)
+### A3 · Validator, seven rules (Sun–Tue)
 
 One PR, one commit per rule (test first or with it):
 
