@@ -11,6 +11,7 @@ import {
   type Place,
   type PlanRequest,
   type Schedule,
+  type StartPoint,
   type Stop,
   type Violation,
   type Weekday,
@@ -42,6 +43,12 @@ export interface ValidationContext {
    * file cut to the window of the request's `asOf` (T1.10).
    */
   weather: readonly HourlyWeather[];
+  /**
+   * Where each date starts, at `dayStart` (D8): the run's request. From a place id, rule 3 checks
+   * the leg to the first stop of each date; from a point, the matrix has no time, so it does not.
+   */
+  start: StartPoint;
+  dayStart: string;
 }
 
 /** Every violation of the six rules and the label check, in a fixed order (see `byOrder`). */
@@ -120,7 +127,7 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     }
   });
 
-  violations.push(...travelViolations(schedule, places, ctx.catalog));
+  violations.push(...travelViolations(schedule, places, ctx));
   violations.push(...spendingViolations(schedule, ctx));
   return violations.sort(byOrder);
 }
@@ -166,6 +173,8 @@ export function draftViolations(
       groupTotalVnd: request.groupTotalVnd,
       catalog,
       weather,
+      start: request.start,
+      dayStart: request.dayStart,
     }),
     ...checkPins(schedule, pins, removals),
     ...checkRequest(schedule, request),
@@ -267,13 +276,21 @@ function span(from: number, to: number): string {
 /**
  * Rule 3. Stops in time order (date and start, ties in schedule order), each against the one
  * before: the gap must fit the motorbike time, by direction. A leg that touches an unknown place
- * is not checked (rule 1 reports it), and neither is the leg from the start point (D8).
+ * is not checked (rule 1 reports it).
+ *
+ * Each date also starts at a place-id start at dayStart, as the eval's TRAVEL_TIME: the first stop
+ * of each date (its earliest) is checked from the start, unless it starts before dayStart
+ * (outside-request) or its place is unknown. A lat/lon start has no matrix time: not checked (D8).
+ * The chain above also links one date's last stop to the next date's first, which the eval does
+ * not; after a stop past 24:00, that is the leg the eval checks once the CLI moves the stop to the
+ * next date.
  */
 function travelViolations(
   schedule: Schedule,
   places: readonly (Place | undefined)[],
-  catalog: Pick<PlaceCatalog, 'travelMinutes'>,
+  ctx: Pick<ValidationContext, 'catalog' | 'start' | 'dayStart'>,
 ): Violation[] {
+  const { catalog } = ctx;
   const timed = schedule.stops
     .map((stop, stopIndex) => {
       const day = dayNumber(stop.date) * DAY;
@@ -295,6 +312,25 @@ function travelViolations(
     else if (gap < 0) detail = `${b} starts ${-gap} min before ${a} ends`;
     else if (gap < needed) detail = `${a} to ${b} takes ${needed} min, the gap is ${gap} min`;
     if (detail) violations.push({ rule: 'travel-time', stopIndex: next.stopIndex, detail });
+  }
+
+  if ('placeId' in ctx.start) {
+    const from = ctx.start.placeId;
+    const dayStart = parseClock(ctx.dayStart);
+    const firsts = new Map<string, (typeof timed)[number]>();
+    for (const t of timed) if (!firsts.has(t.stop.date)) firsts.set(t.stop.date, t);
+    for (const { stop, stopIndex } of firsts.values()) {
+      if (!places[stopIndex] || stop.start < dayStart) continue;
+      const gap = stop.start - dayStart;
+      const needed = catalog.travelMinutes(from, stop.placeId);
+      let detail: string | undefined;
+      if (needed === undefined) {
+        detail = `no travel time known from the start ${from} to ${stop.placeId}`;
+      } else if (gap < needed) {
+        detail = `the start ${from} to ${stop.placeId} takes ${needed} min, the gap from ${formatClock(dayStart)} is ${gap} min`;
+      }
+      if (detail) violations.push({ rule: 'travel-time', stopIndex, detail });
+    }
   }
   return violations;
 }
