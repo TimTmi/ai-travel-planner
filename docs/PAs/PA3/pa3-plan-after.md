@@ -143,6 +143,7 @@ If we align:
 - Each tool's zod schema (`.strict()`) takes exactly the eval's arguments. The prompts and the tool definitions sent to the model change with them.
 - **`get_profile {member}` stays safe** (criterion 2 trap: "`get_profile` reading a member id from the model's arguments"): `member` is a label of the run's own request (`me`, `m1`, …), resolved only inside the session's run. Any other value is a tool error. A test sends another run's label and a user id.
 - **The 12-call limit gets tighter** with one place per `get_menu` and one pair per `get_travel_time`. The arguments are fixed, but what a tool returns is ours: `search_places` can return each place's items with their ids and prices, and its travel minutes from the start point, so a plan needs few `get_menu` and `get_travel_time` calls. Check the call count on the two-day requests (d04, d10) and the 5-member group (d08).
+- **The model needs the first leg of each day** (T1.7): the minutes from a place-id start to the first stop of each date. Our `get_travel_time` takes 13 ids for it, a proposal's 12 and the start; with one pair per call, `search_places` returning the minutes from the start (above) keeps it from costing one call per date.
 - `compute_cost` and `validate_plan` take `stops` in the plan format; the model writes its schedule in that format too, and one schema maps it to our `Schedule`. The HTTP API keeps its own format (`plan-runs.md`).
 - `search_places` loses the `interests` filter: the model reads each place's interests from the results.
 

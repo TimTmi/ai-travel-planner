@@ -143,6 +143,7 @@ Nếu đổi:
 - Schema zod của mỗi tool (`.strict()`) nhận đúng tham số của eval. Prompt và định nghĩa tool gửi cho model đổi theo.
 - **`get_profile {member}` vẫn an toàn** (bẫy của tiêu chí 2: "`get_profile` đọc member id từ tham số của model"): `member` là một nhãn trong request của chính lần chạy (`me`, `m1`, …), chỉ được tra trong lần chạy của session. Giá trị khác là lỗi tool. Một test gửi nhãn của lần chạy khác và một user id.
 - **Giới hạn 12 lời gọi chặt hơn** khi `get_menu` một chỗ mỗi lần và `get_travel_time` một cặp mỗi lần. Tham số là cố định, nhưng tool trả về gì là của ta: `search_places` có thể trả về món của mỗi chỗ kèm id và giá, và số phút di chuyển từ điểm xuất phát, để một plan cần ít lời gọi `get_menu` và `get_travel_time`. Kiểm số lời gọi trên các request hai ngày (d04, d10) và group 5 người (d08).
+- **Model cần chặng đầu của mỗi ngày** (T1.7): số phút từ điểm xuất phát là id địa điểm tới điểm dừng đầu tiên của mỗi ngày. `get_travel_time` của ta nhận 13 id cho việc đó, 12 chỗ của đề xuất và điểm xuất phát; với một cặp mỗi lần gọi, `search_places` trả về số phút từ điểm xuất phát (ở trên) giúp nó không tốn một lời gọi cho mỗi ngày.
 - `compute_cost` và `validate_plan` nhận `stops` theo định dạng plan; model cũng viết lịch trình theo định dạng đó, và một schema ánh xạ nó sang `Schedule` của ta. HTTP API giữ định dạng riêng (`plan-runs.md`).
 - `search_places` mất bộ lọc `interests`: model đọc sở thích của mỗi chỗ từ kết quả.
 

@@ -281,6 +281,8 @@ This task now also covers T1.3 and T1.4 of the after plan, which no longer wait 
   - Save runs the validator on the plan **as stored now**, including after a hand edit (`PUT`). Each of the rubric's bad schedules is refused with its rule named: closed place, member over the lowest cap, gap shorter than travel time, invented place, invented item.
   - Save twice → one plan, same response.
   - Run as an individual (group of one) works through the same path.
+  - A request with `dayEnd` more than 24 hours after `dayStart` → `400 validation` (`plan-runs.md` §4), so each date has one first stop.
+- PUT and Save build the validator's context with the run's `start` and `dayStart`, read from `AgentRun.request`: the leg from a place-id start to the first stop of each date is checked there too (T1.7 of the after plan).
 
 ### B8 · Plan-run screens (Thu Dec 3 – Fri Dec 4)
 

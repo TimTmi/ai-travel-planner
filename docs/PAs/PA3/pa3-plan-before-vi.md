@@ -281,6 +281,8 @@ Việc này giờ bao luôn T1.3 và T1.4 của kế hoạch sau, vì chúng kh�
   - Save chạy validator trên plan **như đang lưu lúc đó**, kể cả sau khi sửa tay (`PUT`). Mỗi lịch trình xấu của rubric đều bị từ chối, kèm tên quy tắc: chỗ đóng cửa, thành viên vượt cap thấp nhất, khoảng trống ngắn hơn thời gian di chuyển, địa điểm bịa, món bịa.
   - Save hai lần → một plan, cùng một response.
   - Chạy với ngân sách cá nhân (group một người) đi qua cùng một đường.
+  - Request có `dayEnd` muộn hơn `dayStart` quá 24 giờ → `400 validation` (`plan-runs.md` §4), để mỗi ngày có một điểm dừng đầu tiên.
+- PUT và Save dựng context của validator với `start` và `dayStart` của lần chạy, đọc từ `AgentRun.request`: chặng từ điểm xuất phát là id địa điểm tới điểm dừng đầu tiên của mỗi ngày cũng được kiểm ở đó (T1.7 của kế hoạch sau).
 
 ### B8 · Màn hình plan-run (Thứ Năm 3/12 – Thứ Sáu 4/12)
 
