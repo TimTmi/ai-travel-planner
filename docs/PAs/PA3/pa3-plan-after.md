@@ -77,7 +77,7 @@ Read `eval/README.md` against our domain types, the validator, the tools and the
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----- |
 | `PLACE_NOT_FOUND`, `ITEM_NOT_FOUND`                                                           | `unknown-place`, `unknown-item`                                                          | —     |
 | `PLACE_NOT_CANDIDATE`: no hours, no ticket price or no menu                                   | Only the tools and the proposal check `isCandidate`; the validator does not              | T1.9  |
-| `NO_ITEM`: every member chooses at least one item at every stop, a 0 VND free entry included  | `missing-ticket` only at ticketed places                                                 | T1.8  |
+| `NO_ITEM`: every member chooses at least one item at every stop, a 0 VND free entry included  | `no-item` at every stop (T1.8); `missing-ticket` still at ticketed places                | T1.8  |
 | `OUTSIDE_REQUEST`                                                                             | `outside-request` (draft-only)                                                           | —     |
 | `CLOSED`: one period of that weekday; a past-midnight period is split at 24:00                | `closed` (A1 keeps it on the opening day; same result for stops that do not cross 24:00) | —     |
 | `TRAVEL_TIME`, including **the first stop of each day, from `startingPoint` at `hours.from`** | `travel-time` between stops only; the start leg is skipped (D8)                          | T1.7  |
@@ -120,8 +120,10 @@ If a change touches a validator rule, its test changes **in its own commit first
 
 ### T1.8 · Validator: an item for every member at every stop (A)
 
-- Every member in `memberMap` has at least one item at every stop, a 0 VND free entry included (the eval's `NO_ITEM`). `missing-ticket` stays: at a ticketed place, one of them is a ticket. A new rule code (for example `no-item`), on Save too, since a hand edit can drop every item of a member.
-- Tests: a member with no item at a free sight; a member with only a drink at a café passes.
+- Every member in `memberMap` has at least one item at every stop, a 0 VND free entry included (the eval's `NO_ITEM`). `missing-ticket` stays: at a ticketed place, one of them is a ticket. A new rule code, `no-item` (`plan-runs.md` §1, A3 rule 7 of the before plan), on Save too, since a hand edit can drop every item of a member.
+- What it checks where the eval differs (AI-LOG, 2026-12-11): an unknown item, or one of another place, does not count as an item (the eval counts it and reports only `ITEM_NOT_FOUND`), which is stricter. An unknown place is checked by `unknown-place` alone, as the eval skips it. A place that is not a candidate is checked too (the eval skips it; T1.9 refuses it). A member with no item at a ticketed place is one `missing-ticket` and one `no-item`; at the workshops p059–p062 the two ask the same, and both are reported.
+- `get_menu`'s `entry` loses `"none"`: it is `"ticket"` where the place has a ticket price and sells a ticket item, else `"any-item"`, free places included. The stage-2 prompt says every member has an item at every stop.
+- Tests: a member with no item at a free sight; a member with only a drink at a café passes; a member with no item at a ticketed place gets both rules.
 
 ### T1.9 · Validator: every date has a stop, non-candidates refused (A)
 
@@ -157,6 +159,7 @@ If we align:
 - It runs the **same** `AgentService`, tools, validator and limits as the API, with the weather of T1.6 and the window of T1.10. Requests carry no pins or removals, so the command **accepts the proposal as is**: PA3.md says so.
 - **One line per request, always**: the best draft when a limit is hit, and a plan with the stops it has (or none) when the run fails, so the eval reports a rule, never `MISSING_PLAN`.
 - `perPersonCost` comes from `compute_cost`, keyed by the request's member ids, every member included. `toolCalls` and `seconds` come from the same records that go into `tool-log.jsonl` (`seconds` is the whole run, both stages): otherwise `TOOL_COUNT_MISMATCH`.
+- Items: each item id of one of our members becomes an entry `{item, for: [that member's request id]}`, or one entry with no `for` when every member has it, so the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8).
 - The real model is called here (a local run with the key in `.env`), never in `pnpm test`. A test runs the command with `FakeModel` on the kit's fixture requests and checks the output with `eval.mjs`'s own formats.
 
 ### T2.2 · Our own requests (B)

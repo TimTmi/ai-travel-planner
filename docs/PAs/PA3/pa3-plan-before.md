@@ -162,7 +162,7 @@ Contract-first stays our rule (`AGENTS.md`). Keep these short: point to `docs/co
   3. `PUT /v1/plans/{planId}`: the user's hand edits to a draft → recomputed cost and violations (preview only, nothing shared).
   4. `POST /v1/plans/{planId}/save`: schema check, then the validator, **in the backend**. Pass → `SAVED`, visible to the group. Fail → `422` with `errors[]`, one entry per violation, each naming its rule. Saving an already saved plan returns the same plan (`200`, no second plan).
   5. `GET /v1/groups/{groupId}/plans` and `GET /v1/plans/{planId}`: other members see only `SAVED` plans; a draft is `404` to anyone but its creator (not `403`: don't reveal it exists).
-  6. Violation codes, one per rule: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket` (provisional names; align with `eval.mjs` wording later if it has its own).
+  6. Violation codes, one per rule: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (provisional names; align with `eval.mjs` wording later if it has its own).
 
 ## Track A · agent and rules
 
@@ -189,6 +189,7 @@ One PR, one commit per rule (test first or with it):
 4. Each member within their amount or the lowest cap in the group; the group within its total (A2). Same reading as `spending-cap.md` section 4: a member with no cap is still held to the lowest cap others set.
 5. No outdoor stop when the rain chance for that hour is above 60%, for dates within the 7-day forecast. Beyond 7 days: no check.
 6. Our own rule, beyond the brief's five (`missing-ticket`, `plan-runs.md` §1): at a stop whose place has `ticketPriceVnd > 0`, every member in the run's `memberMap` has a `ticket` item from that place, or any item when the place sells no `ticket` item (p059–p062). Spending is the sum of the items chosen, so without this a forgotten ticket makes a plan look cheaper than the day costs. Members who joined after the run started are not checked.
+7. Our own rule, added by T1.8 of the after plan (`no-item`, `plan-runs.md` §1; the eval's `NO_ITEM`): at every stop whose place is known, ticketed or not, every member in the run's `memberMap` has at least one item from that place, a 0 VND free entry included; an unknown item does not count. Rule 6 still asks that one of them be a ticket at a ticketed place, so a member with no item there breaks both rules, one violation each. Spending is the sum of the items chosen, so without this a member who chooses nothing makes a plan look cheaper than the day costs. On Save too: a hand edit can drop every item of a member. Members who joined after the run started are not checked.
 
 - Input is the output of the zod schema, never raw model text. `validate(schedule, ctx) → Violation[]`, each with its rule code, the stop it is about and a one-line detail.
 - `ctx` carries the run's member labels (`memberMap`). Items under any other label are a `schema` violation, with the stop and the label: the schedule schema checks only the label's pattern, and `compute_cost` leaves such items out of every number (A2), so without this an agent draft with items under `m9` looks cheaper with no violation until Save refuses it.
@@ -229,7 +230,7 @@ Tests first, with `FakeModel` and a fake clock, no network:
 
 ### A9 · Prompts and a real-model smoke run (Thu Dec 3)
 
-- Stage 1 prompt: score each candidate 0–10 per member, one sentence of reasoning based only on tool data, propose 8–12 places and the frame of the day. Stage 2 prompt: build the schedule as JSON, choosing a ticket item for every member at a ticketed place (A3 rule 6), then call `compute_cost` and `validate_plan`.
+- Stage 1 prompt: score each candidate 0–10 per member, one sentence of reasoning based only on tool data, propose 8–12 places and the frame of the day. Stage 2 prompt: build the schedule as JSON, choosing at least one item for every member at every stop (A3 rule 7) and a ticket item among them at a ticketed place (rule 6), then call `compute_cost` and `validate_plan`.
 - A local script (not a test, not in CI) that runs one group request against the real model on `data/`, to find out early how well `glm-5p3-flash` uses tools. If it is bad, switch to the D1 fallback **now**, before building more on top of it.
 - Note the tokens used per stage: that is the start of the "what one plan costs" arithmetic.
 
@@ -283,6 +284,7 @@ This task now also covers T1.3 and T1.4 of the after plan, which no longer wait 
   - Run as an individual (group of one) works through the same path.
   - A request with `dayEnd` more than 24 hours after `dayStart` → `400 validation` (`plan-runs.md` §4), so each date has one first stop.
 - PUT and Save build the validator's context with the run's `start` and `dayStart`, read from `AgentRun.request`: the leg from a place-id start to the first stop of each date is checked there too (T1.7 of the after plan).
+- PUT and Save run `no-item` (A3 rule 7, T1.8 of the after plan): a hand edit that leaves a member with no item at a stop is refused, with the stop and the member.
 
 ### B8 · Plan-run screens (Thu Dec 3 – Fri Dec 4)
 

@@ -162,7 +162,7 @@ Contract-first vẫn là quy tắc của nhóm (`AGENTS.md`). Viết ngắn: tr�
   3. `PUT /v1/plans/{planId}`: người dùng sửa tay bản nháp → tính lại chi phí và vi phạm (chỉ xem trước, không chia sẻ gì).
   4. `POST /v1/plans/{planId}/save`: kiểm tra schema, rồi validator, **ở backend**. Qua → `SAVED`, group thấy được. Không qua → `422` với `errors[]`, mỗi vi phạm một entry, mỗi entry ghi tên quy tắc. Save một plan đã lưu trả lại đúng plan đó (`200`, không có plan thứ hai).
   5. `GET /v1/groups/{groupId}/plans` và `GET /v1/plans/{planId}`: các thành viên khác chỉ thấy plan `SAVED`; bản nháp là `404` với mọi người trừ người tạo (không phải `403`: không để lộ nó tồn tại).
-  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
+  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
 
 ## Track A · agent và quy tắc
 
@@ -189,6 +189,7 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 4. Mỗi thành viên trong số tiền của họ hoặc cap thấp nhất của group; group trong tổng tiền (A2). Cùng cách đọc với mục 4 của `spending-cap.md`: thành viên không có cap vẫn bị giới hạn bởi cap thấp nhất mà người khác đặt.
 5. Không có điểm ngoài trời khi xác suất mưa giờ đó trên 60%, với những ngày trong dự báo 7 ngày. Xa hơn 7 ngày: không kiểm tra.
 6. Quy tắc riêng của nhóm, ngoài năm quy tắc của brief (`missing-ticket`, `plan-runs.md` mục 1): ở điểm dừng có `ticketPriceVnd > 0`, mọi thành viên trong `memberMap` của run đều có một món `ticket` của địa điểm đó, hoặc một món bất kỳ khi địa điểm không bán món `ticket` nào (p059–p062). Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một vé bị quên làm plan trông rẻ hơn chi phí thật của ngày đó. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
+7. Quy tắc riêng của nhóm, thêm ở T1.8 của kế hoạch sau (`no-item`, `plan-runs.md` mục 1; `NO_ITEM` của eval): ở mọi điểm dừng có địa điểm đã biết, có bán vé hay không, mọi thành viên trong `memberMap` của run đều có ít nhất một món của địa điểm đó, kể cả vé vào cửa 0 VND; món không tồn tại thì không tính. Ở địa điểm có vé, quy tắc 6 vẫn yêu cầu một trong các món đó là vé, nên thành viên không có món nào ở đó vi phạm cả hai quy tắc, mỗi quy tắc một vi phạm. Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một thành viên không chọn gì làm plan trông rẻ hơn chi phí thật của ngày đó. Áp dụng cả khi Save: sửa tay có thể bỏ hết món của một thành viên. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
 
 - Đầu vào là kết quả của zod schema, không bao giờ là text thô của model. `validate(schedule, ctx) → Violation[]`, mỗi vi phạm có mã quy tắc, điểm dừng liên quan và một dòng mô tả.
 - `ctx` mang các nhãn thành viên của run (`memberMap`). Món nằm dưới nhãn nào khác là một vi phạm `schema`, kèm điểm dừng và nhãn đó: schema của lịch chỉ kiểm tra dạng của nhãn, và `compute_cost` bỏ các món đó khỏi mọi con số (A2), nên thiếu bước này thì một bản nháp của agent có món dưới `m9` trông rẻ hơn mà không có vi phạm nào, cho tới khi Save từ chối nó.
@@ -229,7 +230,7 @@ Test trước, dùng `FakeModel` và đồng hồ giả, không mạng:
 
 ### A9 · Prompt và chạy thử với model thật (Thứ Năm 3/12)
 
-- Prompt giai đoạn 1: chấm mỗi ứng viên 0–10 cho từng thành viên, một câu lý do chỉ dựa trên dữ liệu từ tool, đề xuất 8–12 địa điểm và khung ngày. Prompt giai đoạn 2: dựng lịch trình dạng JSON, chọn một món vé cho mọi thành viên ở địa điểm có vé (quy tắc 6 của A3), rồi gọi `compute_cost` và `validate_plan`.
+- Prompt giai đoạn 1: chấm mỗi ứng viên 0–10 cho từng thành viên, một câu lý do chỉ dựa trên dữ liệu từ tool, đề xuất 8–12 địa điểm và khung ngày. Prompt giai đoạn 2: dựng lịch trình dạng JSON, chọn ít nhất một món cho mọi thành viên ở mọi điểm dừng (quy tắc 7 của A3), trong đó có một món vé ở địa điểm có vé (quy tắc 6), rồi gọi `compute_cost` và `validate_plan`.
 - Một script chạy local (không phải test, không ở CI) chạy một request group với model thật trên `data/`, để sớm biết `glm-5p3-flash` dùng tool tốt đến đâu. Nếu kém, chuyển sang chế độ dự phòng của D1 **ngay**, trước khi xây thêm gì lên trên.
 - Ghi lại số token mỗi giai đoạn: đó là điểm khởi đầu cho phép tính "một plan tốn bao nhiêu".
 
@@ -283,6 +284,7 @@ Việc này giờ bao luôn T1.3 và T1.4 của kế hoạch sau, vì chúng kh�
   - Chạy với ngân sách cá nhân (group một người) đi qua cùng một đường.
   - Request có `dayEnd` muộn hơn `dayStart` quá 24 giờ → `400 validation` (`plan-runs.md` §4), để mỗi ngày có một điểm dừng đầu tiên.
 - PUT và Save dựng context của validator với `start` và `dayStart` của lần chạy, đọc từ `AgentRun.request`: chặng từ điểm xuất phát là id địa điểm tới điểm dừng đầu tiên của mỗi ngày cũng được kiểm ở đó (T1.7 của kế hoạch sau).
+- PUT và Save chạy `no-item` (quy tắc 7 của A3, T1.8 của kế hoạch sau): một lần sửa tay để một thành viên không có món nào ở một điểm dừng bị từ chối, kèm điểm dừng và thành viên.
 
 ### B8 · Màn hình plan-run (Thứ Năm 3/12 – Thứ Sáu 4/12)
 
