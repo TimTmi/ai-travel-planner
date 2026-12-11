@@ -743,3 +743,23 @@ By hand: the verdict and the decisions, the four runs and the price, telling Min
 - The tool-call budget is tight: three `validate_plan` calls brought the ordinary run to 9 of 12.
 - For T2.5: read Fireworks' cached-token count if it reports one, or keep quoting the upper bound; a call cut by the time limit reports no tokens.
 - For T2.1: the smoke run's `runSmoke` and `RecordingModel` are a start for the agent command, which runs the same way (`nest build`, then `node`).
+
+## 2026-12-11 — PA#3 A9 follow-up: part D and two more long runs
+
+Tool: Claude Code.
+Asked for: the user ran the long request twice more, after part C and after part D, and pasted both. The assistant read the traces in `~/smoke/`.
+Kept: `beb9bb5` (part D, prompt): both prompts end with "Use only the keys of the example below", and stage 1 adds that a note on hours or rain goes in the reason (at most 200 characters). The schemas stay strict. Wording, with no test: the check is the run below.
+
+- **Third long run, after part C:** part C held: the frame named only candidates (`p017` this time as a proposed one). Stage 1's answer added a key of its own, `hoursNote`, to all 12 candidates (for `p015`: "Outdoor; rain chance exceeds 60% at 14:00-16:00, so morning only."). No tool result has that key. The strict schema refused it, and one repair round fixed it. Otherwise clean: 7 tool calls, 26.0 s, no violation, 205,000–270,000 VND a member, 710,000 in all.
+- **Fourth long run, after part D:** 0 repair rounds, only the example's keys in both answers, 9 tool calls, 15.6 s, no violation, 140,000–165,000 VND a member, 445,000 in all. Stage 1 used 4 of its 5 calls (a second `search_places` for street food) and proposed 10 places; stage 2 used `validate_plan` twice (`closed` at `p015` 10:45–11:15, then ok).
+
+| Long run | Stage 1 in / out | Stage 2 in / out | Run in / out   | Cost, no input cached |
+| -------- | ---------------- | ---------------- | -------------- | --------------------- |
+| third    | 13,499 / 2,523   | 16,381 / 1,424   | 29,880 / 3,947 | $0.0065               |
+| fourth   | 13,549 / 1,134   | 22,668 / 1,414   | 36,217 / 2,548 | $0.0067               |
+
+Over the four finished plans the mean is 33,610 in and 3,531 out, $0.0068 a plan with no input cached (the A9 entry's $0.0070 was two plans). Same prices and caveats as that entry.
+Changed: the user asked whether part D's wording could hurt before it was added. It costs about 30 input tokens a stage; `reason` is capped at 200 characters, so a note on hours or rain cannot make reasons much longer; hours and rain come from the tools, so the "only tool data" rule holds. Stage 2's line has no note, since its answer has no `reason`. No wrong versions: like parts A and C, part D has no test. The A9 entry stays as committed, and this entry adds to it.
+Rejected: dropping unknown keys in the schemas instead of the wording (it would weaken a check); a test matching part D's sentence (a wording check, of the kind the A9 entry keeps few); a fix for the empty afternoon (no rule asks for it).
+By hand: the two long runs, the decision to add part D, the commits and the pushes. CI not checked by the assistant (`gh` is off limits under the no-network rule).
+Still to do, for T2.4: the fourth run's long day ends at 19:30 with 12:45–18:00 empty, four stops for 09:00–25:00. No rule asks a day to be filled, so this is quality, for the eval to judge. The reasons spoke of rain at 13:00–17:00, where the fixture has 80% at 14:00–16:00 and 40% at 13:00 and 17:00: cautious, and in reasons only.
