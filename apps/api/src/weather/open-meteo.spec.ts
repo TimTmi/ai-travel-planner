@@ -1,13 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../test/helpers/fake-clock';
-import { FIXTURE_DATA_DIR } from '../../test/helpers/fixture';
 import { OPEN_METEO_URL, OpenMeteoWeatherSource, parseOpenMeteoHourly } from './open-meteo';
 import { WeatherError } from './weather-source';
 
-// The shared reader of Open-Meteo's hourly answer: the live source reads the service's reply with
-// it, the file source a file in the same shape (test/fixtures/data/weather.json). The live source
+// The reader of Open-Meteo's hourly answer, which the live source reads the service's reply with. The live source
 // gets a fake fetch in every test: no test reaches Open-Meteo, and the global fetch fails
 // (test/helpers/no-network.ts).
 
@@ -28,19 +24,6 @@ function answer(overrides: Record<string, unknown> = {}, hourly?: Record<string,
 }
 
 describe('parseOpenMeteoHourly', () => {
-  it('reads the fixture file: 72 hours from 2026-12-31, 80% at hours 14–16 of 2027-01-01', () => {
-    const json: unknown = JSON.parse(readFileSync(join(FIXTURE_DATA_DIR, 'weather.json'), 'utf8'));
-    const rows = parseOpenMeteoHourly(json);
-    expect(rows).toHaveLength(72);
-    expect(rows[0]).toEqual({ date: '2026-12-31', hour: 0, rainChancePct: 10 });
-    expect(rows.at(-1)).toMatchObject({ date: '2027-01-02', hour: 23 });
-    expect(rows.filter((r) => r.rainChancePct > 60)).toEqual([
-      { date: '2027-01-01', hour: 14, rainChancePct: 80 },
-      { date: '2027-01-01', hour: 15, rainChancePct: 80 },
-      { date: '2027-01-01', hour: 16, rainChancePct: 80 },
-    ]);
-  });
-
   it('splits each time into a date and an hour, in order', () => {
     expect(parseOpenMeteoHourly(answer())).toEqual([
       { date: '2027-01-01', hour: 13, rainChancePct: 10 },
@@ -88,26 +71,16 @@ describe('parseOpenMeteoHourly', () => {
       expect(parseOpenMeteoHourly(answer({ timezone: 'GMT+7' }))).toHaveLength(2);
     });
 
-    it('accepts timezone Asia/Ho_Chi_Minh when there is no utc_offset_seconds (the fixture)', () => {
-      expect(parseOpenMeteoHourly(answer({ utc_offset_seconds: undefined }))).toHaveLength(2);
-    });
-
     it('refuses another offset, even with the name Asia/Ho_Chi_Minh', () => {
       expect(() => parseOpenMeteoHourly(answer({ utc_offset_seconds: 0 }))).toThrow(
         /utc_offset_seconds/,
       );
     });
 
-    it('refuses another zone’s name when there is no offset', () => {
-      expect(() =>
-        parseOpenMeteoHourly(answer({ utc_offset_seconds: undefined, timezone: 'GMT' })),
-      ).toThrow(/timezone/);
-    });
-
-    it('refuses an answer that names no zone at all', () => {
-      expect(() =>
-        parseOpenMeteoHourly(answer({ utc_offset_seconds: undefined, timezone: undefined })),
-      ).toThrow(/timezone/);
+    it('refuses an answer with no offset, whatever the zone’s name', () => {
+      expect(() => parseOpenMeteoHourly(answer({ utc_offset_seconds: undefined }))).toThrow(
+        /utc_offset_seconds/,
+      );
     });
   });
 

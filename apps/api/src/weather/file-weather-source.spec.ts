@@ -7,9 +7,8 @@ import { parseClock } from '../domain/clock';
 import { validate, weatherDates } from '../domain/validate';
 import { fileWeatherSource } from './file-weather-source';
 
-// The file source: tests and the agent command (CLI) read weather from a file in Open-Meteo's
-// hourly shape, never from the live forecast. Where the CLI's file lives is T1.6's choice.
-
+// The file source: tests and the agent command (CLI) read weather from the data folder's
+// weather.json in the eval kit's format (eval/README.md), never from the live forecast.
 const FIXTURE_WEATHER = join(FIXTURE_DATA_DIR, 'weather.json');
 const NEW_YEAR_EVE = '2026-12-31';
 /** A public holiday with 80% rain at hours 14–16 (14:00–17:00) in the fixture's weather. */
@@ -82,15 +81,57 @@ describe('fileWeatherSource', () => {
       expect(() => fileWeatherSource(path)).toThrow(path);
     });
 
-    it('a file in another shape, naming the field', () => {
+    it('a file in Open-Meteo’s hourly shape, naming the field', () => {
       const path = tempFile(
         JSON.stringify({
           utc_offset_seconds: 25200,
-          hourly: { time: ['2027-01-01T14:30'], precipitation_probability: [80] },
+          hourly: { time: ['2027-01-01T14:00'], precipitation_probability: [80] },
         }),
       );
       expect(() => fileWeatherSource(path)).toThrow(path);
-      expect(() => fileWeatherSource(path)).toThrow('hourly.time.0');
+      expect(() => fileWeatherSource(path)).toThrow('"days"');
     });
+
+    const day =
+      (rain: unknown, holiday: unknown = null) =>
+      () =>
+        tempFile(JSON.stringify({ days: { [NEW_YEAR]: { holiday, rain } } }));
+    const cases: [string, () => string, string][] = [
+      ['23 hours', day(Array<number>(23).fill(10)), `days.${NEW_YEAR}.rain`],
+      ['a chance above 100', day([...Array<number>(23).fill(10), 101]), `days.${NEW_YEAR}.rain.23`],
+      ['a chance as text', day(['80', ...Array<number>(23).fill(10)]), `days.${NEW_YEAR}.rain.0`],
+      [
+        'a holiday that is not a name',
+        day(Array<number>(24).fill(10), 1),
+        `days.${NEW_YEAR}.holiday`,
+      ],
+      [
+        'a date that does not exist',
+        () => tempFile(JSON.stringify({ days: { '2027-02-30': { holiday: null, rain: [] } } })),
+        'days.2027-02-30',
+      ],
+    ];
+    for (const [name, file, where] of cases) {
+      it(name, () => {
+        const path = file();
+        expect(() => fileWeatherSource(path)).toThrow(path);
+        expect(() => fileWeatherSource(path)).toThrow(`"${where}"`);
+      });
+    }
+  });
+
+  it('leaves out an hour with no forecast (null): unknown, never 0%', async () => {
+    const rain = Array.from({ length: 24 }, (_, hour) => (hour === 14 ? null : 70));
+    const path = tempFile(JSON.stringify({ days: { [NEW_YEAR]: { holiday: null, rain } } }));
+    const rows = await fileWeatherSource(path).hourly([NEW_YEAR], live());
+    expect(rows).toHaveLength(23);
+    expect(rows.find((r) => r.hour === 14)).toBeUndefined();
+  });
+
+  it('reads the data folder’s weather.json, as published with the dev set', async () => {
+    const path = join(__dirname, '../../../../data/weather.json');
+    const rows = await fileWeatherSource(path).hourly(['2026-12-14', '2026-12-22'], live());
+    expect(rows).toHaveLength(48);
+    expect(rows.find((r) => r.date === '2026-12-14' && r.hour === 16)?.rainChancePct).toBe(59);
   });
 });
