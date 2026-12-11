@@ -867,3 +867,12 @@ Kept: `eval/` copied **whole and unchanged** from the product owners' repository
 Changed: the kit was first unzipped as `travel-eval/` at the root. It now sits in `eval/`, the name both the product owners' repository and our plan use.
 Rejected: keeping a second copy of the dev set's `weather.json` next to the place data. `data/weather.json`, published by the product owners, is already byte-identical to it.
 By hand: downloading the kit, cloning the product owners' repository, the commit and the push.
+
+## 2026-12-11 — checksum test for the published data and eval (PA#3, B6 / T1.1)
+
+Tool: Claude Code.
+Asked for: a test that turns CI red if anyone edits the product owners' `data/` or the class `eval/`.
+Kept: `apps/api/src/catalog/published-files.spec.ts`, in `pnpm test` (no network, no database). For each folder it hashes every file listed in its `SHA256SUMS` and compares the hash, and it fails on any file on disk that the list leaves out, so an added or removed file is caught too. Proved on a scratch copy of both folders: one byte added to `data/places.json` and an extra file in `eval/` each failed their test, naming the file. The real folders were never touched.
+Changed: the first version read the regex groups as `match[1]`, which `noUncheckedIndexedAccess` types as `string | undefined`. Typecheck caught it; both groups are now checked before use.
+Rejected: hashing a fixed list of file names in the test itself. `SHA256SUMS` is already that list, and a second copy could drift from it.
+By hand: the commit and the push.
