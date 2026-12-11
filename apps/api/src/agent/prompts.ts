@@ -54,6 +54,8 @@ export const PROPOSE_SYSTEM = [
   'the tools returned (category, interests, hours, indoor or outdoor, price level).',
   NO_MONEY,
   'Then sketch the frame of the day: for each date and time of day, the candidates that fit there.',
+  'The frame names only your candidates: the start is where the day begins, not a candidate unless',
+  'you propose it.',
   `timeOfDay is one of ${TIMES_OF_DAY.join(', ')}.`,
   '',
   'When you are done, answer with this JSON only, with no tool call and no other text:',
