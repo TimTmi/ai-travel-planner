@@ -12,6 +12,14 @@ import {
 /** The one place the model is named. */
 export const MODEL_ID = 'accounts/fireworks/models/glm-5p3-flash';
 
+/**
+ * How much the model reasons before it answers, the one generation setting sent. A9's smoke run
+ * (AI-LOG) found about 80% of the output was hidden reasoning, at 140–215 tokens a second, and the
+ * 90 s limit cut stage 2's answer in both runs. `low` is the lowest value we know of for this
+ * model (low, high, max); a value or name Fireworks refuses shows in the 400's providerDetail.
+ */
+export const REASONING_EFFORT = 'low';
+
 /** Fireworks' OpenAI-compatible chat completions endpoint. */
 export const FIREWORKS_URL = 'https://api.fireworks.ai/inference/v1/chat/completions';
 
@@ -133,6 +141,7 @@ function requestBody(request: ModelRequest) {
   return {
     model: MODEL_ID,
     messages: request.messages.map(wireMessage),
+    reasoning_effort: REASONING_EFFORT,
     // Some OpenAI-compatible servers reject an empty `tools` list, so none is sent.
     ...(request.tools.length > 0 && {
       tools: request.tools.map((tool) => ({
