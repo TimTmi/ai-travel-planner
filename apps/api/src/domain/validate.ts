@@ -51,7 +51,7 @@ export interface ValidationContext {
   dayStart: string;
 }
 
-/** Every violation of the six rules and the label check, in a fixed order (see `byOrder`). */
+/** Every violation of the seven rules and the label check, in a fixed order (see `byOrder`). */
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
   const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
@@ -107,22 +107,31 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
       }
     }
 
-    // Rule 6.
+    // Rules 6 and 7, from each member's items that are the place's own (an unknown item counts for
+    // neither). Rule 6 applies only at a ticketed place: entryNeeded alone says "any-item" at a free
+    // place too, which is rule 7's ask, not rule 6's. A member with no item at a ticketed place
+    // breaks both, one violation each.
     const need = entryNeeded(place, ctx.catalog.menu(place.id));
-    if (need !== 'none') {
-      for (const member of ctx.labels) {
-        const hasEntry = (stop.items[member] ?? []).some((itemId) => {
-          const item = stopItem(ctx.catalog, stop, itemId);
-          return item !== undefined && (need === 'any-item' || item.kind === 'ticket');
+    for (const member of ctx.labels) {
+      const items = (stop.items[member] ?? []).flatMap(
+        (itemId) => stopItem(ctx.catalog, stop, itemId) ?? [],
+      );
+      const hasEntry = items.some((item) => need === 'any-item' || item.kind === 'ticket');
+      if (place.ticketPriceVnd > 0 && !hasEntry) {
+        violations.push({
+          rule: 'missing-ticket',
+          stopIndex,
+          member,
+          detail: `${member} has no ticket for ${place.id}`,
         });
-        if (!hasEntry) {
-          violations.push({
-            rule: 'missing-ticket',
-            stopIndex,
-            member,
-            detail: `${member} has no ticket for ${place.id}`,
-          });
-        }
+      }
+      if (items.length === 0) {
+        violations.push({
+          rule: 'no-item',
+          stopIndex,
+          member,
+          detail: `${member} has no item at ${place.id}`,
+        });
       }
     }
   });
@@ -133,18 +142,21 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
 }
 
 /**
- * Rule 6: what each member needs at a stop of this place. `ticket`: one ticket item (the place has
- * a ticket price and sells ticket items); `any-item`: any item (a ticket price, but no ticket item,
- * like the workshops p059–p062); `none`: nothing (no ticket price, even if it sells ticket items).
- * get_menu tells the model the same, so the tool and the rule cannot disagree.
+ * What each member needs at a stop of this place, rules 6 and 7 together. `ticket`: one ticket
+ * item, which meets both (the place has a ticket price and sells ticket items). `any-item`: any one
+ * item of the place, a 0 VND free entry included: rule 7 at every place, and rule 6 too at a
+ * ticketed place that sells no ticket item, like the workshops p059–p062. A free place is
+ * `any-item` even if it sells ticket items, so this alone does not say whether rule 6 applies:
+ * rule 6 checks the ticket price itself. get_menu tells the model the same, so the tool and the
+ * rules cannot disagree.
  */
-export type EntryNeed = 'ticket' | 'any-item' | 'none';
+export type EntryNeed = 'ticket' | 'any-item';
 
 export function entryNeeded(
   place: Pick<Place, 'ticketPriceVnd'>,
   menu: readonly Pick<MenuItem, 'kind'>[],
 ): EntryNeed {
-  if (place.ticketPriceVnd <= 0) return 'none';
+  if (place.ticketPriceVnd <= 0) return 'any-item';
   return menu.some((item) => item.kind === 'ticket') ? 'ticket' : 'any-item';
 }
 
