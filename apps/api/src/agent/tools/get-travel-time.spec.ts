@@ -49,11 +49,13 @@ describe('get_travel_time', () => {
     );
   });
 
-  it('takes 2 to 12 place ids', async () => {
+  it('takes 2 to 13 place ids: a proposal’s 12 and the start, for the first leg of each day', async () => {
+    // The fixture has 9 candidates, so the counts are made with ids given twice (each kept once).
     const nine = ['p001', 'p002', 'p016', 'p023', 'p037', 'p053', 'p098', 'p099', 'p128'];
-    const tooMany = [...nine, 'p001', 'p002', 'p016', 'p023'];
+    const thirteen = [...nine, 'p001', 'p002', 'p016', 'p023'];
+    const tooMany = [...thirteen, 'p037'];
     expect(await errorOf(tool, { placeIds: tooMany })).toMatch(/^invalid arguments: placeIds: /);
-    const all = (await resultOf(tool, { placeIds: nine })) as { legs: unknown[] };
+    const all = (await resultOf(tool, { placeIds: thirteen })) as { legs: unknown[] };
     expect(all.legs).toHaveLength(9 * 8);
   });
 

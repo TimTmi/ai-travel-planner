@@ -61,6 +61,9 @@ describe('fileWeatherSource', () => {
       groupTotalVnd: 10_000_000,
       catalog: fixtureCatalog(),
       weather,
+      // A start on the map: its leg is not checked (D8), so only the rain rule is in play.
+      start: { lat: 10.7769, lon: 106.7009 },
+      dayStart: '08:00',
     };
     const p016 = (start: string, end: string) => ({
       stops: [

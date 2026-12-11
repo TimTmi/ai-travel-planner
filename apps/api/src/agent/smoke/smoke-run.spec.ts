@@ -88,8 +88,9 @@ const stop = (m2: string[]) => ({
     {
       placeId: 'p001',
       date: '2027-01-01',
-      start: '13:00',
-      end: '14:00',
+      // 10 minutes after dayStart: p016 (the start) → p001 takes 8.
+      start: '13:10',
+      end: '14:10',
       items: { m1: ['p001-m1'], m2 },
     },
   ],
@@ -132,7 +133,7 @@ describe('runSmoke and formatReport', () => {
         '  #6 build 0 ms tools offered finish stop in 600 out 60 tool calls 0',
         '    1 get_profile ok 0 ms args {}',
         'confirmation (by code): pins [p001] removals [p023]',
-        '  2027-01-01 13:00-14:00 p001 (m1: p001-m1; m2: p001-m1)',
+        '  2027-01-01 13:10-14:10 p001 (m1: p001-m1; m2: p001-m1)',
         '  cost: m1 60000, m2 60000; total 120000 VND',
         '  violations: none',
         '  stage 1: in 600 out 60',
