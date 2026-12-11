@@ -124,6 +124,7 @@ export const BUILD_SYSTEM = [
   `If get_weather or validate_plan answers "${WEATHER_UNAVAILABLE}", go on without it: code`,
   'still checks your answer against the forecast.',
   '',
+  'Answer only after compute_cost and validate_plan on this schedule, unless no calls are left.',
   'Use only the keys of the example below.',
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(SCHEDULE_EXAMPLE),

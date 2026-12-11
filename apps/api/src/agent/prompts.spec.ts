@@ -128,6 +128,13 @@ describe('BUILD_SYSTEM', () => {
     expect(BUILD_SYSTEM).not.toMatch(/optional/i);
   });
 
+  it('repeats both checks next to the answer instruction, since a run answered without them', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    const answerAt = lines.findIndex((line) => line.startsWith('When you are done, answer'));
+    const near = lines.slice(answerAt - 2, answerAt);
+    expect(near.some((l) => l.includes('compute_cost') && l.includes('validate_plan'))).toBe(true);
+  });
+
   it('mentions get_menu’s `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
