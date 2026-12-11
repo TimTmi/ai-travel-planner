@@ -840,6 +840,15 @@ By hand: the review (a second agent), the decisions, the four runs, the commits 
 - Stage 2 cannot read the hours or the typical duration of the places it schedules (above): a `get_menu` that returns them, or an id filter on `search_places`, is a part for T2.4.
 - The last ordinary run took 32.3 s, the longest since `reasoning_effort: "low"`, with one 10.5 s turn of 2,123 output tokens, and used 9 of 12 calls.
 
+## 2026-12-11 — PA#3 Profile interests API and `/profile` screen (B5)
+
+Tool: Antigravity.
+Asked for: B5 of the PA#3 plan, tests first against `docs/contract/profile.md`: contract tests for `GET /v1/me/profile` and `PUT /v1/me/profile`, backend implementation validating the fixed 17 interest tags, and a Vietnamese `/profile` selector UI with offline unit tests.
+Kept: three commits on one PR. First `1d3ca34` (red): `apps/api/test/contract/profile.contract.test.ts` (25 contract tests covering auth across both endpoints, auto-creation of first-time `User` on `GET` and `PUT`, all 17 allowed tags, empty array clearing, idempotency, 16 KB/JSON/non-object rules, per-index `/interests/<i>` validation for unknown/duplicate/wrong-case/non-string tags, and `500` error hygiene); ran locally against Docker PostgreSQL 18 (`25 failed | 123 passed`, with lint, typecheck, Prettier and 623 unit tests green). Second `2a0cdb4` (green): `apps/api/src/profile/profile.service.ts`, `apps/api/src/profile/profile.controller.ts` (validating against `INTERESTS` from `domain/types.ts` and collecting every invalid/duplicate index) and `apps/api/src/app.module.ts`, with zero edits to the spec (`148/148` contract tests green). Third (this commit): `apps/web/src/lib/profile-api.ts`, `apps/web/test/profile-api.test.ts` (3 unit tests verifying the exact 17 tags, `toggleInterest` and HTTP wrappers), and `apps/web/src/app/profile/page.tsx` (17 Vietnamese toggle cards, counter, clear/save buttons, and privacy notice). All checks and Next.js production build pass.
+Changed: `ProfileController.parseInterests` collects all offending `/interests/<i>` pointers in a single pass before throwing `400 validation` (matching `spending-cap.md` §3 "one entry per problem found") instead of stopping at the first bad element. Used `createMany(..., { skipDuplicates: true })` before read/update in `ProfileService` so concurrent first-time requests never collide.
+Rejected: free-text interest inputs (must stay within the 17 dataset tags so `get_profile` matches place `interests`), storing names or emails on the profile, and adding any new dependency or migration.
+By hand: confirming the 3-commit tests-first cadence, restarting local Docker PostgreSQL 18 after a reboot (and stopping native `postgresql-x64-15`), committing and pushing `1d3ca34` (red) before `2a0cdb4` (green).
+
 ## 2026-12-11 — shared place data replaced by the published set (PA#3, T1.1)
 
 Tool: Claude Code.

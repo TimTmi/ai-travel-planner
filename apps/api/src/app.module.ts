@@ -9,15 +9,18 @@ import { SpendingCapService } from './groups/spending-cap.service';
 import { HealthController } from './health.controller';
 import { PrismaService } from './prisma.service';
 import { ProblemDetailsFilter } from './problems/problem-details.filter';
+import { ProfileController } from './profile/profile.controller';
+import { ProfileService } from './profile/profile.service';
 
 @Module({
-  controllers: [HealthController, GroupsController, SpendingCapController],
+  controllers: [HealthController, GroupsController, SpendingCapController, ProfileController],
   providers: [
     PrismaService,
     SupabaseAuthService,
     SupabaseAuthGuard,
     GroupsService,
     SpendingCapService,
+    ProfileService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })
