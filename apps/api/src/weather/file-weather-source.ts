@@ -8,13 +8,14 @@ import type { WeatherSource } from './weather-source';
  * The eval kit's weather.json (eval/README.md, "weather.json"), the one in the data folder:
  * `{"days": {"2026-12-14": {"holiday": null, "rain": [24 values]}}}`, the chance of rain in percent
  * for each hour from 00:00, Vietnam time. null is an hour with no forecast. Other fields (the kit's
- * `source`, `timezone`, `downloadedOn`) are ignored, as the eval ignores them.
+ * `source`, `timezone`, `downloadedOn`) are ignored, as the eval ignores them. The eval never reads
+ * `holiday` either, so a file it accepts is never refused for it: anything but a name is no holiday.
  */
 const kitWeather = z.object({
   days: z.record(
     z.iso.date(),
     z.object({
-      holiday: z.string().min(1).nullable(),
+      holiday: z.unknown().optional(),
       rain: z.array(z.number().min(0).max(100).nullable()).length(24),
     }),
   ),
@@ -28,7 +29,8 @@ const kitWeather = z.object({
 export function fileWeatherSource(path: string): WeatherSource {
   let json: unknown;
   try {
-    json = JSON.parse(readFileSync(path, 'utf8'));
+    // A leading BOM, as a Windows editor saves it, is not an error: eval.mjs strips it too.
+    json = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
   } catch (error) {
     throw new Error(`Cannot read the weather file ${path}`, { cause: error });
   }
@@ -43,7 +45,9 @@ export function fileWeatherSource(path: string): WeatherSource {
   );
   // The file's own holiday names: the eval kit's data, not the committed list of the deployment.
   const holidays: PublicHoliday[] = Object.entries(parsed.data.days)
-    .flatMap(([date, day]) => (day.holiday === null ? [] : [{ date, name: day.holiday }]))
+    .flatMap(([date, { holiday }]) =>
+      typeof holiday === 'string' && holiday.trim() !== '' ? [{ date, name: holiday }] : [],
+    )
     .sort((a, b) => a.date.localeCompare(b.date));
   return {
     hourly: (dates) => {

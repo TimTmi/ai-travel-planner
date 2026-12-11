@@ -116,11 +116,6 @@ describe('fileWeatherSource', () => {
       ['a negative chance', day([-5, ...Array<number>(23).fill(10)]), `days.${NEW_YEAR}.rain.0`],
       ['a chance as text', day(['80', ...Array<number>(23).fill(10)]), `days.${NEW_YEAR}.rain.0`],
       [
-        'a holiday that is not a name',
-        day(Array<number>(24).fill(10), 1),
-        `days.${NEW_YEAR}.holiday`,
-      ],
-      [
         'a date that does not exist',
         () => tempFile(JSON.stringify({ days: { '2027-02-30': { holiday: null, rain: [] } } })),
         'days.2027-02-30',
@@ -175,6 +170,32 @@ describe('fileWeatherSource', () => {
     expect(source.holidays(['2027-01-03'])).toEqual([
       { date: '2027-01-03', name: 'The later holiday' },
     ]);
+  });
+
+  describe('reads a file the eval accepts, as eval.mjs reads it', () => {
+    const rain = Array.from({ length: 24 }, (_, hour) => hour);
+    for (const [name, day] of [
+      ['no holiday key', { rain }],
+      ['an empty holiday', { holiday: '', rain }],
+      ['a holiday of spaces', { holiday: '  ', rain }],
+      ['a holiday that is a number', { holiday: 1, rain }],
+      ['a holiday that is an object', { holiday: { name: 'x' }, rain }],
+    ] as const) {
+      it(`${name}: the rain is read, and the day has no holiday`, async () => {
+        const source = fileWeatherSource(tempFile(JSON.stringify({ days: { [NEW_YEAR]: day } })));
+        expect(await source.hourly([NEW_YEAR], live())).toHaveLength(24);
+        expect(source.holidays([NEW_YEAR])).toEqual([]);
+      });
+    }
+
+    it('a leading BOM, as a Windows editor saves the file', async () => {
+      const day = { holiday: 'A holiday', rain };
+      const source = fileWeatherSource(
+        tempFile(`\uFEFF${JSON.stringify({ days: { [NEW_YEAR]: day } })}`),
+      );
+      expect(await source.hourly([NEW_YEAR], live())).toHaveLength(24);
+      expect(source.holidays([NEW_YEAR])).toEqual([{ date: NEW_YEAR, name: 'A holiday' }]);
+    });
   });
 
   it('leaves out an hour with no forecast (null): unknown, never 0%', async () => {
