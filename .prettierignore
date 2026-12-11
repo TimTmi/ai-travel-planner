@@ -5,3 +5,4 @@ apps/web/next-env.d.ts
 dist/
 coverage/
 data/
+eval/
