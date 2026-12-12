@@ -6,7 +6,12 @@ export const PROBLEM_DEFINITIONS = {
   unauthenticated: { status: 401, title: 'Authentication required' },
   forbidden: { status: 403, title: 'Forbidden' },
   'not-found': { status: 404, title: 'Not found' },
+  'run-already-confirmed': { status: 409, title: 'Run already confirmed' },
+  'plan-already-saved': { status: 409, title: 'Plan already saved' },
   'cap-above-group-total': { status: 422, title: 'Cap above group total' },
+  'plan-validation-failed': { status: 422, title: 'Plan violates rules' },
+  'model-unavailable': { status: 503, title: 'Planning service unavailable' },
+  'weather-unavailable': { status: 503, title: 'Weather service unavailable' },
   internal: { status: 500, title: 'Internal error' },
 } as const;
 
@@ -15,6 +20,9 @@ export type ProblemSlug = keyof typeof PROBLEM_DEFINITIONS;
 export interface ProblemErrorItem {
   pointer: string;
   detail: string;
+  rule?: string;
+  stopIndex?: number;
+  member?: string;
 }
 
 export interface ProblemDetails {
