@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parsePlanStops, planStopsSchema } from './plan-stops.schema';
+import { parsePlanStops, planStopsSchema, toPlanStops } from './plan-stops.schema';
 import { parseSchedule, toScheduleJson } from './schedule.schema';
-import type { PlanRequest } from './types';
+import type { MemberLabel, PlanRequest, Schedule, Stop } from './types';
 
 // The stops in the eval's plan format (eval/README.md, "Plans (output)"; eval.mjs `stopProblems`),
 // as the model writes them for compute_cost, validate_plan and stage 2's answer, mapped to our
@@ -214,5 +214,115 @@ describe('planStopsSchema: the eval’s shape of a stop (eval.mjs stopProblems),
     expect(ok(Array.from({ length: 30 }, () => stop()))).toBe(true);
     expect(ok(Array.from({ length: 31 }, () => stop()))).toBe(false);
     expect(planStopsSchema.safeParse({ stops: [], totalVnd: 0 }).success).toBe(false);
+  });
+});
+
+describe('toPlanStops: our schedule back in the plan format (T2.1)', () => {
+  const LABELS: MemberLabel[] = ['m1', 'm2'];
+  const ours = (over: Partial<Stop> = {}): Stop => ({
+    placeId: 'p001',
+    date: SAT,
+    start: 540,
+    end: 660,
+    items: { m1: ['p001-m1'], m2: ['p001-m1'] },
+    ...over,
+  });
+  const write = (stops: Stop[], labels: readonly MemberLabel[] = LABELS) =>
+    toPlanStops({ stops }, labels);
+
+  /** Each member's items, sorted: the plan format does not keep the order within a stop. */
+  const byMember = (s: Schedule) =>
+    s.stops.map(({ items, ...rest }) => ({
+      ...rest,
+      items: Object.fromEntries(
+        Object.entries(items)
+          .filter(([, ids]) => (ids ?? []).length > 0)
+          .map(([m, ids]) => [m, [...(ids ?? [])].sort()]),
+      ),
+    }));
+
+  it('writes the date, the place and the times as HH:MM', () => {
+    expect(write([ours()])).toEqual([
+      {
+        date: SAT,
+        place: 'p001',
+        start: '09:00',
+        end: '11:00',
+        items: [{ item: 'p001-m1', qty: 1 }],
+      },
+    ]);
+  });
+
+  it('writes one entry with no `for` when every member has the item the same number of times', () => {
+    const [stop] = write([
+      ours({ items: { m1: ['p128-m1', 'p128-m1'], m2: ['p128-m1', 'p128-m1'] } }),
+    ]);
+    expect(stop?.items).toEqual([{ item: 'p128-m1', qty: 2 }]);
+  });
+
+  it('writes one entry per member, with its count, when the members have it a different number of times', () => {
+    // One entry with no `for` would cost 35,000 each to the eval and 70,000 for m1 to us.
+    const [stop] = write([ours({ items: { m1: ['p128-m1', 'p128-m1'], m2: ['p128-m1'] } })]);
+    expect(stop?.items).toEqual([
+      { item: 'p128-m1', qty: 2, for: ['m1'] },
+      { item: 'p128-m1', qty: 1, for: ['m2'] },
+    ]);
+  });
+
+  it('gives an item only the members who have it, and a member with nothing no entry', () => {
+    expect(write([ours({ items: { m1: ['p001-m1', 'p001-m2'] } })])[0]?.items).toEqual([
+      { item: 'p001-m1', qty: 1, for: ['m1'] },
+      { item: 'p001-m2', qty: 1, for: ['m1'] },
+    ]);
+    expect(write([ours({ items: { m1: [], m2: ['p001-m2'] } })])[0]?.items).toEqual([
+      { item: 'p001-m2', qty: 1, for: ['m2'] },
+    ]);
+    expect(write([ours({ items: {} })])[0]?.items).toEqual([]);
+  });
+
+  it('reads only the members given: a label outside them is left out, as computeCost leaves it out', () => {
+    const [stop] = write([ours({ items: { m1: ['p001-m1'], m2: ['p001-m1'], m3: ['p001-m2'] } })]);
+    expect(stop?.items).toEqual([{ item: 'p001-m1', qty: 1 }]);
+  });
+
+  it('round-trips through fromPlanStops, item counts included', () => {
+    const schedule: Schedule = {
+      stops: [
+        ours({ items: { m1: ['p001-m1'], m2: ['p001-m2'] } }),
+        ours({
+          placeId: 'p128',
+          start: 675,
+          end: 720,
+          items: { m1: ['p128-m1', 'p128-m2', 'p128-m1'], m2: ['p128-m1', 'p128-m2'] },
+        }),
+        ours({ placeId: 'p016', date: SUN, start: 480, end: 1440, items: { m1: ['p016-m1'] } }),
+      ],
+    };
+    const request = { ...REQUEST, dates: [SAT, SUN] };
+    const back = parsePlanStops({ stops: write(schedule.stops) }, request);
+    if (!back.ok) throw new Error(back.issues.join('; '));
+    expect(byMember(back.schedule)).toEqual(byMember(schedule));
+  });
+
+  it('writes a stop from 24:00 on the next date, 24 hours earlier, and round-trips it', () => {
+    const late = ours({
+      placeId: 'p053',
+      start: 1440,
+      end: 1500,
+      items: { m1: ['p053-m1'], m2: ['p053-m1'] },
+    });
+    const stops = write([ours({ start: 1200, end: 1440 }), late]);
+    expect(stops.map((s) => [s.date, s.start, s.end])).toEqual([
+      [SAT, '20:00', '24:00'],
+      [SUN, '00:00', '01:00'],
+    ]);
+    const request = { ...REQUEST, dayStart: '08:00', dayEnd: '26:00' };
+    const back = parsePlanStops({ stops }, request);
+    if (!back.ok) throw new Error(back.issues.join('; '));
+    expect(back.schedule.stops[1]).toMatchObject({ date: SAT, start: 1440, end: 1500 });
+  });
+
+  it('refuses a stop that crosses 24:00: the plan format cannot hold it, and parsePlanStops never gives one', () => {
+    expect(() => write([ours({ start: 1410, end: 1470 })])).toThrow(/crosses 24:00/);
   });
 });

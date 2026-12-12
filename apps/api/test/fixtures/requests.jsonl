@@ -1,0 +1,2 @@
+{"id":"k01","asOf":"2026-12-31","dates":["2026-12-31"],"hours":{"from":"09:00","to":"18:00"},"startingPoint":"p001","budget":{"kind":"individual","amount":300000},"interests":{"me":["history","coffee"]}}
+{"id":"k02","asOf":"2026-12-31","dates":["2026-12-31","2027-01-02"],"hours":{"from":"08:00","to":"20:00"},"startingPoint":"p001","budget":{"kind":"group","total":1000000,"members":[{"id":"b","cap":300000},{"id":"a"}]},"interests":{"b":["food"],"a":["art","history"]}}
