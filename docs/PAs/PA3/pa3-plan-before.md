@@ -34,29 +34,29 @@ Read `data/README.md` (in Vietnamese) once. What changes our code:
 
 ## Status
 
-| Task                                          | Track | Status |
-| --------------------------------------------- | ----- | ------ |
-| S0 · Decisions                                | both  | ⬜     |
-| S1 · Seams: types, fixture, interfaces        | both  | ⬜     |
-| S2 · PA3 Prisma migration                     | both  | ⬜     |
-| S3 · Contracts: groups, places, plan runs     | both  | ⬜     |
-| A1 · Opening hours                            | A     | ⬜     |
-| A2 · `compute_cost`                           | A     | ⬜     |
-| A3 · Validator (8 rules)                      | A     | ⬜     |
-| A4 · Model client + fake model                | A     | ⬜     |
-| A5 · Agent loop + limits                      | A     | ⬜     |
-| A6 · The seven tools                          | A     | ⬜     |
-| A7 · Weather source                           | A     | ⬜     |
-| A8 · Run log + no-PII check                   | A     | ⬜     |
-| A9 · Prompts + real-model smoke run           | A     | ⬜     |
-| B1 · Deployment skeleton                      | B     | ⬜     |
-| B2 · Web sign-in, layout, credits             | B     | ⬜     |
-| B3 · Groups: API                              | B     | ⬜     |
-| B4 · Groups: screens                          | B     | ⬜     |
-| B5 · Profile of interests                     | B     | ⬜     |
-| B6 · Loader, catalog + search on `data/`      | B     | ⬜     |
-| B7 · Plan-run endpoints (confirmations, Save) | B     | ⬜     |
-| B8 · Plan-run screens                         | B     | ⬜     |
+| Task                                          | Track | Status         |
+| --------------------------------------------- | ----- | -------------- |
+| S0 · Decisions                                | both  | ✅ PR #17      |
+| S1 · Seams: types, fixture, interfaces        | both  | ✅ PR #18      |
+| S2 · PA3 Prisma migration                     | both  | ✅ PR #20      |
+| S3 · Contracts: groups, places, plan runs     | both  | ✅ PR #21      |
+| A1 · Opening hours                            | A     | ✅ PR #22      |
+| A2 · `compute_cost`                           | A     | ✅ PR #25      |
+| A3 · Validator (8 rules)                      | A     | ✅ PR #26      |
+| A4 · Model client + fake model                | A     | ✅ PR #27      |
+| A5 · Agent loop + limits                      | A     | ✅ PR #28      |
+| A6 · The seven tools                          | A     | ✅ PR #30      |
+| A7 · Weather source                           | A     | ✅ PR #31      |
+| A8 · Run log + no-PII check                   | A     | ✅ PR #33, #34 |
+| A9 · Prompts + real-model smoke run           | A     | ✅ PR #38      |
+| B1 · Deployment skeleton                      | B     | ✅ PR #23      |
+| B2 · Web sign-in, layout, credits             | B     | ✅ PR #35      |
+| B3 · Groups: API                              | B     | ✅ PR #36      |
+| B4 · Groups: screens                          | B     | ✅ PR #37      |
+| B5 · Profile of interests                     | B     | ✅ PR #39      |
+| B6 · Loader, catalog + search on `data/`      | B     | ✅ PR #43      |
+| B7 · Plan-run endpoints (confirmations, Save) | B     | ✅ PR #44      |
+| B8 · Plan-run screens                         | B     | ✅ PR #52      |
 
 ## Roles: two tracks
 

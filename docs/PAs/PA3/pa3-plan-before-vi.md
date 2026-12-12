@@ -34,29 +34,29 @@ Mọi việc phụ thuộc vào bộ eval nằm ở `pa3-plan-after-vi.md`. Dữ
 
 ## Trạng thái
 
-| Việc                                            | Track  | Trạng thái |
-| ----------------------------------------------- | ------ | ---------- |
-| S0 · Các quyết định                             | cả hai | ⬜         |
-| S1 · Điểm nối: type, fixture, interface         | cả hai | ⬜         |
-| S2 · Prisma migration cho PA3                   | cả hai | ⬜         |
-| S3 · Contract: groups, places, plan runs        | cả hai | ⬜         |
-| A1 · Giờ mở cửa                                 | A      | ⬜         |
-| A2 · `compute_cost`                             | A      | ⬜         |
-| A3 · Validator (8 quy tắc)                      | A      | ⬜         |
-| A4 · Model client + model giả                   | A      | ⬜         |
-| A5 · Vòng lặp agent + giới hạn                  | A      | ⬜         |
-| A6 · Bảy tool                                   | A      | ⬜         |
-| A7 · Nguồn thời tiết                            | A      | ⬜         |
-| A8 · Run log + kiểm tra không lộ PII            | A      | ⬜         |
-| A9 · Prompt + chạy thử với model thật           | A      | ⬜         |
-| B1 · Bộ khung deployment                        | B      | ⬜         |
-| B2 · Đăng nhập web, layout, ghi công nguồn      | B      | ⬜         |
-| B3 · Groups: API                                | B      | ⬜         |
-| B4 · Groups: màn hình                           | B      | ⬜         |
-| B5 · Hồ sơ sở thích                             | B      | ⬜         |
-| B6 · Loader, catalog + tìm kiếm trên `data/`    | B      | ⬜         |
-| B7 · Endpoint plan-run (hai lần xác nhận, Save) | B      | ⬜         |
-| B8 · Màn hình plan-run                          | B      | ⬜         |
+| Việc                                            | Track  | Trạng thái     |
+| ----------------------------------------------- | ------ | -------------- |
+| S0 · Các quyết định                             | cả hai | ✅ PR #17      |
+| S1 · Điểm nối: type, fixture, interface         | cả hai | ✅ PR #18      |
+| S2 · Prisma migration cho PA3                   | cả hai | ✅ PR #20      |
+| S3 · Contract: groups, places, plan runs        | cả hai | ✅ PR #21      |
+| A1 · Giờ mở cửa                                 | A      | ✅ PR #22      |
+| A2 · `compute_cost`                             | A      | ✅ PR #25      |
+| A3 · Validator (8 quy tắc)                      | A      | ✅ PR #26      |
+| A4 · Model client + model giả                   | A      | ✅ PR #27      |
+| A5 · Vòng lặp agent + giới hạn                  | A      | ✅ PR #28      |
+| A6 · Bảy tool                                   | A      | ✅ PR #30      |
+| A7 · Nguồn thời tiết                            | A      | ✅ PR #31      |
+| A8 · Run log + kiểm tra không lộ PII            | A      | ✅ PR #33, #34 |
+| A9 · Prompt + chạy thử với model thật           | A      | ✅ PR #38      |
+| B1 · Bộ khung deployment                        | B      | ✅ PR #23      |
+| B2 · Đăng nhập web, layout, ghi công nguồn      | B      | ✅ PR #35      |
+| B3 · Groups: API                                | B      | ✅ PR #36      |
+| B4 · Groups: màn hình                           | B      | ✅ PR #37      |
+| B5 · Hồ sơ sở thích                             | B      | ✅ PR #39      |
+| B6 · Loader, catalog + tìm kiếm trên `data/`    | B      | ✅ PR #43      |
+| B7 · Endpoint plan-run (hai lần xác nhận, Save) | B      | ✅ PR #44      |
+| B8 · Màn hình plan-run                          | B      | ✅ PR #52      |
 
 ## Vai trò: hai track
 
