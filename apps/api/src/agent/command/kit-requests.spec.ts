@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalog, fixtureDataWithMatrix } from '../../../test/helpers/fixture';
 import { loadCatalog } from '../../catalog/load-catalog';
+import { addDays } from '../../domain/clock';
 import { fileWeatherSource } from '../../weather/file-weather-source';
 import { forecastWindowSource, missingForecastHours } from '../../weather/forecast-window';
 import { forecastProblems, parseKitRequests, toPlanRequest } from './kit-requests';
@@ -82,6 +83,18 @@ describe('parseKitRequests: a valid file', () => {
         ],
       },
     ]);
+  });
+
+  it('takes dates in any order and any number of them, as eval.mjs does', () => {
+    const dates = Array.from({ length: 10 }, (_, i) => addDays('2026-12-31', 9 - i));
+    const { requests, problems } = parse({ ...individual, dates });
+    expect(problems).toEqual([]);
+    expect(requests[0]?.dates).toEqual(dates);
+  });
+
+  it('reads the years 0000–0099 as written, as eval.mjs does', () => {
+    const { problems } = parse({ ...individual, asOf: '0050-01-01', dates: ['1949-06-01'] });
+    expect(problems).toEqual([]);
   });
 
   it('takes 24:00 as the end of the hours, a leading BOM, and fields the eval ignores', () => {

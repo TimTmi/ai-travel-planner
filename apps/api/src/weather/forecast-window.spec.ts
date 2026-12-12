@@ -65,6 +65,11 @@ describe('inForecastWindow', () => {
     expect(inForecastWindow('2027-02-25', '2027-03-03')).toBe(true);
     expect(inForecastWindow('2027-02-25', '2027-03-04')).toBe(false);
   });
+
+  it('reads the years 0000–0099 as written, as eval.mjs does', () => {
+    expect(inForecastWindow('0099-12-31', '0100-01-06')).toBe(true);
+    expect(inForecastWindow('0099-12-31', '1999-12-31')).toBe(false);
+  });
 });
 
 describe('inForecastWindow, whatever the server’s zone', () => {

@@ -43,4 +43,14 @@ describe('dayNumber and addDays: calendar days, never through the server’s zon
     expect(addDays('2027-02-28', 1)).toBe('2027-03-01');
     expect(addDays('2026-12-14', 0)).toBe('2026-12-14');
   });
+
+  // eval.mjs counts days with Date.parse(`${date}T00:00:00Z`), which reads 0050 as the year 50;
+  // Date.UTC would read it as 1950.
+  it('reads the years 0000–0099 as written, as eval.mjs does', () => {
+    expect(dayNumber('0050-01-01')).toBe(Date.parse('0050-01-01T00:00:00Z') / 86_400_000);
+    expect(dayNumber('0000-01-01')).toBe(Date.parse('0000-01-01T00:00:00Z') / 86_400_000);
+    expect(dayNumber('0050-01-01')).toBeLessThan(dayNumber('1949-06-01'));
+    expect(addDays('0050-01-01', 1)).toBe('0050-01-02');
+    expect(addDays('0099-12-31', 1)).toBe('0100-01-01');
+  });
 });
