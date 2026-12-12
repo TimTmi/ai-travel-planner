@@ -44,7 +44,7 @@ const p128 = {
 
 /**
  * m2 has no item at p001 (so no ticket either), p128 was removed, p037 is pinned, p016 ends after
- * 22:00 in rain.
+ * 22:00 in rain, and Sunday has no stop.
  */
 const broken = {
   stops: [
@@ -72,7 +72,11 @@ describe('validate_plan', () => {
 
   it('says ok for a schedule that passes every check', async () => {
     const tool = validatePlanTool(catalog, weatherSource());
-    expect(await resultOf(tool, { stops: [p001, p128] })).toEqual({ ok: true, violations: [] });
+    const sunday = { ...p128, date: SUN };
+    expect(await resultOf(tool, { stops: [p001, p128, sunday] })).toEqual({
+      ok: true,
+      violations: [],
+    });
   });
 
   it('gives every violation the loop’s check finds: rules, pins, removals, request, weather', async () => {
@@ -91,6 +95,7 @@ describe('validate_plan', () => {
       'no-item',
       'pin-missing',
       'removed-present',
+      'no-stops',
       'outside-request',
     ]);
   });
@@ -101,6 +106,7 @@ describe('validate_plan', () => {
       stops: [
         { ...p001, placeId: 'p999' },
         { ...p128, items: { ...p128.items, m1: ['p128-m1', 'x'] } },
+        { ...p128, date: SUN },
       ],
     };
     expect(await resultOf(tool, invented)).toMatchObject({
@@ -184,7 +190,7 @@ describe('validate_plan', () => {
       violations: unknown[];
     };
     expect(draft.warning?.limit).toBe('repair-rounds');
-    expect(draft.violations).toHaveLength(6);
+    expect(draft.violations).toHaveLength(7);
     expect(told.violations).toEqual(draft.violations);
   });
 

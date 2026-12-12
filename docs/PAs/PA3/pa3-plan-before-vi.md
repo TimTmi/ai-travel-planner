@@ -42,7 +42,7 @@ Mọi việc phụ thuộc vào bộ eval nằm ở `pa3-plan-after-vi.md`. Dữ
 | S3 · Contract: groups, places, plan runs        | cả hai | ⬜         |
 | A1 · Giờ mở cửa                                 | A      | ⬜         |
 | A2 · `compute_cost`                             | A      | ⬜         |
-| A3 · Validator (7 quy tắc)                      | A      | ⬜         |
+| A3 · Validator (8 quy tắc)                      | A      | ⬜         |
 | A4 · Model client + model giả                   | A      | ⬜         |
 | A5 · Vòng lặp agent + giới hạn                  | A      | ⬜         |
 | A6 · Bảy tool                                   | A      | ⬜         |
@@ -162,7 +162,7 @@ Contract-first vẫn là quy tắc của nhóm (`AGENTS.md`). Viết ngắn: tr�
   3. `PUT /v1/plans/{planId}`: người dùng sửa tay bản nháp → tính lại chi phí và vi phạm (chỉ xem trước, không chia sẻ gì).
   4. `POST /v1/plans/{planId}/save`: kiểm tra schema, rồi validator, **ở backend**. Qua → `SAVED`, group thấy được. Không qua → `422` với `errors[]`, mỗi vi phạm một entry, mỗi entry ghi tên quy tắc. Save một plan đã lưu trả lại đúng plan đó (`200`, không có plan thứ hai).
   5. `GET /v1/groups/{groupId}/plans` và `GET /v1/plans/{planId}`: các thành viên khác chỉ thấy plan `SAVED`; bản nháp là `404` với mọi người trừ người tạo (không phải `403`: không để lộ nó tồn tại).
-  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
+  6. Mã vi phạm, mỗi quy tắc một mã: `unknown-place`, `not-candidate`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (tên tạm; khớp với cách gọi của `eval.mjs` sau nếu nó có tên riêng).
 
 ## Track A · agent và quy tắc
 
@@ -179,7 +179,7 @@ Quy tắc cho mọi việc của A là quy tắc validator hoặc giới hạn (
 - Code thuần, không có model. Model không bao giờ được đưa ra con số mà ta dùng: lịch trình của nó ghi địa điểm, giờ và **id món**; giá luôn lấy từ catalog.
 - Rubric cho biết các giới hạn: mỗi thành viên trong cap thấp nhất của group, và group trong tổng tiền. Việc `eval.mjs` có đọc "chi tiêu" theo cách nào khác không là điều duy nhất còn phải kiểm tra khi có bộ eval. Giữ công thức ở đúng một chỗ.
 
-### A3 · Validator, bảy quy tắc (Chủ Nhật–Thứ Ba)
+### A3 · Validator, tám quy tắc (Chủ Nhật–Thứ Ba)
 
 Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 
@@ -190,10 +190,12 @@ Một PR, mỗi quy tắc một commit (test trước hoặc đi cùng):
 5. Không có điểm ngoài trời khi xác suất mưa giờ đó trên 60%, với những ngày trong dự báo 7 ngày. Xa hơn 7 ngày: không kiểm tra.
 6. Quy tắc riêng của nhóm, ngoài năm quy tắc của brief (`missing-ticket`, `plan-runs.md` mục 1): ở điểm dừng có `ticketPriceVnd > 0`, mọi thành viên trong `memberMap` của run đều có một món `ticket` của địa điểm đó, hoặc một món bất kỳ khi địa điểm không bán món `ticket` nào (p059–p062). Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một vé bị quên làm plan trông rẻ hơn chi phí thật của ngày đó. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
 7. Quy tắc riêng của nhóm, thêm ở T1.8 của kế hoạch sau (`no-item`, `plan-runs.md` mục 1; `NO_ITEM` của eval): ở mọi điểm dừng có địa điểm đã biết, có bán vé hay không, mọi thành viên trong `memberMap` của run đều có ít nhất một món của địa điểm đó, kể cả vé vào cửa 0 VND; món không tồn tại thì không tính. Ở địa điểm có vé, quy tắc 6 vẫn yêu cầu một trong các món đó là vé, nên thành viên không có món nào ở đó vi phạm cả hai quy tắc, mỗi quy tắc một vi phạm. Chi tiêu là tổng các món đã chọn, nên thiếu quy tắc này thì một thành viên không chọn gì làm plan trông rẻ hơn chi phí thật của ngày đó. Áp dụng cả khi Save: sửa tay có thể bỏ hết món của một thành viên. Thành viên vào group sau khi run bắt đầu không bị kiểm tra.
+8. Quy tắc riêng của nhóm, thêm ở T1.9 của kế hoạch sau (`not-candidate`, `plan-runs.md` mục 1; `PLACE_NOT_CANDIDATE` của eval): mọi điểm dừng có địa điểm đã biết đều ở một ứng viên (`isCandidate`: có khung giờ mở cửa trong tuần và có món). Các quy tắc khác của điểm dừng đó vẫn chạy, mỗi quy tắc một vi phạm (eval vẫn kiểm `CLOSED` và `RAIN` ở đó). Các tool không bao giờ đưa ra chỗ như vậy, nhưng sửa tay hoặc một id do model viết có thể đưa nó vào lịch: không có khung giờ thì không thể ghé, không có món thì không ai chọn được món. Áp dụng cả khi Save.
 
 - Đầu vào là kết quả của zod schema, không bao giờ là text thô của model. `validate(schedule, ctx) → Violation[]`, mỗi vi phạm có mã quy tắc, điểm dừng liên quan và một dòng mô tả.
 - `ctx` mang các nhãn thành viên của run (`memberMap`). Món nằm dưới nhãn nào khác là một vi phạm `schema`, kèm điểm dừng và nhãn đó: schema của lịch chỉ kiểm tra dạng của nhãn, và `compute_cost` bỏ các món đó khỏi mọi con số (A2), nên thiếu bước này thì một bản nháp của agent có món dưới `m9` trông rẻ hơn mà không có vi phạm nào, cho tới khi Save từ chối nó.
 - Export thêm **kiểm tra pin/removal**, chỉ dùng cho bản nháp của agent: mọi địa điểm được pin đều có trong lịch, không có địa điểm bị loại nào. Vi phạm ở đây đưa agent vào một vòng sửa. Nó _không_ phải quy tắc Save: người dùng được phép tự tay bỏ một chỗ họ đã pin.
+- Export thêm **kiểm tra request**, chỉ dùng cho bản nháp của agent, như kiểm tra pin/removal: mọi điểm dừng ở một ngày của request, trong `dayStart`–`dayEnd` (`outside-request`), và ngày nào của request cũng có một điểm dừng bắt đầu trong ngày đó trước 24:00 (`no-stops`, `EMPTY_DAY` của eval, T1.9 của kế hoạch sau): mỗi ngày trống một vi phạm, kể cả với bản nháp không có điểm dừng nào, nên bản nháp trống không bao giờ bị tính ít vi phạm hơn bản nháp đã lấp được vài ngày. Một điểm dừng từ 24:00 giữ ngày của buổi tối ở đây nhưng thuộc ngày hôm sau với eval, nên nó không lấp ngày nào. Nó không phải quy tắc Save: người dùng được phép tự tay xoá trống một ngày.
 
 ### A4 · Model client + model giả (Thứ Bảy–Chủ Nhật)
 
@@ -285,6 +287,7 @@ Việc này giờ bao luôn T1.3 và T1.4 của kế hoạch sau, vì chúng kh�
   - Request có `dayEnd` muộn hơn `dayStart` quá 24 giờ → `400 validation` (`plan-runs.md` §4), để mỗi ngày có một điểm dừng đầu tiên.
 - PUT và Save dựng context của validator với `start` và `dayStart` của lần chạy, đọc từ `AgentRun.request`: chặng từ điểm xuất phát là id địa điểm tới điểm dừng đầu tiên của mỗi ngày cũng được kiểm ở đó (T1.7 của kế hoạch sau).
 - PUT và Save chạy `no-item` (quy tắc 7 của A3, T1.8 của kế hoạch sau): một lần sửa tay để một thành viên không có món nào ở một điểm dừng bị từ chối, kèm điểm dừng và thành viên.
+- PUT và Save chạy `not-candidate` (quy tắc 8 của A3, T1.9 của kế hoạch sau): một lần sửa tay đưa p901 hoặc p902 vào lịch bị từ chối, kèm điểm dừng. Chúng không bao giờ chạy `no-stops`, nên một ngày bị xoá trống bằng tay vẫn Save được.
 
 ### B8 · Màn hình plan-run (Thứ Năm 3/12 – Thứ Sáu 4/12)
 

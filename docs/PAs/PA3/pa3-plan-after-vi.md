@@ -76,7 +76,7 @@ B6–B8 kế hoạch trước ──► I1 từ đầu đến cuối trên deplo
 | Quy tắc của eval                                                                              | Của ta                                                                             | Việc  |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----- |
 | `PLACE_NOT_FOUND`, `ITEM_NOT_FOUND`                                                           | `unknown-place`, `unknown-item`                                                    | —     |
-| `PLACE_NOT_CANDIDATE`: không có giờ, không có giá vé hoặc không có menu                       | Chỉ các tool và bước đề xuất kiểm `isCandidate`; validator thì không               | T1.9  |
+| `PLACE_NOT_CANDIDATE`: không có giờ, không có giá vé hoặc không có menu                       | `not-candidate`, cả khi Save; mọi quy tắc khác của điểm dừng vẫn chạy              | T1.9  |
 | `NO_ITEM`: mỗi thành viên chọn ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND        | `no-item` ở mọi điểm dừng (T1.8); `missing-ticket` vẫn ở chỗ có bán vé             | T1.8  |
 | `OUTSIDE_REQUEST`                                                                             | `outside-request` (chỉ trên bản nháp)                                              | —     |
 | `CLOSED`: nằm trong một khung giờ của thứ đó; khung qua nửa đêm bị tách ở 24:00               | `closed` (A1 giữ nó ở ngày mở cửa; cùng kết quả với điểm dừng không vắt qua 24:00) | —     |
@@ -84,7 +84,7 @@ B6–B8 kế hoạch trước ──► I1 từ đầu đến cuối trên deplo
 | `RAIN`: trên 60% ở giờ mà điểm dừng chạm vào, chỉ cho các ngày từ `asOf` đến `asOf` + 6       | `rain` trên mọi giờ mà nguồn thời tiết trả về                                      | T1.10 |
 | `OVER_AMOUNT`, `OVER_CAP` (mỗi thành viên trong cap **thấp nhất**), `OVER_TOTAL`              | `over-member-cap`, `over-group-total`, cùng cách hiểu (A3 quy tắc 4)               | —     |
 | `COST_MISMATCH`: `perPersonCost` bằng con số eval tính, đủ mọi thành viên                     | `compute_cost` (A2); CLI ghi kết quả của nó, không bao giờ của model               | T2.1  |
-| `EMPTY_DAY`: ngày được yêu cầu nào cũng có điểm dừng                                          | `no-stops` chỉ cho cả lịch trình                                                   | T1.9  |
+| `EMPTY_DAY`: ngày được yêu cầu nào cũng có điểm dừng                                          | `no-stops` cho mỗi ngày không có điểm dừng nào trước 24:00 (chỉ trên bản nháp)     | T1.9  |
 | `TOOL_LIMIT`, `TIME_LIMIT`, `TOOL_COUNT_MISMATCH`                                             | các giới hạn A5; số đếm lấy từ chính các bản ghi của log                           | T2.1  |
 | `SCHEMA`, `MISSING_PLAN`, `MALFORMED_LINE`, `UNKNOWN_REQUEST`, `DUPLICATE_PLAN`               | CLI ghi đúng một dòng hợp lệ cho mỗi request                                       | T2.1  |
 
@@ -129,6 +129,7 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 
 - `EMPTY_DAY`: mở rộng `no-stops` cho từng ngày được yêu cầu (chỉ trên bản nháp, như `no-stops` hiện nay: người dùng có thể xoá trống một ngày bằng tay). Bản nháp của CLI đi qua nó, nên agent sẽ sửa.
 - `PLACE_NOT_CANDIDATE`: điểm dừng ở chỗ không phải ứng viên (`isCandidate`) bị từ chối, cả khi Save. Mọi chỗ trong `data/` hiện đều qua, nên test dùng p901 và p902 của fixture.
+- Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-12): một ngày được lấp bởi một điểm dừng trong ngày đó bắt đầu trước 24:00; điểm dừng từ 24:00 không lấp ngày nào (eval đọc nó ở ngày hôm sau), nên chặt hơn, không bao giờ lỏng hơn. Ở chỗ không phải ứng viên, mọi quy tắc khác vẫn chạy, kể cả `no-item` (eval bỏ qua `NO_ITEM` ở đó), nên chặt hơn. Một địa điểm mà ngày nào cũng là `[]` thì ở đây là `not-candidate` và `closed`, với eval chỉ là `CLOSED`. Trong CLI, giờ của eval kết thúc muộn nhất lúc 24:00, nên điểm dừng từ 24:00 đã là `outside-request`.
 
 ### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A)
 

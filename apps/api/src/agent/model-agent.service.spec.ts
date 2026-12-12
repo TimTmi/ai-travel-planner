@@ -541,6 +541,22 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(second?.role === 'user' && second.content).toContain('"rule":"outside-request"');
   });
 
+  it('keeps a draft that fills some dates over a later empty one', async () => {
+    // Saturday only is one no-stops (Sunday); an empty schedule is two, one per date.
+    const { service } = setup([answer(day()), answer({ stops: [] }), answer({ stops: [] })]);
+
+    const draft = await service.build(
+      SESSION,
+      buildInput({ request: { ...REQUEST, dates: [SAT, SUN] } }),
+    );
+
+    expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.violations).toEqual([
+      { rule: 'no-stops', detail: `no stop on ${SUN} before 24:00` },
+    ]);
+  });
+
   it('gives an empty draft, with what is wrong with it, when no schedule passed the schema', async () => {
     const { service } = setup([answer('no'), answer('still no'), answer('{"stops":"no"}')]);
 
@@ -551,7 +567,7 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(draft.cost).toEqual({ perMemberVnd: { m1: 0, m2: 0 }, totalVnd: 0 });
     expect(draft.violations).toEqual([
       { rule: 'pin-missing', detail: 'pinned p001 is not in the schedule' },
-      { rule: 'no-stops', detail: 'the schedule has no stop' },
+      { rule: 'no-stops', detail: `no stop on ${SAT} before 24:00` },
     ]);
   });
 

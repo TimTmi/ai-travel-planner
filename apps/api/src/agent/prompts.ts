@@ -110,6 +110,8 @@ export const BUILD_SYSTEM = [
   '- every stop on a date of the request, within its dayStart and dayEnd, and within one opening',
   '  period of the place (your frame says roughly when each place fits; validate_plan names a stop',
   '  that is closed);',
+  '- at least one stop on every date of the request that starts on it before 24:00; a stop from',
+  '  24:00 is the next morning and does not count for either date;',
   '- times are HH:MM. A stop after midnight keeps the date of the evening it belongs to and runs',
   '  past 24:00 (24:30 is 00:30 the next morning), never the next date;',
   '- between two stops, at least the minutes get_travel_time gives from the first to the second;',

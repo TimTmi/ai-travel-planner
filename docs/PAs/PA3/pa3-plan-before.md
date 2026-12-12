@@ -42,7 +42,7 @@ Read `data/README.md` (in Vietnamese) once. What changes our code:
 | S3 · Contracts: groups, places, plan runs     | both  | ⬜     |
 | A1 · Opening hours                            | A     | ⬜     |
 | A2 · `compute_cost`                           | A     | ⬜     |
-| A3 · Validator (7 rules)                      | A     | ⬜     |
+| A3 · Validator (8 rules)                      | A     | ⬜     |
 | A4 · Model client + fake model                | A     | ⬜     |
 | A5 · Agent loop + limits                      | A     | ⬜     |
 | A6 · The seven tools                          | A     | ⬜     |
@@ -162,7 +162,7 @@ Contract-first stays our rule (`AGENTS.md`). Keep these short: point to `docs/co
   3. `PUT /v1/plans/{planId}`: the user's hand edits to a draft → recomputed cost and violations (preview only, nothing shared).
   4. `POST /v1/plans/{planId}/save`: schema check, then the validator, **in the backend**. Pass → `SAVED`, visible to the group. Fail → `422` with `errors[]`, one entry per violation, each naming its rule. Saving an already saved plan returns the same plan (`200`, no second plan).
   5. `GET /v1/groups/{groupId}/plans` and `GET /v1/plans/{planId}`: other members see only `SAVED` plans; a draft is `404` to anyone but its creator (not `403`: don't reveal it exists).
-  6. Violation codes, one per rule: `unknown-place`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (provisional names; align with `eval.mjs` wording later if it has its own).
+  6. Violation codes, one per rule: `unknown-place`, `not-candidate`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (provisional names; align with `eval.mjs` wording later if it has its own).
 
 ## Track A · agent and rules
 
@@ -179,7 +179,7 @@ Rule for every A task that is a validator rule or a limit (criterion 6): **the t
 - Plain code, no model. The model never gets to supply a number we use: its schedule names places, times and **item ids**; prices always come from the catalog.
 - The rubric gives the limits: each member within the lowest cap in the group, and the group within its total. Whether `eval.mjs` reads "spending" any differently is the one thing left to check when the kit arrives. Keep the formula in one place.
 
-### A3 · Validator, seven rules (Sun–Tue)
+### A3 · Validator, eight rules (Sun–Tue)
 
 One PR, one commit per rule (test first or with it):
 
@@ -190,10 +190,12 @@ One PR, one commit per rule (test first or with it):
 5. No outdoor stop when the rain chance for that hour is above 60%, for dates within the 7-day forecast. Beyond 7 days: no check.
 6. Our own rule, beyond the brief's five (`missing-ticket`, `plan-runs.md` §1): at a stop whose place has `ticketPriceVnd > 0`, every member in the run's `memberMap` has a `ticket` item from that place, or any item when the place sells no `ticket` item (p059–p062). Spending is the sum of the items chosen, so without this a forgotten ticket makes a plan look cheaper than the day costs. Members who joined after the run started are not checked.
 7. Our own rule, added by T1.8 of the after plan (`no-item`, `plan-runs.md` §1; the eval's `NO_ITEM`): at every stop whose place is known, ticketed or not, every member in the run's `memberMap` has at least one item from that place, a 0 VND free entry included; an unknown item does not count. Rule 6 still asks that one of them be a ticket at a ticketed place, so a member with no item there breaks both rules, one violation each. Spending is the sum of the items chosen, so without this a member who chooses nothing makes a plan look cheaper than the day costs. On Save too: a hand edit can drop every item of a member. Members who joined after the run started are not checked.
+8. Our own rule, added by T1.9 of the after plan (`not-candidate`, `plan-runs.md` §1; the eval's `PLACE_NOT_CANDIDATE`): every stop whose place is known is at a candidate (`isCandidate`: an opening period in the week and a menu item). The stop's other rules still run, each its own violation (the eval still checks `CLOSED` and `RAIN` there). The tools never offer such a place, but a hand edit or an id the model writes can put one in a schedule: with no opening period it cannot be visited, and with no menu item nobody can choose one. On Save too.
 
 - Input is the output of the zod schema, never raw model text. `validate(schedule, ctx) → Violation[]`, each with its rule code, the stop it is about and a one-line detail.
 - `ctx` carries the run's member labels (`memberMap`). Items under any other label are a `schema` violation, with the stop and the label: the schedule schema checks only the label's pattern, and `compute_cost` leaves such items out of every number (A2), so without this an agent draft with items under `m9` looks cheaper with no violation until Save refuses it.
 - Also export the **pin/removal check** used only on agent drafts: every pinned place is in the schedule, no removed place is. A violation here sends the agent into a repair round. It is _not_ a Save rule: the user may remove a place they pinned, by hand.
+- Also export the **request check**, on agent drafts only, like the pin/removal check: every stop on a date of the request, within `dayStart`–`dayEnd` (`outside-request`), and every date of the request has a stop that starts on it before 24:00 (`no-stops`, the eval's `EMPTY_DAY`, T1.9 of the after plan): one violation per empty date, a draft with no stop at all included, so an empty draft never counts as fewer violations than a draft that fills some dates. A stop from 24:00 keeps the evening's date here but is the next date's to the eval, so it fills neither date. Not a Save rule: the user may empty a day by hand.
 
 ### A4 · Model client + fake model (Sat–Sun)
 
@@ -285,6 +287,7 @@ This task now also covers T1.3 and T1.4 of the after plan, which no longer wait 
   - A request with `dayEnd` more than 24 hours after `dayStart` → `400 validation` (`plan-runs.md` §4), so each date has one first stop.
 - PUT and Save build the validator's context with the run's `start` and `dayStart`, read from `AgentRun.request`: the leg from a place-id start to the first stop of each date is checked there too (T1.7 of the after plan).
 - PUT and Save run `no-item` (A3 rule 7, T1.8 of the after plan): a hand edit that leaves a member with no item at a stop is refused, with the stop and the member.
+- PUT and Save run `not-candidate` (A3 rule 8, T1.9 of the after plan): a hand edit that puts p901 or p902 in a schedule is refused, with the stop. They never run `no-stops`, so a day emptied by hand still saves.
 
 ### B8 · Plan-run screens (Thu Dec 3 – Fri Dec 4)
 
