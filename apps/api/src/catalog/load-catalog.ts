@@ -52,7 +52,8 @@ const publishedItem = z.object({
 const publishedMatrix = z
   .object({
     place_ids: z.array(z.string()),
-    minutes: z.array(z.array(z.number().int().nonnegative())),
+    // eval/README.md, "Travel times": minutes >= 0, or null when there is no known route.
+    minutes: z.array(z.array(z.number().nonnegative().nullable())),
   })
   .refine(
     (m) =>

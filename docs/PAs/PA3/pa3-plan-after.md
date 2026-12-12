@@ -26,7 +26,7 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T1.9 · Validator: every date has a stop, non-candidates refused | A     | ✅ PR #49                                |
 | T1.10 · Rain only inside the forecast window of `asOf`          | A     | ✅ PR #50                                |
 | T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12        |
-| T2.1 · The agent command (CLI)                                  | A     | ⬜                                       |
+| T2.1 · The agent command (CLI)                                  | A     | ✅ `pnpm agent`, AI-LOG 2026-12-12       |
 | T2.2 · Our own requests                                         | B     | ⬜                                       |
 | T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                       |
 | T2.4 · Fix what the eval finds                                  | both  | ⬜                                       |
@@ -162,17 +162,26 @@ If we align:
 
 ## T2 · Eval kit
 
-### T2.1 · The agent command (A)
+### T2.1 · The agent command (A) ✅
 
-- One command, written in README.md, for example:
+- One command, written in README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<date>-dev`
-- It reads the kit's request format and writes `plans.jsonl` and `tool-log.jsonl` in the kit's formats (T1.2), with every tool call logged **as the model made it** (raw arguments, rejected calls included, non-JSON arguments as a string).
-- It runs the **same** `AgentService`, tools, validator and limits as the API, with the weather of T1.6 and the window of T1.10. Requests carry no pins or removals, so the command **accepts the proposal as is**: PA3.md says so.
-- **One line per request, always**: the best draft when a limit is hit, and a plan with the stops it has (or none) when the run fails, so the eval reports a rule, never `MISSING_PLAN`.
-- `perPersonCost` comes from `compute_cost`, keyed by the request's member ids, every member included. `toolCalls` and `seconds` come from the same records that go into `tool-log.jsonl` (`seconds` is the whole run, both stages): otherwise `TOOL_COUNT_MISMATCH`.
-- Items: one entry per member and item, `{item, qty, for: [that member's request id]}`, with `qty` the number of times that member has the item (our schedule may list an item twice, and `compute_cost` counts each); an entry has no `for` only when every member has the item the same number of times. Then the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8), and its cost is `compute_cost`'s (one entry with no `for` for m1 `[p001-m1, p001-m1]` and m2 `[p001-m1]` would be 60,000 each to the eval, 120,000 for m1 to us: `COST_MISMATCH`).
-- The real model is called here (a local run with the key in `.env`), never in `pnpm test`. A test runs the command with `FakeModel` on the kit's fixture requests and checks the output with `eval.mjs`'s own formats.
-- It refuses what `loadRequests` refuses, before any model call: a repeated request id, an `asOf` or a date that is not a real `YYYY-MM-DD` date (`2026-02-31` is not one; our date helpers do not check, and a bad `asOf` would turn the rain rule off without an error), an empty `dates` list or one with a date twice, `hours` outside `00:00`–`24:00` or not `from` before `to`, a date before `asOf`, and an hour missing inside the window (T1.10's check, given minutes the parser has checked). The message names the file, the request, the date and the hour. A test checks that the command stops on a missing hour inside the window, the model never called, and runs with one outside it.
+  It builds `apps/api` and runs `dist/agent/command/main.js` from the repository root, so the paths are the root's. All three options are required. It refuses an `--out` folder that already holds one of its three files, so a committed run is never overwritten, and one it cannot write (a file, or a folder under one): exit 2, before any model call.
+- It reads the kit's request format and writes three files to `--out`, in the order of the requests: one line per request in `plans.jsonl` and `runs.jsonl`, one line per tool call in `tool-log.jsonl`:
+  - `plans.jsonl`, in the kit's plan format (T1.2);
+  - `tool-log.jsonl`, every tool call **as the model made it** (raw arguments, rejected calls included, arguments that are not JSON written as the string);
+  - `runs.jsonl`, ours, which the eval does not read: `requestId`, `inputTokens`, `outputTokens`, `repairRounds`, `elapsedMs`, the warning's limit, the draft's violations, and the failure's stage and kind. T2.5's cost comes from it, and it records each red-warning draft.
+- **Same pipeline as the API**: the same `ModelAgentService`, tools, validator and limits, with the weather of T1.6 and the window of T1.10. For each request, one `forecastWindowSource(fileWeatherSource(<data>/weather.json), asOf)`, and from it both the agent's `weather` and its tools (`agentTools`). Requests carry no pins or removals, so the command **accepts the proposal as is**, with a warning or not (the API also lets such a proposal be confirmed): PA3.md says so. The requests run one after another, never in parallel, so each `seconds` is that run's own and the model service gets one run at a time. The session is fixed placeholder ids with no personal data, and the request id as `runId`; it never reaches the model.
+- **Labels.** The model sees only our labels: an individual's `me` is `m1`, and a group's ids are `m1, m2, …` in the order `budget.members` lists them. Interests keep only our 17 tags, as the API does; how many were dropped (the kit's free text, such as `coffee`) is printed to stderr. An individual budget is `m1` with no cap and a group total of `amount`.
+- **Refused before any model call, as a whole file**: exactly what `loadRequests` refuses, since `eval.mjs` exits 2 on the same file. A line that is not a JSON object; a missing or repeated id; an `asOf` or a date that is not a real `YYYY-MM-DD` date (`2026-02-31` is not one; our date helpers do not check, and a bad `asOf` would turn the rain rule off without an error); an empty `dates` or one with a date twice; a date before `asOf`; `hours` outside `00:00`–`24:00` or not `from` before `to`; a `startingPoint` that is not a node of the travel matrix; a budget of the wrong shape (an individual `amount`, or a group `total` and a non-empty `members` with different ids and each `cap` whole VND or none); `interests` that do not give each member a list of strings; and an hour missing inside the window (T1.10's `missingForecastHours`). Every problem is listed, each naming the file, the line and the request, and for the weather the date and the hours. Nothing is written, and the exit code is 2. Nothing stricter of ours refuses the file: the held-out set runs through the same command, and one refusal would leave every request `MISSING_PLAN`.
+- **One line per request, always:**
+  - a draft: the best one when a limit is hit, its warning in `runs.jsonl`;
+  - a run that fails (`AgentFailure`: the model or the weather service) has no schedule, so its plan has `stops: []` and every member at 0: the eval reports `EMPTY_DAY`, never `MISSING_PLAN`, and no `COST_MISMATCH`;
+  - any other error in one request is a bug: that request gets the same empty plan, the error goes to stderr, and the next request runs;
+  - the exit code is 3 when a request hit a bug, else 1 when a run failed, else 0.
+- **Counts.** `toolCalls` is the number of lines written to `tool-log.jsonl` for the request, and must equal the run's `usage.toolCalls`. The lines are the run's records in order, with the loop's `seq`: stage 1's then stage 2's for a draft; stage 1's then the failure's when stage 2 fails; the failure's alone when stage 1 fails (`AgentFailure.trace` holds only the stage that failed). `seconds` is the final usage's `elapsedMs` / 1000, as measured: both stages and stage 2's weather read, with no wait between the stages, so wall time to within milliseconds. The records hold no total time, so it cannot come from them.
+- **Writing a plan.** `toPlanStops`, beside `fromPlanStops` in `domain/plan-stops.schema.ts`, writes our `Schedule` in the plan format. A stop from 24:00 moves to the next date, 24 hours earlier (none does in the command, whose hours end by 24:00). Items: an entry `{item, qty}` when every member has the item the same number of times, else one `{item, qty, for: [that member]}` for each member who has it, `qty` the number of times (our schedule may list an item twice, and `compute_cost` counts each). Then the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8), and its cost is `compute_cost`'s (one entry with no `for` for m1 `[p001-m1, p001-m1]` and m2 `[p001-m1]` would be 60,000 each to the eval, 120,000 for m1 to us: `COST_MISMATCH`). The command turns the labels in `for` into the request's ids. `perPersonCost` is the draft's `computeCost`, keyed by the request's ids, every member included, never the model's figures.
+- **Tests, never the real model** (it is called only in a local run, with the key in `.env`). The kit's `eval/fixtures/` cannot be the test's data: that folder is in the kit's fixture format (`menu.json`, `travel.json`, start points `start-a` and `start-b`), which `loadCatalog` does not read, its dates are not in our test weather, and `eval/README.md` says to run the agent on the product owners' data. So a test runs the command with `FakeModel` on our own kit-format requests over the test data (`apps/api/test/fixtures/`: the product owners' format with the kit's weather), with an individual budget (`me` and `m1`), a group where two members have the same item a different number of times (`for`), and two dates. It then runs `node eval/eval.mjs --json` on the output, in a temporary folder, and expects exit 0, no violation and no tool call with the wrong structure. Other tests: the command stops on an hour missing inside the window, the model never called, and runs with one missing outside it; every dev-set request passes the checks on `data/`; `toPlanStops` and `fromPlanStops` round-trip; `toolCalls` matches the log for a draft and for a failure in each stage.
 
 ### T2.2 · Our own requests (B)
 
@@ -186,18 +195,20 @@ If we align:
 
 ### T2.3 · Committed run + `eval.mjs` report (A)
 
-- Run the command on the dev set, then `node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl --plans runs/<date>-dev/plans.jsonl --tools runs/<date>-dev/tool-log.jsonl`. Commit the run folder (`plans.jsonl`, `tool-log.jsonl`, the report as printed) and name it in PA3.md. Run our own requests the same way.
+- Run the command on the dev set, then `node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl --plans runs/<date>-dev/plans.jsonl --tools runs/<date>-dev/tool-log.jsonl`. Commit the run folder (`plans.jsonl`, `tool-log.jsonl`, `runs.jsonl`, the report as printed) and name it in PA3.md. Run our own requests the same way.
+- PA3.md says that the tool log has our labels (`m1`, …) in `get_profile` and in `for`, not the request's ids (`me`): it holds the calls as the model made them, and the eval checks only their structure (its `isStops` reads no member id), so a marker does not read it as a mismatch.
 - Re-score it from a fresh clone before committing: it must give exactly the result we report.
 - PA#3 has no pass mark. Report what it says, bad numbers included.
 
 ### T2.4 · Fix what the eval finds (both)
 
 - Read the report together. Fixes go into the agent, prompts or tools, never into the data, `eval.mjs` or a validator rule (the "never game a check" rule). One part per commit, as usual.
+- A run cut by the 90 s deadline can measure a few milliseconds over 90 s, which the eval reports as `TIME_LIMIT` (`seconds` above 90). Fix it in the agent, by ending the run slightly before 90 s (a shorter limit is allowed, a longer one is not), never by rounding `seconds` down in the command.
 - Then repeat T2.3 on the final code, so the committed run matches the `pa3` tag.
 
 ### T2.5 · Cost of one plan (A)
 
-- From the run log: average input and output tokens per plan (both stages, repair rounds included) × Fireworks' price for `glm-5p3-flash` = cost per plan, with the arithmetic written out. Put it in README.md and AI-LOG.md (criterion 2 asks for both), with the date the price was read.
+- From the run's `runs.jsonl` (T2.1): average input and output tokens per plan (both stages, repair rounds included) × Fireworks' price for `glm-5p3-flash` = cost per plan, with the arithmetic written out. Put it in README.md and AI-LOG.md (criterion 2 asks for both), with the date the price was read.
 
 ## I · Integration on the deployment
 

@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { fixtureCatalog } from '../../test/helpers/fixture';
+import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { fixtureCatalog, fixtureDataWithMatrix } from '../../test/helpers/fixture';
+import { loadCatalog } from './load-catalog';
 
 describe('loadCatalog on the fixture', () => {
   const catalog = fixtureCatalog();
@@ -47,5 +51,33 @@ describe('loadCatalog on the fixture', () => {
       .filter((p) => !catalog.isCandidate(p))
       .map((p) => p.id);
     expect(notCandidates).toEqual(['p901', 'p902']);
+  });
+});
+
+// eval/README.md, "Travel times": `null` means no known route, and eval.mjs takes any minutes >= 0.
+// A matrix the eval accepts must load, or every request of a run on it would be MISSING_PLAN.
+describe('loadCatalog on a travel matrix with no route and minutes that are not whole', () => {
+  const dir = fixtureDataWithMatrix((set) => {
+    set('p001', 'p098', null);
+    set('p098', 'p001', 12.5);
+    set('p001', 'p001', null);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('is data eval.mjs accepts', () => {
+    const checked = spawnSync(
+      process.execPath,
+      [resolve(__dirname, '../../../../eval/eval.mjs'), '--data', dir, '--check-data'],
+      { encoding: 'utf8' },
+    );
+    expect(checked.stdout).toContain('PASS');
+    expect(checked.status).toBe(0);
+  });
+
+  it('loads it, with no travel time for a null leg and the minutes as given for the others', () => {
+    const catalog = loadCatalog(dir);
+    expect(catalog.travelMinutes('p001', 'p098')).toBeUndefined();
+    expect(catalog.travelMinutes('p098', 'p001')).toBe(12.5);
+    expect(catalog.travelMinutes('p001', 'p001')).toBeUndefined();
   });
 });

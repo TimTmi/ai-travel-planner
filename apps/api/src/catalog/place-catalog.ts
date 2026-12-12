@@ -10,8 +10,13 @@ export interface PlaceCatalog {
   get(placeId: string): Place | undefined;
   menu(placeId: string): readonly MenuItem[];
   item(itemId: string): MenuItem | undefined;
-  /** Motorbike minutes from one place to another, by direction (A→B may differ from B→A). */
+  /**
+   * Motorbike minutes from one place to another, by direction (A→B may differ from B→A);
+   * undefined when either is not a node or the matrix has no route (null).
+   */
   travelMinutes(fromId: string, toId: string): number | undefined;
+  /** Whether the travel matrix lists this id, whatever its minutes. */
+  isTravelNode(id: string): boolean;
   /** Product owners' decision 1: some opening period and at least one menu item. */
   isCandidate(place: Place): boolean;
 }
@@ -21,7 +26,8 @@ export const PLACE_CATALOG = Symbol('PlaceCatalog');
 
 export interface TravelMatrix {
   placeIds: string[];
-  minutes: number[][];
+  /** null: no known route. */
+  minutes: (number | null)[][];
 }
 
 export class InMemoryPlaceCatalog implements PlaceCatalog {
@@ -65,7 +71,11 @@ export class InMemoryPlaceCatalog implements PlaceCatalog {
     const from = this.matrixIndex.get(fromId);
     const to = this.matrixIndex.get(toId);
     if (from === undefined || to === undefined) return undefined;
-    return this.matrix.minutes[from]?.[to];
+    return this.matrix.minutes[from]?.[to] ?? undefined;
+  }
+
+  isTravelNode(id: string): boolean {
+    return this.matrixIndex.has(id);
   }
 
   isCandidate(place: Place): boolean {

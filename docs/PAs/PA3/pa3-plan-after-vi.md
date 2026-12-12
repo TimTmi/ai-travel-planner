@@ -26,7 +26,7 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên | A      | ✅ PR #49                                   |
 | T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf`                            | A      | ✅ PR #50                                   |
 | T1.11 · Tham số tool theo tên của eval                                        | A      | ✅ đổi theo eval (a), AI-LOG 2026-12-12     |
-| T2.1 · Lệnh agent (CLI)                                                       | A      | ⬜                                          |
+| T2.1 · Lệnh agent (CLI)                                                       | A      | ✅ `pnpm agent`, AI-LOG 2026-12-12          |
 | T2.2 · Request của riêng ta                                                   | B      | ⬜                                          |
 | T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ⬜                                          |
 | T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                          |
@@ -162,17 +162,26 @@ Nếu đổi:
 
 ## T2 · Bộ eval
 
-### T2.1 · Lệnh agent (A)
+### T2.1 · Lệnh agent (A) ✅
 
-- Một lệnh duy nhất, ghi trong README.md, ví dụ:
+- Một lệnh duy nhất, ghi trong README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<ngày>-dev`
-- Nó đọc định dạng request của bộ eval và ghi `plans.jsonl` và `tool-log.jsonl` theo định dạng của bộ eval (T1.2), với mọi lời gọi tool được log **đúng như model đã gọi** (tham số thô, kể cả lời gọi bị từ chối, tham số không phải JSON thì ghi thành chuỗi).
-- Nó chạy **cùng** `AgentService`, các tool, validator và giới hạn như API, với thời tiết của T1.6 và cửa sổ của T1.10. Request không có pin hay loại bỏ, nên lệnh **chấp nhận đề xuất như nguyên trạng**: PA3.md ghi rõ.
-- **Mỗi request luôn có một dòng**: bản nháp tốt nhất khi chạm giới hạn, và một plan với các điểm dừng nó có (hoặc không có) khi lần chạy lỗi, để eval báo một quy tắc, không bao giờ `MISSING_PLAN`.
-- `perPersonCost` lấy từ `compute_cost`, theo id thành viên của request, đủ mọi thành viên. `toolCalls` và `seconds` lấy từ chính các bản ghi đi vào `tool-log.jsonl` (`seconds` là cả lần chạy, cả hai giai đoạn): nếu không thì `TOOL_COUNT_MISMATCH`.
-- Món: mỗi thành viên và mỗi món là một mục, `{item, qty, for: [id của thành viên đó trong request]}`, với `qty` là số lần thành viên đó có món này (lịch trình của ta có thể ghi một món hai lần, và `compute_cost` tính từng lần); một mục không có `for` chỉ khi mọi thành viên đều có món đó cùng số lần. Khi đó `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8), và chi phí của eval bằng của `compute_cost` (một mục không có `for` cho m1 `[p001-m1, p001-m1]` và m2 `[p001-m1]` sẽ là 60.000 mỗi người với eval, 120.000 cho m1 với ta: `COST_MISMATCH`).
-- Model thật được gọi ở đây (lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh với `FakeModel` trên các request fixture của bộ eval và kiểm đầu ra theo định dạng của chính `eval.mjs`.
-- Nó từ chối những gì `loadRequests` từ chối, trước mọi lời gọi model: một id request lặp lại, một `asOf` hoặc một ngày không phải ngày `YYYY-MM-DD` có thật (`2026-02-31` không phải; các hàm ngày của ta không kiểm, và một `asOf` sai sẽ tắt luật mưa mà không báo lỗi), danh sách `dates` rỗng hoặc có một ngày hai lần, `hours` ngoài `00:00`–`24:00` hoặc `from` không trước `to`, một ngày trước `asOf`, và một giờ bị thiếu trong cửa sổ (hàm kiểm tra của T1.10, nhận số phút mà bộ đọc đã kiểm). Thông báo ghi tên file, request, ngày và giờ đó. Một test kiểm rằng lệnh dừng khi thiếu một giờ trong cửa sổ, không gọi model, và vẫn chạy khi giờ thiếu nằm ngoài cửa sổ.
+  Nó build `apps/api` rồi chạy `dist/agent/command/main.js` từ thư mục gốc của repository, nên các đường dẫn tính từ gốc. Cả ba tùy chọn đều bắt buộc. Nó từ chối một thư mục `--out` đã có một trong ba file của nó, để một lần chạy đã commit không bao giờ bị ghi đè, và một thư mục nó không ghi được (một file, hoặc một thư mục nằm dưới một file): exit 2, trước mọi lời gọi model.
+- Nó đọc định dạng request của bộ eval và ghi ba file vào `--out`, theo thứ tự các request: mỗi request một dòng trong `plans.jsonl` và `runs.jsonl`, mỗi lời gọi tool một dòng trong `tool-log.jsonl`:
+  - `plans.jsonl`, theo định dạng plan của bộ eval (T1.2);
+  - `tool-log.jsonl`, mọi lời gọi tool **đúng như model đã gọi** (tham số thô, kể cả lời gọi bị từ chối, tham số không phải JSON thì ghi thành chuỗi);
+  - `runs.jsonl`, của ta, eval không đọc: `requestId`, `inputTokens`, `outputTokens`, `repairRounds`, `elapsedMs`, giới hạn của cảnh báo, các vi phạm của bản nháp, và giai đoạn cùng loại lỗi của lần chạy lỗi. Chi phí của T2.5 lấy từ đây, và nó ghi lại mỗi bản nháp có cảnh báo đỏ.
+- **Cùng quy trình như API**: cùng `ModelAgentService`, các tool, validator và giới hạn, với thời tiết của T1.6 và cửa sổ của T1.10. Với mỗi request, một `forecastWindowSource(fileWeatherSource(<data>/weather.json), asOf)`, và từ nó cả `weather` của agent lẫn các tool của nó (`agentTools`). Request không có pin hay loại bỏ, nên lệnh **chấp nhận đề xuất như nguyên trạng**, có cảnh báo hay không (API cũng cho xác nhận một đề xuất như vậy): PA3.md ghi rõ. Các request chạy lần lượt, không bao giờ song song, để mỗi `seconds` là của riêng lần chạy đó và dịch vụ model chỉ nhận một lần chạy mỗi lúc. Session là các id giữ chỗ cố định, không có dữ liệu cá nhân, với id request làm `runId`; nó không bao giờ tới model.
+- **Nhãn.** Model chỉ thấy nhãn của ta: `me` của một cá nhân là `m1`, và id của một nhóm là `m1, m2, …` theo thứ tự `budget.members` liệt kê. Sở thích chỉ giữ 17 tag của ta, như API; số sở thích bị bỏ (chữ tự do của bộ eval, như `coffee`) được in ra stderr. Ngân sách cá nhân là `m1` không có mức trần, với tổng ngân sách nhóm là `amount`.
+- **Từ chối trước mọi lời gọi model, cả file**: đúng những gì `loadRequests` từ chối, vì `eval.mjs` thoát với mã 2 trên chính file đó. Một dòng không phải object JSON; một id thiếu hoặc lặp lại; một `asOf` hoặc một ngày không phải ngày `YYYY-MM-DD` có thật (`2026-02-31` không phải; các hàm ngày của ta không kiểm, và một `asOf` sai sẽ tắt luật mưa mà không báo lỗi); `dates` rỗng hoặc có một ngày hai lần; một ngày trước `asOf`; `hours` ngoài `00:00`–`24:00` hoặc `from` không trước `to`; một `startingPoint` không phải nút của ma trận thời gian di chuyển; một ngân sách sai dạng (`amount` của cá nhân, hoặc `total` của nhóm cùng `members` không rỗng, id khác nhau và mỗi `cap` là VND nguyên hoặc không có); `interests` không cho mỗi thành viên một danh sách chuỗi; và một giờ bị thiếu trong cửa sổ (`missingForecastHours` của T1.10). Mọi vấn đề đều được liệt kê, mỗi cái ghi tên file, dòng và request, và với thời tiết thì ngày và các giờ. Không gì được ghi ra, và mã thoát là 2. Không có kiểm tra nào chặt hơn của ta từ chối cả file: bộ held-out chạy qua cùng lệnh này, và một lần từ chối sẽ để mọi request thành `MISSING_PLAN`.
+- **Mỗi request luôn có một dòng:**
+  - một bản nháp: bản tốt nhất khi chạm giới hạn, cảnh báo của nó nằm trong `runs.jsonl`;
+  - một lần chạy lỗi (`AgentFailure`: dịch vụ model hoặc thời tiết) không có lịch trình, nên plan của nó có `stops: []` và mọi thành viên bằng 0: eval báo `EMPTY_DAY`, không bao giờ `MISSING_PLAN`, và không có `COST_MISMATCH`;
+  - mọi lỗi khác trong một request là bug: request đó nhận cùng plan rỗng, lỗi được in ra stderr, và request tiếp theo vẫn chạy;
+  - mã thoát là 3 khi một request gặp bug, nếu không thì 1 khi một lần chạy lỗi, nếu không thì 0.
+- **Số đếm.** `toolCalls` là số dòng đã ghi vào `tool-log.jsonl` cho request đó, và phải bằng `usage.toolCalls` của lần chạy. Các dòng là bản ghi của lần chạy theo thứ tự, với `seq` của vòng lặp: của giai đoạn 1 rồi giai đoạn 2 cho một bản nháp; của giai đoạn 1 rồi của lỗi khi giai đoạn 2 lỗi; chỉ của lỗi khi giai đoạn 1 lỗi (`AgentFailure.trace` chỉ giữ giai đoạn bị lỗi). `seconds` là `elapsedMs` / 1000 của usage cuối cùng, đúng như đo được: cả hai giai đoạn và lần đọc thời tiết của giai đoạn 2, không có thời gian chờ giữa hai giai đoạn, nên bằng thời gian thực tới từng mili giây. Các bản ghi không giữ tổng thời gian, nên nó không thể lấy từ chúng.
+- **Ghi một plan.** `toPlanStops`, cạnh `fromPlanStops` trong `domain/plan-stops.schema.ts`, ghi `Schedule` của ta theo định dạng plan. Một điểm dừng từ 24:00 chuyển sang ngày hôm sau, sớm hơn 24 giờ (trong lệnh không điểm nào chuyển, vì giờ kết thúc không quá 24:00). Món: một mục `{item, qty}` khi mọi thành viên có món đó cùng số lần, nếu không thì một `{item, qty, for: [thành viên đó]}` cho mỗi thành viên có món, `qty` là số lần (lịch trình của ta có thể ghi một món hai lần, và `compute_cost` tính từng lần). Khi đó `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8), và chi phí của eval bằng của `compute_cost` (một mục không có `for` cho m1 `[p001-m1, p001-m1]` và m2 `[p001-m1]` sẽ là 60.000 mỗi người với eval, 120.000 cho m1 với ta: `COST_MISMATCH`). Lệnh đổi các nhãn trong `for` thành id của request. `perPersonCost` là `computeCost` của bản nháp, theo id của request, đủ mọi thành viên, không bao giờ là con số của model.
+- **Test, không bao giờ dùng model thật** (model thật chỉ được gọi trong lần chạy local, key nằm trong `.env`). `eval/fixtures/` của bộ eval không thể là dữ liệu của test: thư mục đó theo định dạng fixture của bộ eval (`menu.json`, `travel.json`, điểm xuất phát `start-a` và `start-b`), mà `loadCatalog` không đọc, các ngày của nó không có trong thời tiết test của ta, và `eval/README.md` bảo chạy agent trên dữ liệu của product owner. Nên một test chạy lệnh với `FakeModel` trên các request riêng của ta theo định dạng của bộ eval, trên dữ liệu test (`apps/api/test/fixtures/`: định dạng của product owner với thời tiết của bộ eval), gồm một ngân sách cá nhân (`me` và `m1`), một nhóm có hai thành viên có cùng một món với số lần khác nhau (`for`), và hai ngày. Sau đó nó chạy `node eval/eval.mjs --json` trên đầu ra, trong một thư mục tạm, và mong mã thoát 0, không vi phạm nào và không lời gọi tool nào sai cấu trúc. Các test khác: lệnh dừng khi thiếu một giờ trong cửa sổ, không gọi model, và vẫn chạy khi giờ thiếu nằm ngoài cửa sổ; mọi request của dev set qua được các kiểm tra trên `data/`; `toPlanStops` và `fromPlanStops` đi vòng về đúng như cũ; `toolCalls` khớp với log cho một bản nháp và cho một lần chạy lỗi ở mỗi giai đoạn.
 
 ### T2.2 · Request của riêng ta (B)
 
@@ -186,18 +195,20 @@ Nếu đổi:
 
 ### T2.3 · Commit lần chạy + báo cáo `eval.mjs` (A)
 
-- Chạy lệnh trên dev set, rồi `node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl --plans runs/<ngày>-dev/plans.jsonl --tools runs/<ngày>-dev/tool-log.jsonl`. Commit thư mục lần chạy (`plans.jsonl`, `tool-log.jsonl`, báo cáo đúng như in ra) và ghi tên nó trong PA3.md. Chạy request của riêng ta cũng theo cách đó.
+- Chạy lệnh trên dev set, rồi `node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl --plans runs/<ngày>-dev/plans.jsonl --tools runs/<ngày>-dev/tool-log.jsonl`. Commit thư mục lần chạy (`plans.jsonl`, `tool-log.jsonl`, `runs.jsonl`, báo cáo đúng như in ra) và ghi tên nó trong PA3.md. Chạy request của riêng ta cũng theo cách đó.
+- PA3.md ghi rằng tool log có nhãn của ta (`m1`, …) trong `get_profile` và trong `for`, không phải id của request (`me`): nó giữ các lời gọi đúng như model đã gọi, và eval chỉ kiểm cấu trúc của chúng (`isStops` của nó không đọc id thành viên nào), để người chấm không đọc nó thành chỗ không khớp.
 - Chấm lại từ một bản fresh clone trước khi commit: phải ra đúng kết quả ta báo cáo.
 - PA#3 không có điểm sàn cho eval. Báo cáo đúng những gì nó nói, kể cả con số xấu.
 
 ### T2.4 · Sửa những gì eval phát hiện (cả hai)
 
 - Đọc báo cáo cùng nhau. Bản sửa đi vào agent, prompt hoặc tool, không bao giờ vào dữ liệu, `eval.mjs` hay quy tắc validator (quy tắc "không bao giờ gian lận check"). Mỗi phần một commit, như thường lệ.
+- Một lần chạy bị hạn chót 90 giây cắt có thể đo được hơn 90 giây vài mili giây, mà eval báo là `TIME_LIMIT` (`seconds` trên 90). Sửa trong agent, bằng cách kết thúc lần chạy hơi trước 90 giây (giới hạn ngắn hơn thì được, dài hơn thì không), không bao giờ bằng cách làm tròn xuống `seconds` trong lệnh.
 - Sau đó lặp lại T2.3 trên code cuối cùng, để lần chạy đã commit khớp với tag `pa3`.
 
 ### T2.5 · Chi phí một plan (A)
 
-- Từ run log: số token đầu vào và đầu ra trung bình mỗi plan (cả hai giai đoạn, tính cả các vòng sửa) × giá của Fireworks cho `glm-5p3-flash` = chi phí mỗi plan, ghi rõ phép tính. Đưa vào README.md và AI-LOG.md (tiêu chí 2 yêu cầu cả hai), kèm ngày đọc giá.
+- Từ `runs.jsonl` của lần chạy (T2.1): số token đầu vào và đầu ra trung bình mỗi plan (cả hai giai đoạn, tính cả các vòng sửa) × giá của Fireworks cho `glm-5p3-flash` = chi phí mỗi plan, ghi rõ phép tính. Đưa vào README.md và AI-LOG.md (tiêu chí 2 yêu cầu cả hai), kèm ngày đọc giá.
 
 ## I · Tích hợp trên deployment
 
