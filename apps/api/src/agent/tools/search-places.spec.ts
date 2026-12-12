@@ -12,28 +12,29 @@ import {
 import { InMemoryPlaceCatalog } from '../../catalog/place-catalog';
 import type { MenuItem, Place } from '../../domain/types';
 import { toModelTool } from '../tool';
+import { getMenuTool } from './get-menu';
 import { MAX_RESULTS, candidateDistricts, searchPlacesTool } from './search-places';
 
 const catalog = fixtureCatalog();
 const tool = searchPlacesTool(catalog);
 const MON = '2026-12-14';
 
-async function ids(args: Record<string, unknown>) {
-  const result = (await resultOf(tool, args)) as { places: { id: string }[] };
+async function ids(args: Record<string, unknown>, ctx = runContext()) {
+  const result = (await resultOf(tool, args, ctx)) as { places: { id: string }[] };
   return result.places.map((p) => p.id);
 }
 
 describe('search_places', () => {
   itBehavesAsATool(() => searchPlacesTool(catalog), {
     name: 'search_places',
-    valid: { category: 'museum' },
+    valid: { type: 'museum' },
     invalid: { args: { priceLevel: 5 }, field: 'priceLevel' },
     catalog,
   });
 
-  it('gives a short record: no description, sources or anything else, and the hours of each date of the run', async () => {
+  it('gives a short record: no description or sources; the hours of each date, the menu and the minutes', async () => {
     const ctx = runContext({ request: { ...REQUEST, dates: [SAT, MON] } });
-    expect(await resultOf(tool, { category: 'museum', district: 'Quận 1' }, ctx)).toEqual({
+    expect(await resultOf(tool, { type: 'museum', district: 'Quận 1' }, ctx)).toEqual({
       places: [
         {
           id: 'p002',
@@ -46,6 +47,30 @@ describe('search_places', () => {
           interests: ['history', 'culture', 'architecture'],
           // Closed on Mondays.
           hours: { [SAT]: ['08:00-11:30', '13:00-17:00'], [MON]: [] },
+          entry: 'ticket',
+          items: [
+            {
+              itemId: 'p002-m1',
+              name: 'Vé tham quan (người lớn)',
+              kind: 'ticket',
+              priceVnd: 60000,
+            },
+            {
+              itemId: 'p002-m2',
+              name: 'Vé giảm 50% (người từ 60 tuổi, đối tượng chính sách)',
+              kind: 'ticket',
+              priceVnd: 30000,
+            },
+            {
+              itemId: 'p002-m3',
+              name: 'Vé trẻ em 6–16 tuổi, học sinh, sinh viên (miễn phí)',
+              kind: 'ticket',
+              priceVnd: 0,
+            },
+          ],
+          // From the start, p001; no other place is listed.
+          minutesFromStart: 8,
+          minutesTo: {},
         },
       ],
       more: 0,
@@ -62,31 +87,25 @@ describe('search_places', () => {
     ]);
   });
 
-  it('shows, around midnight, the periods openDuring checks: the evening before and after 24:00', async () => {
+  it('shows, around midnight, the periods `time` checks: the evening before continuing from 00:00', async () => {
     // A day from 00:00 to 26:00 on Sunday. p016 opens 00:00–24:00 every day, p098 14:00–26:00.
     const ctx = runContext({
       request: { ...REQUEST, dates: [SUN], dayStart: '00:00', dayEnd: '26:00' },
     });
-    const hoursOf = async (openDuring: { date: string; from: string; to: string }) => {
-      const result = (await resultOf(tool, { openDuring }, ctx)) as {
-        places: { id: string; hours: Record<string, string[]> }[];
-      };
-      return Object.fromEntries(result.places.map((p) => [p.id, p.hours[SUN]]));
+    const result = (await resultOf(tool, { date: SUN, time: '00:30' }, ctx)) as {
+      places: { id: string; hours: Record<string, string[]> }[];
     };
+    const early = Object.fromEntries(result.places.map((p) => [p.id, p.hours[SUN]]));
 
-    const late = await hoursOf({ date: SUN, from: '24:30', to: '25:30' });
-    expect(late.p016).toEqual(['00:00-24:00', '24:00-48:00']);
-    const early = await hoursOf({ date: SUN, from: '00:30', to: '01:30' });
+    expect(Object.keys(early)).toEqual(['p016', 'p098', 'p099', 'p053']);
     expect(early.p098).toEqual(['00:00-02:00', '14:00-26:00']);
-
-    // Every place found shows one period that holds the whole visit.
-    const fits = (visit: [string, string]) => (hours: string[] | undefined) =>
+    // Every place found shows one period that holds 00:30.
+    const holds = (hours: string[] | undefined) =>
       (hours ?? []).some((period) => {
         const [opens, closes] = period.split('-') as [string, string];
-        return opens <= visit[0] && visit[1] <= closes;
+        return opens <= '00:30' && '00:30' < closes;
       });
-    expect(Object.values(late).every(fits(['24:30', '25:30']))).toBe(true);
-    expect(Object.values(early).every(fits(['00:30', '01:30']))).toBe(true);
+    expect(Object.values(early).every(holds)).toBe(true);
   });
 
   it('leaves out a period that ends at the day’s start: no visit fits in it', async () => {
@@ -99,7 +118,7 @@ describe('search_places', () => {
   });
 
   it('returns candidates only: p901 (no hours) and p902 (no menu) never', async () => {
-    expect(await ids({ category: 'cafe' })).toEqual(['p128']);
+    expect(await ids({ type: 'cafe' })).toEqual(['p128']);
     expect(await ids({})).not.toContain('p901');
     expect(await ids({})).not.toContain('p902');
   });
@@ -119,8 +138,8 @@ describe('search_places', () => {
     ]);
   });
 
-  it('filters by category, district and price level as the places endpoint does', async () => {
-    expect(await ids({ category: 'street_food' })).toEqual(['p098', 'p099']);
+  it('filters by type (our category), district and price level as the places endpoint does', async () => {
+    expect(await ids({ type: 'street_food' })).toEqual(['p098', 'p099']);
     expect(await ids({ district: 'Quận 4' })).toEqual(['p098', 'p099']);
     expect(await ids({ priceLevel: 1 })).toEqual(['p016', 'p023', 'p128']);
   });
@@ -154,14 +173,23 @@ describe('search_places', () => {
     expect(candidateDistricts(mixed)).toEqual([cafe.district]);
   });
 
-  it('matches a place with any of the interests asked for', async () => {
-    expect(await ids({ interests: ['nature'] })).toEqual(['p023', 'p037']);
-    expect(await ids({ interests: ['nature', 'cafe'] })).toEqual(['p023', 'p037', 'p128']);
+  it('filters by setting, indoor or outdoor', async () => {
+    expect(await ids({ setting: 'indoor' })).toEqual(['p002', 'p001', 'p053', 'p128']);
+    expect(await ids({ setting: 'outdoor' })).toEqual(['p016', 'p098', 'p099', 'p023', 'p037']);
+    expect(await errorOf(tool, { setting: 'both' })).toMatch(/^invalid arguments: setting: /);
   });
 
-  it('keeps a place open for the whole visit only, as the validator’s closed rule checks it', async () => {
-    // Saturday 12:00–13:00: p002 is on its midday break, p098/p099 open at 14:00.
-    expect(await ids({ openDuring: { date: SAT, from: '12:00', to: '13:00' } })).toEqual([
+  it('takes the eval’s arguments only: no interests, category or openDuring', async () => {
+    for (const key of ['interests', 'category', 'openDuring']) {
+      expect(await errorOf(tool, { [key]: 'museum' })).toContain(`Unrecognized key: "${key}"`);
+    }
+  });
+
+  it('keeps with `date` the places open at some time inside that day’s hours', async () => {
+    // Saturday 08:00–12:00: p098/p099 open at 14:00 (their Friday period ends at 02:00).
+    const morning = runContext({ request: { ...REQUEST, dayEnd: '12:00' } });
+    expect(await ids({ date: SAT }, morning)).toEqual([
+      'p002',
       'p016',
       'p001',
       'p023',
@@ -169,36 +197,157 @@ describe('search_places', () => {
       'p053',
       'p128',
     ]);
-    // 16:30–17:30 runs past p002's 17:00 closing: open at 16:30, but not for the visit.
-    expect(
-      await ids({ category: 'museum', openDuring: { date: SAT, from: '16:30', to: '17:30' } }),
-    ).toEqual(['p001']);
+    // p002 is closed on Mondays.
+    const monday = runContext({ request: { ...REQUEST, dates: [SAT, MON] } });
+    expect(await ids({ type: 'museum', date: MON }, monday)).toEqual(['p001']);
   });
 
-  it('takes a visit past 24:00, inside one period: not across two all-day periods', async () => {
-    // p098/p099 are open 14:00–26:00. p016 is open all day Saturday and Sunday, two periods.
-    expect(await ids({ openDuring: { date: SAT, from: '23:30', to: '25:30' } })).toEqual([
-      'p098',
-      'p099',
+  it('keeps with `time` the places open at that minute: from opening, not at closing', async () => {
+    // Saturday: p002 opens 08:00–11:30 and 13:00–17:00.
+    expect(await ids({ type: 'museum', date: SAT, time: '13:00' })).toEqual(['p002', 'p001']);
+    expect(await ids({ type: 'museum', date: SAT, time: '11:30' })).toEqual(['p001']);
+    expect(await ids({ date: SAT, time: '12:30' })).toEqual([
+      'p016',
+      'p001',
+      'p023',
+      'p037',
+      'p053',
+      'p128',
     ]);
   });
 
+  it('reads `time` on any date of the run without `date`, and on that date with it', async () => {
+    const ctx = runContext({ request: { ...REQUEST, dates: [SAT, MON] } });
+    // p002 is open Saturday at 09:00, closed on Monday.
+    expect(await ids({ type: 'museum', time: '09:00' }, ctx)).toEqual(['p002', 'p001']);
+    expect(await ids({ type: 'museum', date: MON, time: '09:00' }, ctx)).toEqual(['p001']);
+    // p053 opens at 09:30 on Saturday and 10:00 on Monday: open on both dates, at 09:45 on one.
+    expect(await ids({ type: 'entertainment', time: '09:45' }, ctx)).toEqual(['p053']);
+    expect(await ids({ type: 'entertainment', date: SAT, time: '09:45' }, ctx)).toEqual(['p053']);
+    expect(await ids({ type: 'entertainment', date: MON, time: '09:45' }, ctx)).toEqual([]);
+  });
+
+  it('takes 24:00 as a time, the minute after the day: what stays open past midnight', async () => {
+    expect(await ids({ date: SAT, time: '24:00' })).toEqual(['p016', 'p098', 'p099', 'p053']);
+  });
+
   it('refuses a date that is not one of the run’s', async () => {
-    expect(await errorOf(tool, { openDuring: { date: MON, from: '09:00', to: '10:00' } })).toBe(
-      `openDuring.date ${MON} is not a date of this run: ${SAT}, ${SUN}`,
+    expect(await errorOf(tool, { date: MON })).toBe(
+      `date ${MON} is not a date of this run: ${SAT}, ${SUN}`,
     );
   });
 
-  it('refuses a visit that ends before it starts, naming the field', async () => {
-    const error = await errorOf(tool, { openDuring: { date: SAT, from: '10:00', to: '10:00' } });
-    expect(error).toContain('openDuring.to');
+  it('refuses what the eval refuses: a date that is not real, a time past 24:00 or not HH:MM', async () => {
+    expect(await errorOf(tool, { date: '2026-02-31' })).toMatch(/^invalid arguments: date: /);
+    expect(await errorOf(tool, { time: '25:00' })).toMatch(/^invalid arguments: time: /);
+    expect(await errorOf(tool, { time: '24:30' })).toMatch(/^invalid arguments: time: /);
+    expect(await errorOf(tool, { time: '9:00' })).toMatch(/^invalid arguments: time: /);
+    expect(await errorOf(tool, { priceLevel: 2.5 })).toMatch(/^invalid arguments: priceLevel: /);
   });
 
-  it('refuses an interest that is not one of the 17 tags, and a time that is not HH:MM', async () => {
-    expect(await errorOf(tool, { interests: ['beer'] })).toContain('interests.0');
-    expect(await errorOf(tool, { openDuring: { date: SAT, from: '9:00', to: '10:00' } })).toContain(
-      'openDuring.from',
-    );
+  it('gives each place its menu as get_menu does, so stage 2 needs no get_menu call', async () => {
+    const result = (await resultOf(tool, {})) as {
+      places: { id: string; entry: unknown; items: unknown }[];
+    };
+    expect(result.places).toHaveLength(9);
+    for (const place of result.places) {
+      const menu = (await resultOf(getMenuTool(catalog), { place: place.id })) as {
+        entry: unknown;
+        items: unknown;
+      };
+      expect({ entry: place.entry, items: place.items }).toEqual({
+        entry: menu.entry,
+        items: menu.items,
+      });
+    }
+  });
+
+  it('gives the minutes from the start and to every other place listed, by direction', async () => {
+    const result = (await resultOf(tool, { district: 'Quận 4' })) as {
+      places: { id: string; minutesFromStart: unknown; minutesTo: unknown }[];
+    };
+    // The start is p001: p001 → p098 is 11 minutes, p098 → p001 9.
+    expect(result.places.map((p) => [p.id, p.minutesFromStart, p.minutesTo])).toEqual([
+      ['p098', 11, { p099: 3 }],
+      ['p099', 11, { p098: 3 }],
+    ]);
+    const all = (await resultOf(tool, {})) as {
+      places: { id: string; minutesTo: Record<string, number> }[];
+    };
+    for (const place of all.places) {
+      for (const other of all.places.filter((p) => p.id !== place.id)) {
+        expect(place.minutesTo[other.id]).toBe(catalog.travelMinutes(place.id, other.id));
+      }
+      expect(Object.keys(place.minutesTo)).toHaveLength(all.places.length - 1);
+    }
+  });
+
+  it('gives no minutes from a start that is not a place, and leaves out a route the matrix lacks', async () => {
+    const point = runContext({ request: { ...REQUEST, start: { lat: 10.77, lon: 106.7 } } });
+    const fromPoint = (await resultOf(tool, { type: 'cafe' }, point)) as {
+      places: { minutesFromStart: unknown }[];
+    };
+    expect(fromPoint.places[0]?.minutesFromStart).toBeNull();
+
+    const places = catalog.places();
+    const menu = places.flatMap((p) => catalog.menu(p.id));
+    const partial = new InMemoryPlaceCatalog(places, menu, {
+      placeIds: ['p001', 'p128'],
+      minutes: [
+        [0, 6],
+        [6, 0],
+      ],
+    });
+    const result = (await resultOf(searchPlacesTool(partial), { setting: 'indoor' })) as {
+      places: { id: string; minutesFromStart: unknown; minutesTo: unknown }[];
+    };
+    expect(result.places.map((p) => [p.id, p.minutesFromStart, p.minutesTo])).toEqual([
+      ['p002', null, {}],
+      ['p001', 0, { p128: 6 }],
+      ['p053', null, {}],
+      ['p128', 6, { p001: 6 }],
+    ]);
+  });
+
+  describe('in stage 2', () => {
+    it('puts the candidates the user kept first, and never gives a removed place', async () => {
+      const stage2 = runContext({ candidates: ['p128', 'p053'], removals: ['p002'] });
+      expect(await ids({}, stage2)).toEqual([
+        'p053',
+        'p128',
+        'p016',
+        'p098',
+        'p099',
+        'p001',
+        'p023',
+        'p037',
+      ]);
+    });
+
+    it('still filters the candidates kept', async () => {
+      const stage2 = runContext({ candidates: ['p128'] });
+      expect(await ids({ type: 'museum' }, stage2)).toEqual(['p002', 'p001']);
+    });
+
+    it(`gives every candidate kept within the ${MAX_RESULTS} places, however low it ranks`, async () => {
+      const cafe = catalog.get('p128') as Place;
+      const museum = catalog.get('p002') as Place;
+      const places: Place[] = [cafe];
+      const menu: MenuItem[] = [...catalog.menu('p128')];
+      for (let n = 200; n < 225; n++) {
+        places.push({ ...museum, id: `p${n}` });
+        menu.push({ id: `p${n}-m1`, placeId: `p${n}`, name: 'Vé', kind: 'ticket', priceVnd: 1 });
+      }
+      const big = new InMemoryPlaceCatalog(places, menu, { placeIds: [], minutes: [] });
+      const stage2 = runContext({ candidates: ['p128'] });
+
+      const result = (await resultOf(searchPlacesTool(big), {}, stage2)) as {
+        places: { id: string }[];
+      };
+
+      expect(result.places[0]?.id).toBe('p128');
+      expect(result.places).toHaveLength(MAX_RESULTS);
+    });
   });
 
   it(`gives at most ${MAX_RESULTS} places and counts the rest`, async () => {

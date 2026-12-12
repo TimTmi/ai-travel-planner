@@ -19,20 +19,27 @@ import { computeCostTool } from './compute-cost';
 const catalog = fixtureCatalog();
 const tool = computeCostTool(catalog);
 
+// Stops in the eval's plan format (eval/README.md), as the model writes them.
 const p001 = {
-  placeId: 'p001',
+  place: 'p001',
   date: SAT,
   start: '09:00',
   end: '11:00',
   // A full ticket for m1, the free one for m2.
-  items: { m1: ['p001-m1'], m2: ['p001-m3'] },
+  items: [
+    { item: 'p001-m1', for: ['m1'] },
+    { item: 'p001-m3', for: ['m2'] },
+  ],
 };
 const p128 = {
-  placeId: 'p128',
+  place: 'p128',
   date: SAT,
   start: '11:15',
   end: '12:00',
-  items: { m1: ['p128-m1'], m2: ['p128-m3'] },
+  items: [
+    { item: 'p128-m1', for: ['m1'] },
+    { item: 'p128-m3', for: ['m2'] },
+  ],
 };
 
 describe('compute_cost', () => {
@@ -51,23 +58,46 @@ describe('compute_cost', () => {
   });
 
   it('never adds p001’s 60,000 ticket price: a free ticket item costs 0', async () => {
-    expect(await resultOf(tool, { stops: [{ ...p001, items: { m2: ['p001-m3'] } }] })).toEqual({
+    const free = { ...p001, items: [{ item: 'p001-m3', for: ['m2'] }] };
+    expect(await resultOf(tool, { stops: [free] })).toEqual({
       perMemberVnd: { m1: 0, m2: 0 },
       totalVnd: 0,
     });
   });
 
-  it('counts an item that is not the stop’s 0, and leaves out a label not in the run', async () => {
-    const stop = { ...p001, items: { m1: ['p001-m99', 'p128-m1'], m3: ['p001-m1'] } };
-    expect(await resultOf(tool, { stops: [stop] })).toEqual({
+  it('counts an item that is not the stop’s 0', async () => {
+    const items = [
+      { item: 'p001-m99', for: ['m1'] },
+      { item: 'p128-m1', for: ['m1'] },
+    ];
+    expect(await resultOf(tool, { stops: [{ ...p001, items }] })).toEqual({
       perMemberVnd: { m1: 0, m2: 0 },
       totalVnd: 0,
     });
+  });
+
+  it('gives an entry without `for` to every member, `qty` times each', async () => {
+    const items = [{ item: 'p128-m1', qty: 2 }];
+    expect(await resultOf(tool, { stops: [{ ...p128, items }] })).toEqual({
+      perMemberVnd: { m1: 70000, m2: 70000 },
+      totalVnd: 140000,
+    });
+  });
+
+  it('refuses a member that is not in the run, naming it', async () => {
+    const items = [{ item: 'p001-m1', for: ['m3'] }];
+    expect(await errorOf(tool, { stops: [{ ...p001, items }] })).toBe(
+      'invalid arguments: stops.0.items.0.for: m3 is not a member of this run (m1, m2)',
+    );
   });
 
   it('reads the members from the caller’s request', async () => {
     const one = runContext({ request: { ...REQUEST, members: REQUEST.members.slice(0, 1) } });
-    expect(await resultOf(tool, { stops: [p001, p128] }, one)).toEqual({
+    const everyone = [
+      { ...p001, items: [{ item: 'p001-m1' }] },
+      { ...p128, items: [{ item: 'p128-m1' }] },
+    ];
+    expect(await resultOf(tool, { stops: everyone }, one)).toEqual({
       perMemberVnd: { m1: 95000 },
       totalVnd: 95000,
     });
@@ -79,9 +109,12 @@ describe('compute_cost', () => {
     expect(await errorOf(tool, { stops: [p001], totalVnd: 0 })).toContain('"totalVnd"');
   });
 
-  it('refuses a malformed time, naming it, without ending the run', async () => {
+  it('refuses a malformed time and one past 24:00, naming it, without ending the run', async () => {
     expect(await errorOf(tool, { stops: [{ ...p001, start: '9:00' }] })).toBe(
-      'invalid arguments: stops.0.start: expected HH:MM (hours may pass 24 for after midnight)',
+      'invalid arguments: stops.0.start: expected HH:MM from 00:00 to 24:00',
+    );
+    expect(await errorOf(tool, { stops: [{ ...p001, end: '25:00' }] })).toBe(
+      'invalid arguments: stops.0.end: expected HH:MM from 00:00 to 24:00',
     );
   });
 
@@ -93,7 +126,7 @@ describe('compute_cost', () => {
   });
 
   it('tells the model in stage 2 the cost code then gives the draft, an item chosen 3 times too', async () => {
-    const schedule = { stops: [{ ...p001, items: { m1: ['p001-m1', 'p001-m1', 'p001-m1'] } }] };
+    const schedule = { stops: [{ ...p001, items: [{ item: 'p001-m1', qty: 3, for: ['m1'] }] }] };
     const reply = (text: string | null, args?: unknown): ModelReply => ({
       text,
       toolCalls: args
@@ -119,6 +152,7 @@ describe('compute_cost', () => {
       pins: [],
       removals: [],
     });
+    // m2 has no item: a violation, not a cost.
 
     const sent = model.requests[1]?.messages.find((m) => m.role === 'tool');
     const told: unknown = JSON.parse(sent?.role === 'tool' ? sent.content : 'null');

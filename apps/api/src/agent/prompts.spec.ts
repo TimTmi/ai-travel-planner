@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from '../domain/clock';
-import { scheduleSchema } from '../domain/schedule.schema';
+import { parsePlanStops, planStopsSchema } from '../domain/plan-stops.schema';
 import { CATEGORIES, INTERESTS, type PlanRequest } from '../domain/types';
 import { TIMES_OF_DAY } from './agent-service';
 import { LIMITS } from './limits';
@@ -99,10 +99,38 @@ describe('PROPOSE_SYSTEM', () => {
 });
 
 describe('BUILD_SYSTEM', () => {
-  it('shows an answer that passes the schedule schema, with a stop past midnight on its evening', () => {
-    const parsed = scheduleSchema.parse(example(BUILD_SYSTEM));
-    const [first, ...rest] = parsed.stops;
-    expect(rest.some((s) => s.date === first!.date && parseClock(s.end) > 24 * 60)).toBe(true);
+  it('shows an answer in the eval’s plan format: an item for everyone, and items for one member', () => {
+    const shown = example(BUILD_SYSTEM);
+    const parsed = planStopsSchema.parse(shown);
+    const entries = parsed.stops.flatMap((s) => s.items);
+    expect(entries.some((e) => e.for === undefined)).toBe(true);
+    expect(entries.some((e) => e.for?.length === 1)).toBe(true);
+    expect(entries.some((e) => e.qty !== undefined)).toBe(true);
+    // Its member labels are the ones the model sees: it maps for a run of m1 and m2.
+    const request: PlanRequest = {
+      dates: [...new Set(parsed.stops.map((s) => s.date))],
+      dayStart: '08:00',
+      dayEnd: '24:00',
+      start: { placeId: 'p000' },
+      groupTotalVnd: 1_000_000,
+      members: [
+        { label: 'm1', capVnd: null, interests: [] },
+        { label: 'm2', capVnd: null, interests: [] },
+      ],
+    };
+    expect(parsePlanStops(shown, request).ok).toBe(true);
+  });
+
+  it('writes no time past 24:00, and says a stop never crosses it', () => {
+    const times = BUILD_SYSTEM.match(/\b\d\d:\d\d\b/g) ?? [];
+    expect(times.length).toBeGreaterThan(0);
+    expect(times.filter((t) => parseClock(t) > 24 * 60)).toEqual([]);
+    expect(BUILD_SYSTEM).toMatch(/never crosses\s+24:00/);
+  });
+
+  it('names no argument of the old tools', () => {
+    for (const prompt of [PROPOSE_SYSTEM, BUILD_SYSTEM]) expect(prompt).not.toContain('openDuring');
+    expect(BUILD_SYSTEM).not.toContain('placeId');
   });
 
   it('states the fixed rules and the regular ticket', () => {
@@ -119,11 +147,21 @@ describe('BUILD_SYSTEM', () => {
   it('names only tools that exist, the ones a schedule needs among them', () => {
     const named = toolsNamed(BUILD_SYSTEM);
     expect(named).toEqual(
-      expect.arrayContaining(['get_menu', 'get_travel_time', 'get_weather', 'validate_plan']),
+      expect.arrayContaining([
+        'search_places',
+        'get_menu',
+        'get_travel_time',
+        'get_weather',
+        'validate_plan',
+      ]),
     );
     expect(named.filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
     expect(planOfCalls(BUILD_SYSTEM).length).toBeGreaterThan(0);
     expect(planOfCalls(BUILD_SYSTEM).filter((name) => !TOOL_NAMES.includes(name))).toEqual([]);
+  });
+
+  it('starts with one search, which gives the kept candidates’ menus and minutes', () => {
+    expect(planOfCalls(BUILD_SYSTEM)[0]).toBe('search_places');
   });
 
   it('asks for compute_cost, then validate_plan, before the answer (brief §3 step 5)', () => {
@@ -140,7 +178,7 @@ describe('BUILD_SYSTEM', () => {
     expect(near.some((l) => l.includes('compute_cost') && l.includes('validate_plan'))).toBe(true);
   });
 
-  it('mentions get_menu’s `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
+  it('mentions the menus’ `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
   });

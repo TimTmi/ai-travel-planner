@@ -102,8 +102,8 @@ describe('agentProviders', () => {
     };
     const model = new FakeModel([
       reply(null, [
-        ['get_weather', '{}'],
-        ['search_places', '{"category":"street_food"}'],
+        ['get_weather', '{"date":"2026-12-12"}'],
+        ['search_places', '{"type":"street_food"}'],
       ]),
       reply(JSON.stringify(proposal)),
     ]);

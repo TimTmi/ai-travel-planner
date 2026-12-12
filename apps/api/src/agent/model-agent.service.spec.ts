@@ -4,7 +4,7 @@ import { FakeClock } from '../../test/helpers/fake-clock';
 import { FakeModel, type FakeModelEntry } from '../../test/helpers/fake-model';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { computeCost } from '../domain/cost';
-import { parseSchedule } from '../domain/schedule.schema';
+import { parsePlanStops } from '../domain/plan-stops.schema';
 import type { HourlyWeather, PlanRequest, Schedule } from '../domain/types';
 import { ModelError, type ModelReply } from '../model/model-client';
 import { WeatherError, type WeatherSource } from '../weather/weather-source';
@@ -62,28 +62,34 @@ function proposalJson(placeIds = PLACES.slice(0, 8)) {
   };
 }
 
-/** A valid Saturday for m1 and m2 (as in validate.spec.ts), as the model writes it. */
+/** One item each, for m1 and for m2, in the eval's plan format. */
+const each = (m1: string, m2: string) => [
+  { item: m1, for: ['m1'] },
+  { item: m2, for: ['m2'] },
+];
+
+/** A valid Saturday for m1 and m2 (as in validate.spec.ts), as the model writes it: the plan format. */
 const STOPS = {
   p001: {
-    placeId: 'p001',
+    place: 'p001',
     date: SAT,
     start: '09:00',
     end: '11:00',
-    items: { m1: ['p001-m1'], m2: ['p001-m3'] },
+    items: each('p001-m1', 'p001-m3'),
   },
   p128: {
-    placeId: 'p128',
+    place: 'p128',
     date: SAT,
     start: '11:15',
     end: '12:00',
-    items: { m1: ['p128-m1'], m2: ['p128-m3'] },
+    items: each('p128-m1', 'p128-m3'),
   },
   p098: {
-    placeId: 'p098',
+    place: 'p098',
     date: SAT,
     start: '18:00',
     end: '19:30',
-    items: { m1: ['p098-m3'], m2: ['p098-m4'] },
+    items: each('p098-m3', 'p098-m4'),
   },
 };
 type DayPlace = keyof typeof STOPS;
@@ -95,7 +101,7 @@ function day(...places: DayPlace[]) {
 }
 
 function asSchedule(json: unknown): Schedule {
-  const parsed = parseSchedule(json);
+  const parsed = parsePlanStops(json, REQUEST);
   if (!parsed.ok) throw new Error(parsed.issues.join('; '));
   return parsed.schedule;
 }
@@ -601,8 +607,9 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
   });
   it('reads the next date’s weather too when the day ends past 24:00, and checks those hours', async () => {
-    // p098 is outdoor and open until 26:00; 90% rain at 00:00 on Sunday.
-    const late = { ...STOPS.p098, start: '23:30', end: '24:30' };
+    // p098 is outdoor and open until 26:00; 90% rain at 00:00 on Sunday. After midnight the stop
+    // is written on Sunday from 00:00 (the plan format), and is Saturday's evening.
+    const late = { ...STOPS.p098, date: SUN, start: '00:00', end: '00:30' };
     const rows: HourlyWeather[] = [{ date: SUN, hour: 0, rainChancePct: 90 }];
     // A source that, like the real ones, has rows only for the dates it is asked for.
     const weather = {
@@ -611,9 +618,10 @@ describe('stage 2: build, repair rounds and the best draft', () => {
       ),
       holidays: () => [],
     };
-    const { service, model } = setup([answer({ stops: [late] }), answer(day('p001', 'p128'))], {
-      weather,
-    });
+    const { service, model } = setup(
+      [answer({ stops: [STOPS.p001, late] }), answer(day('p001', 'p128'))],
+      { weather },
+    );
 
     const draft = await service.build(
       SESSION,
@@ -624,7 +632,7 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(draft.trace.repairRounds).toBe(1);
     const repair = model.requests[1]?.messages.at(-1);
     expect(repair?.role === 'user' && repair.content).toContain(
-      '{"rule":"rain","stopIndex":0,"detail":"p098 is outdoor; 2026-12-13 00:00 has 90% rain"}',
+      '{"rule":"rain","stopIndex":1,"detail":"p098 is outdoor; 2026-12-13 00:00 has 90% rain"}',
     );
     expect(draft.violations).toEqual([]);
   });
@@ -1129,10 +1137,12 @@ describe('the session and the run come from the caller, never from the model', (
 
     await service.propose(SESSION, REQUEST);
 
-    expect(contexts).toEqual([{ session: SESSION, request: REQUEST, pins: [], removals: [] }]);
+    expect(contexts).toEqual([
+      { session: SESSION, request: REQUEST, pins: [], removals: [], candidates: [] },
+    ]);
   });
 
-  it('gives every tool of stage 2 the request, the pins and the removals', async () => {
+  it('gives every tool of stage 2 the request, the pins, the removals and the candidates kept', async () => {
     const contexts: ToolContext[] = [];
     const { service } = setup([toolCalls(look()), answer(day())], {
       tools: [lookTool(contexts)],
@@ -1141,8 +1151,15 @@ describe('the session and the run come from the caller, never from the model', (
 
     await service.build(SESSION, input);
 
+    // The proposal's eight candidates, in its order, without the one removed.
     expect(contexts).toEqual([
-      { session: SESSION, request: REQUEST, pins: ['p128'], removals: ['p002'] },
+      {
+        session: SESSION,
+        request: REQUEST,
+        pins: ['p128'],
+        removals: ['p002'],
+        candidates: ['p001', 'p016', 'p023', 'p037', 'p053', 'p098', 'p099'],
+      },
     ]);
   });
 });

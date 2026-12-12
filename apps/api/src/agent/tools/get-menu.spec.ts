@@ -11,83 +11,67 @@ const tool = getMenuTool(catalog);
 describe('get_menu', () => {
   itBehavesAsATool(() => getMenuTool(catalog), {
     name: 'get_menu',
-    valid: { placeIds: ['p001', 'p128'] },
-    invalid: { args: { placeIds: 'p001' }, field: 'placeIds' },
+    valid: { place: 'p001' },
+    invalid: { args: { place: ['p001'] }, field: 'place' },
     catalog,
   });
 
-  it('gives each place’s items, in the order asked, with id, name, kind and price only', async () => {
-    expect(await resultOf(tool, { placeIds: ['p016', 'p001'] })).toEqual({
-      menus: [
+  it('gives the place’s items with id, name, kind and price only, and what every member needs', async () => {
+    // Ticketed at 60,000 VND: the ticket is one of the items, never a price of its own.
+    expect(await resultOf(tool, { place: 'p001' })).toEqual({
+      placeId: 'p001',
+      entry: 'ticket',
+      items: [
         {
-          placeId: 'p016',
-          // Free: any item will do, its 0 VND ticket item included (rule 7).
-          entry: 'any-item',
-          items: [
-            {
-              itemId: 'p016-m1',
-              name: 'Ngắm/chụp ảnh mặt ngoài (miễn phí)',
-              kind: 'ticket',
-              priceVnd: 0,
-            },
-          ],
+          itemId: 'p001-m1',
+          name: 'Vé thông thường (người lớn)',
+          kind: 'ticket',
+          priceVnd: 60000,
         },
         {
-          // Ticketed at 60,000 VND: the ticket is one of the items, never a price of its own.
-          placeId: 'p001',
-          entry: 'ticket',
-          items: [
-            {
-              itemId: 'p001-m1',
-              name: 'Vé thông thường (người lớn)',
-              kind: 'ticket',
-              priceVnd: 60000,
-            },
-            {
-              itemId: 'p001-m2',
-              name: 'Vé giảm 50% (người cao tuổi, đối tượng chính sách)',
-              kind: 'ticket',
-              priceVnd: 30000,
-            },
-            {
-              itemId: 'p001-m3',
-              name: 'Vé trẻ em, học sinh, sinh viên (miễn phí, xuất trình giấy tờ)',
-              kind: 'ticket',
-              priceVnd: 0,
-            },
-          ],
+          itemId: 'p001-m2',
+          name: 'Vé giảm 50% (người cao tuổi, đối tượng chính sách)',
+          kind: 'ticket',
+          priceVnd: 30000,
+        },
+        {
+          itemId: 'p001-m3',
+          name: 'Vé trẻ em, học sinh, sinh viên (miễn phí, xuất trình giấy tờ)',
+          kind: 'ticket',
+          priceVnd: 0,
+        },
+      ],
+    });
+    // Free: any item will do, its 0 VND ticket item included (rule 7).
+    expect(await resultOf(tool, { place: 'p016' })).toEqual({
+      placeId: 'p016',
+      entry: 'any-item',
+      items: [
+        {
+          itemId: 'p016-m1',
+          name: 'Ngắm/chụp ảnh mặt ngoài (miễn phí)',
+          kind: 'ticket',
+          priceVnd: 0,
         },
       ],
     });
   });
 
-  it('gives a menu of several items, and a place asked for twice once', async () => {
-    const result = (await resultOf(tool, { placeIds: ['p128', 'p128'] })) as {
-      menus: { placeId: string; items: { itemId: string }[] }[];
-    };
-    expect(result.menus.map((m) => m.placeId)).toEqual(['p128']);
-    expect(result.menus[0]?.items.map((i) => i.itemId)).toEqual([
-      'p128-m1',
-      'p128-m2',
-      'p128-m3',
-      'p128-m4',
-      'p128-m5',
-    ]);
-  });
-
-  it('refuses the whole call when any id is unknown, naming each, non-candidates included', async () => {
-    expect(await errorOf(tool, { placeIds: ['p001', 'p999', 'p901', 'p902', 'p999'] })).toBe(
-      'unknown place ids: p999, p901, p902; use ids from search_places',
+  it('takes one place, as the eval does: a list or a second argument is refused', async () => {
+    expect(await errorOf(tool, { place: ['p001', 'p128'] })).toMatch(/^invalid arguments: place: /);
+    expect(await errorOf(tool, { place: 'p001', placeIds: ['p128'] })).toContain(
+      'Unrecognized key: "placeIds"',
     );
+    expect(await errorOf(tool, {})).toMatch(/^invalid arguments: place: /);
   });
 
-  it('takes 1 to 12 place ids', async () => {
-    const thirteen = Array.from({ length: 13 }, () => 'p001');
-    expect(await errorOf(tool, { placeIds: [] })).toMatch(/^invalid arguments: placeIds: /);
-    expect(await errorOf(tool, { placeIds: thirteen })).toMatch(/^invalid arguments: placeIds: /);
-    expect(await resultOf(tool, { placeIds: thirteen.slice(1) })).toMatchObject({
-      menus: [{ placeId: 'p001' }],
-    });
+  it('refuses an unknown place and one that is not a candidate, naming it', async () => {
+    expect(await errorOf(tool, { place: 'p999' })).toBe(
+      'unknown place ids: p999; use ids from search_places',
+    );
+    expect(await errorOf(tool, { place: 'p901' })).toBe(
+      'unknown place ids: p901; use ids from search_places',
+    );
   });
 
   it('says what every member needs, as rules 6 and 7 read it: a ticket, or any item', async () => {
@@ -103,11 +87,13 @@ describe('get_menu', () => {
     const menu = [...places.flatMap((p) => catalog.menu(p.id)), ...items];
     const mixed = new InMemoryPlaceCatalog(places, menu, { placeIds: [], minutes: [] });
 
-    const result = (await resultOf(getMenuTool(mixed), {
-      placeIds: ['p001', 'p059', 'p150', 'p128'],
-    })) as { menus: { placeId: string; entry: string }[] };
+    const entries = [];
+    for (const place of ['p001', 'p059', 'p150', 'p128']) {
+      const result = (await resultOf(getMenuTool(mixed), { place })) as { entry: string };
+      entries.push([place, result.entry]);
+    }
 
-    expect(result.menus.map((m) => [m.placeId, m.entry])).toEqual([
+    expect(entries).toEqual([
       ['p001', 'ticket'],
       ['p059', 'any-item'],
       ['p150', 'any-item'],

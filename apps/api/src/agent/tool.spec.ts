@@ -22,6 +22,7 @@ const CTX: ToolContext = {
   },
   pins: [],
   removals: [],
+  candidates: [],
 };
 const live = () => new AbortController().signal;
 
