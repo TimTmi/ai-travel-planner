@@ -26,8 +26,8 @@ const kitWeather = z.object({
  * Weather from the data folder's weather.json, for tests and the agent command (CLI), which must
  * never read the live forecast, nor the committed holiday list. The file is read and checked when
  * the source is built, so a missing or malformed file stops the command at once, naming the file
- * and where it is wrong. It answers every date it has: limiting rule 5 to the forecast window of a
- * request's `asOf` is the agent command's job (T1.10).
+ * and where it is wrong. It answers every date it has: the agent command wraps it in
+ * `forecastWindowSource` to keep rule 5 inside the window of a request's `asOf` (T1.10).
  */
 export function fileWeatherSource(path: string): WeatherSource {
   let json: unknown;

@@ -1,5 +1,5 @@
 import type { PlaceCatalog } from '../catalog/place-catalog';
-import { formatClock, parseClock } from './clock';
+import { addDays, dayNumber, formatClock, parseClock } from './clock';
 import { computeCost, stopItem } from './cost';
 import { isOpenDuring, weekdayOf } from './opening-hours';
 import {
@@ -40,7 +40,7 @@ export interface ValidationContext {
   /**
    * Chance of rain by hour, from the weather source (A7). Only hours with a row are checked, so the
    * rows given are the forecast window: Open-Meteo's 7 days live; in the CLI, the data folder's
-   * file cut to the window of the request's `asOf` (T1.10).
+   * file cut to the window of the request's `asOf` by `forecastWindowSource` (T1.10).
    */
   weather: readonly HourlyWeather[];
   /**
@@ -437,17 +437,6 @@ function rainByHour(weather: readonly HourlyWeather[]): Map<string, number> {
 
 function hourKey(date: string, hour: number): string {
   return `${date} ${hour}`;
-}
-
-/** Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. */
-function dayNumber(date: string): number {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return Date.UTC(y, m - 1, d) / (DAY * 60_000);
-}
-
-function addDays(date: string, days: number): string {
-  if (days === 0) return date;
-  return new Date((dayNumber(date) + days) * DAY * 60_000).toISOString().slice(0, 10);
 }
 
 /** By rule (VIOLATION_RULES order), then stop (none first), then member number; else as found. */

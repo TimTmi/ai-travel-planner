@@ -6,7 +6,7 @@ import type { HourlyWeather } from '../domain/types';
 // agent command. The agent reads the rain to validate stage 2's drafts (rule 5), and Save needs it
 // too. Only hours with a row are checked, so the rows given are the forecast window: Open-Meteo
 // gives 7 days; the data folder's file may hold more, and the agent command keeps only the window
-// of each request's `asOf` (T1.10).
+// of each request's `asOf` through `forecastWindowSource` (T1.10).
 
 export interface WeatherSource {
   /** Every hourly row the source has for these dates. `signal` is the agent's run deadline. */
