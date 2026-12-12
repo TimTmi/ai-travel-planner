@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { loadCatalog } from '../../src/catalog/load-catalog';
 import type { PlaceCatalog } from '../../src/catalog/place-catalog';
 
@@ -20,4 +22,25 @@ export const FIXTURE_DATA_DIR = resolve(__dirname, '../fixtures/data');
 
 export function fixtureCatalog(): PlaceCatalog {
   return loadCatalog(FIXTURE_DATA_DIR);
+}
+
+/**
+ * A copy of the fixture data in a new temporary folder, its travel matrix changed by `edit`
+ * (`minutes[from][to]`, by place id). The caller removes the folder.
+ */
+export function fixtureDataWithMatrix(
+  edit: (set: (from: string, to: string, minutes: number | null) => void) => void,
+): string {
+  const dir = mkdtempSync(join(tmpdir(), 'fixture-data-'));
+  for (const file of ['places.json', 'menu_items.json', 'weather.json']) {
+    copyFileSync(join(FIXTURE_DATA_DIR, file), join(dir, file));
+  }
+  const matrix = JSON.parse(
+    readFileSync(join(FIXTURE_DATA_DIR, 'travel_time_matrix.json'), 'utf8'),
+  ) as { place_ids: string[]; minutes: (number | null)[][] };
+  edit((from, to, minutes) => {
+    matrix.minutes[matrix.place_ids.indexOf(from)]![matrix.place_ids.indexOf(to)] = minutes;
+  });
+  writeFileSync(join(dir, 'travel_time_matrix.json'), JSON.stringify(matrix));
+  return dir;
 }

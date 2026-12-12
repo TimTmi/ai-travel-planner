@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixtureCatalog } from '../../../test/helpers/fixture';
+import { fixtureCatalog, fixtureDataWithMatrix } from '../../../test/helpers/fixture';
 import { loadCatalog } from '../../catalog/load-catalog';
 import { fileWeatherSource } from '../../weather/file-weather-source';
 import { forecastWindowSource, missingForecastHours } from '../../weather/forecast-window';
@@ -92,6 +92,20 @@ describe('parseKitRequests: a valid file', () => {
     );
     expect(problems).toEqual([]);
     expect(requests[0]).toMatchObject({ fromMin: 0, toMin: 1440, dayEnd: '24:00' });
+  });
+
+  it('takes as the start a node of the travel matrix whose minutes are all null, as eval.mjs does', () => {
+    const dir = fixtureDataWithMatrix((set) => {
+      for (const id of ['p001', 'p002', 'p016', 'p023', 'p037', 'p053', 'p098', 'p099', 'p128']) {
+        set('p001', id, null);
+      }
+    });
+    try {
+      const { problems } = parseKitRequests(lines(individual), FILE, loadCatalog(dir));
+      expect(problems).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('accepts every request of the dev set on the product owners’ data, weather included', async () => {
