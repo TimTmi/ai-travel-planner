@@ -84,8 +84,8 @@ Our chosen endpoint is `PUT /v1/groups/{groupId}/members/{userId}/spending-cap`,
 ## The model and its cost
 
 - **Model:** GLM 5.3 Flash (`accounts/fireworks/models/glm-5p3-flash`) on Fireworks AI serverless, called only from `apps/api` with `FIREWORKS_API_KEY`.
-- **Price:** $0.15 per million input tokens and $0.50 per million output tokens (Fireworks list price, November 2026).
-- **Cost of one plan:** _TBD_, to be measured on the dev set. Our working estimate is about $0.01: up to 12 tool calls, roughly 60k input tokens and 5k output tokens.
+- **Price:** $0.15 per million input tokens ($0.03 when Fireworks serves them from its cache) and $0.50 per million output tokens (Fireworks list price, read on 2026-12-11).
+- **Cost of one plan:** about **$0.015**, measured on the committed dev-set run ([`runs/2026-12-12-dev/runs.jsonl`](runs/2026-12-12-dev/runs.jsonl), 12 plans, both stages and repair rounds included). The mean plan used 1,031,917 / 12 = 85,993 input and 46,570 / 12 = 3,881 output tokens, so it costs 85,993 × $0.15 / 1M + 3,881 × $0.50 / 1M = $0.0129 + $0.0019 = **$0.0148** (about 67 plans per dollar, about 1,680 under the spending cap). That counts every input token at the full price. `apps/api` reads only `prompt_tokens`, not how many Fireworks served from its cache, and with all input cached ($0.03 / 1M) the same plan would cost $0.0045, so the real figure lies between the two. The most expensive plan, d08 (five members, two repair rounds), cost 144,041 × $0.15 / 1M + 10,066 × $0.50 / 1M = $0.0266. Our own 10 requests ([`runs/2026-12-12-own`](runs/2026-12-12-own)) give $0.0157 per plan.
 - **Spending cap:** the Fireworks account that owns `FIREWORKS_API_KEY` has a usage limit of 25 USD. Fireworks does not support a limit on a single key, so the cap is set on the account, and it covers every key on that account. When the limit is reached, Fireworks suspends the account and every call fails, so a runaway loop or a leaked key cannot cost more than 25 USD. Screenshot of the limit: [`docs/pa2/fireworks-usage-limit.png`](docs/pa2/fireworks-usage-limit.png).
 
 The same numbers are recorded in [`AI-LOG.md`](AI-LOG.md).
