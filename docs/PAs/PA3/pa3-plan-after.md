@@ -28,7 +28,7 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12                           |
 | T2.1 · The agent command (CLI)                                  | A     | ✅ `pnpm agent`, AI-LOG 2026-12-12                          |
 | T2.2 · Our own requests                                         | B     | ✅ PR #53 (`own-eval/`, 10 requests)                        |
-| T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                                          |
+| T2.3 · Committed run + `eval.mjs` report                        | A     | ✅ `runs/2026-12-12-dev`, `-own`: PASS, PA3.md              |
 | T2.4 · Fix what the eval finds                                  | both  | ⬜                                                          |
 | T2.5 · Cost of one plan, with the arithmetic                    | A     | ⬜                                                          |
 | I1 · End to end on the deployment                               | both  | ✅ PASS (PR #55 `/api/open-meteo`, 2-account E2E, 0 key)    |
