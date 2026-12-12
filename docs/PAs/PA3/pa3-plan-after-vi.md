@@ -26,7 +26,7 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên | A      | ✅ PR #49                                   |
 | T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf`                            | A      | ✅ PR #50                                   |
 | T1.11 · Tham số tool theo tên của eval                                        | A      | ✅ đổi theo eval (a), AI-LOG 2026-12-12     |
-| T2.1 · Lệnh agent (CLI)                                                       | A      | ⬜                                          |
+| T2.1 · Lệnh agent (CLI)                                                       | A      | ✅ `pnpm agent`, AI-LOG 2026-12-12          |
 | T2.2 · Request của riêng ta                                                   | B      | ⬜                                          |
 | T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ⬜                                          |
 | T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                          |
@@ -162,7 +162,7 @@ Nếu đổi:
 
 ## T2 · Bộ eval
 
-### T2.1 · Lệnh agent (A)
+### T2.1 · Lệnh agent (A) ✅
 
 - Một lệnh duy nhất, ghi trong README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<ngày>-dev`

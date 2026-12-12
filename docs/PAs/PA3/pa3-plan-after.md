@@ -26,7 +26,7 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T1.9 · Validator: every date has a stop, non-candidates refused | A     | ✅ PR #49                                |
 | T1.10 · Rain only inside the forecast window of `asOf`          | A     | ✅ PR #50                                |
 | T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12        |
-| T2.1 · The agent command (CLI)                                  | A     | ⬜                                       |
+| T2.1 · The agent command (CLI)                                  | A     | ✅ `pnpm agent`, AI-LOG 2026-12-12       |
 | T2.2 · Our own requests                                         | B     | ⬜                                       |
 | T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                       |
 | T2.4 · Fix what the eval finds                                  | both  | ⬜                                       |
@@ -162,7 +162,7 @@ If we align:
 
 ## T2 · Eval kit
 
-### T2.1 · The agent command (A)
+### T2.1 · The agent command (A) ✅
 
 - One command, written in README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<date>-dev`
