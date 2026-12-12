@@ -116,29 +116,38 @@ function proposal(placeIds: string[]) {
   };
 }
 
-/** A valid Saturday for m1 and m2, as in model-agent.service.spec.ts. */
+/** A valid Saturday for m1 and m2 in the plan format, as in model-agent.service.spec.ts. */
 const SCHEDULE = {
   stops: [
     {
-      placeId: 'p001',
       date: DATE,
+      place: 'p001',
       start: '09:00',
       end: '11:00',
-      items: { m1: ['p001-m1'], m2: ['p001-m3'] },
+      items: [
+        { item: 'p001-m1', for: ['m1'] },
+        { item: 'p001-m3', for: ['m2'] },
+      ],
     },
     {
-      placeId: 'p128',
       date: DATE,
+      place: 'p128',
       start: '11:15',
       end: '12:00',
-      items: { m1: ['p128-m1'], m2: ['p128-m3'] },
+      items: [
+        { item: 'p128-m1', for: ['m1'] },
+        { item: 'p128-m3', for: ['m2'] },
+      ],
     },
     {
-      placeId: 'p098',
       date: DATE,
+      place: 'p098',
       start: '18:00',
       end: '19:30',
-      items: { m1: ['p098-m3'], m2: ['p098-m4'] },
+      items: [
+        { item: 'p098-m3', for: ['m1'] },
+        { item: 'p098-m4', for: ['m2'] },
+      ],
     },
   ],
 };
@@ -167,20 +176,23 @@ export async function runWithPeople(runId: string): Promise<PiiRun> {
     // Stage 1: the profile, a search, two calls with ids the model made up (refused), a proposal
     // with too few places (one repair round), then a good one.
     toolCalls(
-      ['get_profile', '{}'],
-      ['search_places', '{"interests":["history","food"]}'],
+      ['get_profile', '{"member":"m1"}'],
+      ['search_places', '{}'],
       ['get_profile', JSON.stringify({ userId: MADE_UP_USER })],
       ['search_places', JSON.stringify({ groupId: MADE_UP_GROUP })],
     ),
     answer(proposal(PLACES.slice(0, 7))),
     answer(proposal(PLACES.slice(0, 8))),
     // Stage 2: a menu, then the model service fails.
-    toolCalls(['get_menu', '{"placeIds":["p001"]}']),
+    toolCalls(['get_menu', '{"place":"p001"}']),
     () => {
       throw new ModelError('http', 'HTTP 503', { status: 503 });
     },
     // Its retry: the weather, a check, a schedule that fails the schema (blocked), then a good one.
-    toolCalls(['get_weather', '{}'], ['validate_plan', JSON.stringify(SCHEDULE)]),
+    toolCalls(
+      ['get_weather', JSON.stringify({ date: DATE })],
+      ['validate_plan', JSON.stringify(SCHEDULE)],
+    ),
     answer('{"stops":"none"}'),
     answer(SCHEDULE),
   ]);

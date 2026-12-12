@@ -1,6 +1,6 @@
 import type { PlaceCatalog } from '../catalog/place-catalog';
 import { computeCost } from '../domain/cost';
-import { parseSchedule } from '../domain/schedule.schema';
+import { parsePlanStops } from '../domain/plan-stops.schema';
 import type { HourlyWeather, PlanRequest, Schedule, Violation } from '../domain/types';
 import { draftViolations, weatherDates } from '../domain/validate';
 import type { ModelClient } from '../model/model-client';
@@ -40,7 +40,7 @@ export class ModelAgentService implements AgentService {
   constructor(private readonly deps: ModelAgentDeps) {}
 
   async propose(session: AgentSession, request: PlanRequest): Promise<Proposal> {
-    const ctx: ToolContext = { session, request, pins: [], removals: [] };
+    const ctx: ToolContext = { session, request, pins: [], removals: [], candidates: [] };
     const run = new StageRun(this.deps, 'propose', ctx, ZERO_USAGE);
     try {
       const outcome = await run.converse<ProposalResult, string>({
@@ -63,7 +63,10 @@ export class ModelAgentService implements AgentService {
 
   async build(session: AgentSession, input: BuildInput): Promise<Draft> {
     const { request, pins, removals } = input;
-    const ctx: ToolContext = { session, request, pins, removals };
+    const candidates = input.proposal.candidates
+      .map((c) => c.placeId)
+      .filter((id) => !removals.includes(id));
+    const ctx: ToolContext = { session, request, pins, removals, candidates };
     const run = new StageRun(this.deps, 'build', ctx, input.proposal.usage);
     try {
       const weather = await this.readStageWeather(run, request);
@@ -117,7 +120,10 @@ export class ModelAgentService implements AgentService {
     return { result: proposal, problems: issues };
   }
 
-  /** Schema first (a failure is a `schema` violation to repair), then every rule of a draft. */
+  /**
+   * Schema first, in the eval's plan format (a failure is a `schema` violation to repair), then
+   * every rule of a draft on the schedule it maps to.
+   */
   private checkSchedule(
     text: string | null,
     input: BuildInput,
@@ -125,7 +131,7 @@ export class ModelAgentService implements AgentService {
   ): Checked<Schedule, Violation> {
     const answer = readAnswer(text);
     if (!answer.ok) return { problems: [{ rule: 'schema', detail: answer.issue }] };
-    const parsed = parseSchedule(answer.value);
+    const parsed = parsePlanStops(answer.value, input.request);
     if (!parsed.ok) {
       return { problems: parsed.issues.map((detail) => ({ rule: 'schema', detail })) };
     }

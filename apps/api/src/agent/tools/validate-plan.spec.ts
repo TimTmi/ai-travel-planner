@@ -14,7 +14,7 @@ import {
   runContext,
   weatherSource,
 } from '../../../test/helpers/tool-harness';
-import { fromScheduleJson } from '../../domain/schedule.schema';
+import { parsePlanStops } from '../../domain/plan-stops.schema';
 import type { HourlyWeather } from '../../domain/types';
 import { draftViolations } from '../../domain/validate';
 import type { ModelReply } from '../../model/model-client';
@@ -26,21 +26,33 @@ import { validatePlanTool } from './validate-plan';
 
 const catalog = fixtureCatalog();
 
-// A valid Saturday for REQUEST's m1 and m2.
+// A valid Saturday for REQUEST's m1 and m2, in the eval's plan format (eval/README.md).
 const p001 = {
-  placeId: 'p001',
+  place: 'p001',
   date: SAT,
   start: '09:00',
   end: '11:00',
-  items: { m1: ['p001-m1'], m2: ['p001-m3'] },
+  items: [
+    { item: 'p001-m1', for: ['m1'] },
+    { item: 'p001-m3', for: ['m2'] },
+  ],
 };
 const p128 = {
-  placeId: 'p128',
+  place: 'p128',
   date: SAT,
   start: '11:15',
   end: '12:00',
-  items: { m1: ['p128-m1'], m2: ['p128-m3'] },
+  items: [
+    { item: 'p128-m1', for: ['m1'] },
+    { item: 'p128-m3', for: ['m2'] },
+  ],
 };
+
+function asSchedule(json: unknown) {
+  const parsed = parsePlanStops(json, REQUEST);
+  if (!parsed.ok) throw new Error(parsed.issues.join('; '));
+  return parsed.schedule;
+}
 
 /**
  * m2 has no item at p001 (so no ticket either), p128 was removed, p037 is pinned, p016 ends after
@@ -48,15 +60,9 @@ const p128 = {
  */
 const broken = {
   stops: [
-    { ...p001, items: { m1: ['p001-m1'] } },
+    { ...p001, items: [{ item: 'p001-m1', for: ['m1'] }] },
     p128,
-    {
-      placeId: 'p016',
-      date: SAT,
-      start: '21:30',
-      end: '22:30',
-      items: { m1: ['p016-m1'], m2: ['p016-m1'] },
-    },
+    { place: 'p016', date: SAT, start: '21:30', end: '22:30', items: [{ item: 'p016-m1' }] },
   ],
 };
 const rain: HourlyWeather[] = [{ date: SAT, hour: 21, rainChancePct: 80 }];
@@ -87,7 +93,7 @@ describe('validate_plan', () => {
       violations: unknown[];
     };
 
-    const expected = draftViolations(fromScheduleJson(broken), pinned, catalog, rain);
+    const expected = draftViolations(asSchedule(broken), pinned, catalog, rain);
     expect(result).toEqual({ ok: false, violations: expected });
     expect(expected.map((v) => v.rule)).toEqual([
       'rain',
@@ -104,8 +110,8 @@ describe('validate_plan', () => {
     const tool = validatePlanTool(catalog, weatherSource());
     const invented = {
       stops: [
-        { ...p001, placeId: 'p999' },
-        { ...p128, items: { ...p128.items, m1: ['p128-m1', 'x'] } },
+        { ...p001, place: 'p999' },
+        { ...p128, items: [...p128.items, { item: 'x', for: ['m1'] }] },
         { ...p128, date: SUN },
       ],
     };
@@ -118,19 +124,24 @@ describe('validate_plan', () => {
     });
   });
 
-  it('reads the weather of the dates the rain rule reads, with the run’s deadline', async () => {
+  it('reads the weather of the dates the rain rule reads, with the run’s deadline, after midnight too', async () => {
     const weather = weatherSource([{ date: SUN, hour: 0, rainChancePct: 90 }]);
     const deadline = new AbortController().signal;
     const late = { ...REQUEST, dates: [SAT], dayEnd: '25:00' };
-    // p098 is outdoor and open 14:00–26:00.
+    // p098 and p099 are outdoor and open 14:00–26:00, 3 minutes apart. The second stop is after
+    // midnight, so on Sunday from 00:00: Saturday's evening, as the day ends at 25:00.
     const outdoorLate = {
       stops: [
+        { place: 'p099', date: SAT, start: '20:00', end: '21:00', items: [{ item: 'p099-m1' }] },
         {
-          placeId: 'p098',
-          date: SAT,
-          start: '23:30',
-          end: '24:30',
-          items: { m1: ['p098-m3'], m2: ['p098-m4'] },
+          place: 'p098',
+          date: SUN,
+          start: '00:00',
+          end: '00:30',
+          items: [
+            { item: 'p098-m3', for: ['m1'] },
+            { item: 'p098-m4', for: ['m2'] },
+          ],
         },
       ],
     };
@@ -146,7 +157,7 @@ describe('validate_plan', () => {
     expect(outcome.ok && JSON.parse(outcome.content)).toEqual({
       ok: false,
       violations: [
-        { rule: 'rain', stopIndex: 0, detail: 'p098 is outdoor; 2026-12-13 00:00 has 90% rain' },
+        { rule: 'rain', stopIndex: 1, detail: 'p098 is outdoor; 2026-12-13 00:00 has 90% rain' },
       ],
     });
   });
@@ -155,6 +166,14 @@ describe('validate_plan', () => {
     const tool = validatePlanTool(catalog, weatherSource());
     expect(await errorOf(tool, { stops: [p001], totalVnd: 0 })).toContain('"totalVnd"');
     expect(await errorOf(tool, { stops: [{ ...p001, end: '25:7' }] })).toContain('stops.0.end');
+  });
+
+  it('refuses a member that is not in the run as a tool error, naming it', async () => {
+    const tool = validatePlanTool(catalog, weatherSource());
+    const items = [{ item: 'p001-m1', for: ['me'] }];
+    expect(await errorOf(tool, { stops: [{ ...p001, items }] })).toBe(
+      'invalid arguments: stops.0.items.0.for: me is not a member of this run (m1, m2)',
+    );
   });
 
   it('tells the model in stage 2 exactly what code then finds on the same answer', async () => {

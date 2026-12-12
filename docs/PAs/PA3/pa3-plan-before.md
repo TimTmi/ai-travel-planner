@@ -218,7 +218,7 @@ Tests first, with `FakeModel` and a fake clock, no network:
 
 - Each tool = a zod argument schema (`.strict()`) + a handler that receives `(args, session)`. `session` holds `userId`, `groupId`, `runId`, and comes from the authenticated request, **never from the model's arguments**. No argument schema even has a user or group field, and a test sends `{ userId: "…" }` to each tool and expects a rejection.
 - Every argument is checked before the handler runs; a bad argument returns a tool error to the model and is logged.
-- `get_profile`: the members' interests as `m1, m2, …` and places already visited (empty until check-ins exist in PA5). `search_places`: filters `category`, `district`, `priceLevel`, `interests` and open-during, candidates only, returning short records (id, name, category, district, indoor/outdoor, price level, typical duration, interests, the day's hours) so 150 places never land in one prompt. `get_menu`: a place's items with `item_id`, `kind` and price. `get_travel_time`: minutes between place ids. `get_weather`: A7. `compute_cost`: A2. `validate_plan`: A3.
+- `get_profile`: the members' interests as `m1, m2, …` and places already visited (empty until check-ins exist in PA5). `search_places`: filters `category`, `district`, `priceLevel`, `interests` and open-during, candidates only, returning short records (id, name, category, district, indoor/outdoor, price level, typical duration, interests, the day's hours) so 150 places never land in one prompt. `get_menu`: a place's items with `item_id`, `kind` and price. `get_travel_time`: minutes between place ids. `get_weather`: A7. `compute_cost`: A2. `validate_plan`: A3. The arguments changed to the eval's in T1.11 of the after plan.
 
 ### A7 · Weather source (Wed)
 

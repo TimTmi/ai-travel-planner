@@ -2,15 +2,21 @@ import { z } from 'zod';
 import type { PlaceCatalog } from '../../catalog/place-catalog';
 import { searchPlaces } from '../../catalog/search';
 import { formatClock, parseClock } from '../../domain/clock';
-import { isOpenDuring, openingPeriods, weekdayOf } from '../../domain/opening-hours';
-import { clockSchema, endsAfter } from '../../domain/schedule.schema';
-import { CATEGORIES, INTERESTS, type Place, type PlanRequest } from '../../domain/types';
-import { ToolError, defineTool } from '../tool';
+import { isOpenAt, openingPeriods, weekdayOf } from '../../domain/opening-hours';
+import { planClockSchema } from '../../domain/plan-stops.schema';
+import { CATEGORIES, type Place, type PlanRequest } from '../../domain/types';
+import { ToolError, defineTool, type ToolContext } from '../tool';
+import { menuOf } from './get-menu';
 
-// search_places: the places endpoint's search (searchPlaces), and on top of it what the agent
-// needs: candidates only, interests, open for a whole visit (the check the validator's "closed"
-// rule runs), and short records, at most MAX_RESULTS, so 150 places never land in one prompt.
-// No description, no sources, nothing promotional: only the checked fields a schedule needs.
+// search_places: the places endpoint's search (searchPlaces), with the eval's arguments (T1.11):
+// `type` is our category, `setting` indoor or outdoor, `date` a date of the run, `time` a minute
+// the place is open at. On top of it what the agent needs: candidates only, ranked by the members'
+// interests, short records, at most MAX_RESULTS, so 150 places never land in one prompt. No
+// description, no sources, nothing promotional: only the checked fields a schedule needs.
+// get_menu takes one place and get_travel_time one leg, so each record also carries its menu, the
+// minutes from the start and the minutes to the other places listed: with the 12-call limit, one
+// search gives a stage every menu and every leg it needs. In stage 2 the candidates the user kept
+// come first and a removed place never appears.
 
 export const MAX_RESULTS = 20;
 
@@ -29,66 +35,93 @@ export function candidateDistricts(catalog: PlaceCatalog): string[] {
 
 const argsFor = (districts: string[]) =>
   z.strictObject({
-    category: z.enum(CATEGORIES).optional(),
+    type: z.enum(CATEGORIES).optional(),
     district: z.enum(districts).optional(),
+    setting: z.enum(['indoor', 'outdoor']).optional(),
+    date: z.iso.date().optional(),
+    time: planClockSchema.optional(),
     priceLevel: z.literal([1, 2, 3, 4]).optional(),
-    interests: z.array(z.enum(INTERESTS)).min(1).max(INTERESTS.length).optional(),
-    openDuring: z
-      .strictObject({ date: z.iso.date(), from: clockSchema, to: clockSchema })
-      .refine((o) => endsAfter(o.from, o.to), {
-        message: 'to must be after from',
-        path: ['to'],
-      })
-      .optional(),
   });
 
 export function searchPlacesTool(catalog: PlaceCatalog) {
   return defineTool({
     name: 'search_places',
     description:
-      'Places that can be scheduled, filtered by category, district, price level (1 to 4), ' +
-      'interests (a place matches when it has any of them) and openDuring (open for the whole ' +
-      'visit on one of the run’s dates; times are HH:MM and may pass 24:00 for after midnight). ' +
-      `At most ${MAX_RESULTS} places, those sharing the most of the members’ interests first; ` +
-      '`more` counts the places left out. `hours` gives, for each date of the run, the periods ' +
-      'a visit that day can fall in, within the day’s start and end, in that date’s times: past ' +
-      '24:00 is after midnight, and a period from 00:00 can be the evening before continuing. ' +
-      'A visit must fit inside one period; two periods that touch do not join.',
+      'Places that can be scheduled, filtered by type, district, setting (indoor or outdoor), ' +
+      'price level (1 to 4), date (one of the run’s dates: open at some time inside that day’s ' +
+      'hours) and time (HH:MM, 00:00 to 24:00: open at that minute, on `date`, or on any date of ' +
+      `the run without it). At most ${MAX_RESULTS} places, those sharing the most of the ` +
+      'members’ interests first (in stage 2, the candidates kept first); `more` counts the ' +
+      'places left out. `hours` gives, for each date of the run, the periods a visit that day ' +
+      'can fall in, within the day’s start and end, in that date’s times: past 24:00 is after ' +
+      'midnight, and a period from 00:00 can be the evening before continuing. A visit must fit ' +
+      'inside one period; two periods that touch do not join. Each place also has its menu ' +
+      '(`entry` and `items`, as get_menu gives them), `minutesFromStart` (null when the start is ' +
+      'not a place or no route is known) and `minutesTo`, the minutes from it to each other ' +
+      'place listed.',
     args: argsFor(candidateDistricts(catalog)),
-    run: ({ category, district, priceLevel, interests, openDuring }, { request }) => {
-      if (openDuring && !request.dates.includes(openDuring.date)) {
-        throw new ToolError(
-          `openDuring.date ${openDuring.date} is not a date of this run: ${request.dates.join(', ')}`,
-        );
+    run: ({ type, district, setting, date, time, priceLevel }, ctx) => {
+      const { request } = ctx;
+      if (date !== undefined && !request.dates.includes(date)) {
+        throw new ToolError(`date ${date} is not a date of this run: ${request.dates.join(', ')}`);
       }
-      const wanted = interests && new Set<string>(interests);
-      const found = searchPlaces(catalog, { category, district, priceLevel }).filter(
+      const removed = new Set(ctx.removals);
+      const found = searchPlaces(catalog, { category: type, district, priceLevel }).filter(
         (place) =>
           catalog.isCandidate(place) &&
-          (!wanted || place.interests.some((i) => wanted.has(i))) &&
-          (!openDuring ||
-            isOpenDuring(
-              place,
-              openDuring.date,
-              parseClock(openDuring.from),
-              parseClock(openDuring.to),
+          !removed.has(place.id) &&
+          (setting === undefined || place.indoorOutdoor === setting) &&
+          (date === undefined || hoursOn(place, date, request).length > 0) &&
+          (time === undefined ||
+            (date === undefined ? request.dates : [date]).some((d) =>
+              isOpenAt(place.openingHours, weekdayOf(d), parseClock(time)),
             )),
       );
-      // Most of the members' interests first; a stable sort keeps searchPlaces' id order on ties.
-      const members = new Set<string>(request.members.flatMap((m) => m.interests));
-      const shared = (place: Place) => place.interests.filter((i) => members.has(i)).length;
-      const ranked = found.sort((a, b) => shared(b) - shared(a));
+      const ranked = found.sort(byRank(ctx));
+      const listed = ranked.slice(0, MAX_RESULTS);
       return {
-        places: ranked.slice(0, MAX_RESULTS).map((place) => record(place, request)),
+        places: listed.map((place) => record(place, listed, catalog, request)),
         more: Math.max(0, ranked.length - MAX_RESULTS),
       };
     },
   });
 }
 
-function record(place: Place, request: PlanRequest) {
+/**
+ * Stage 2's candidates kept first, then most of the members' interests first; a stable sort
+ * keeps searchPlaces' id order on ties.
+ */
+function byRank(ctx: Pick<ToolContext, 'request' | 'candidates'>) {
+  const kept = new Set(ctx.candidates);
+  const members = new Set<string>(ctx.request.members.flatMap((m) => m.interests));
+  const shared = (place: Place) => place.interests.filter((i) => members.has(i)).length;
+  return (a: Place, b: Place) =>
+    Number(kept.has(b.id)) - Number(kept.has(a.id)) || shared(b) - shared(a);
+}
+
+/** The periods openingPeriods gives for `date` (rule 2 checks these) that overlap the run's day. */
+function hoursOn(place: Place, date: string, request: PlanRequest) {
   const dayStart = parseClock(request.dayStart);
   const dayEnd = parseClock(request.dayEnd);
+  return openingPeriods(place.openingHours, weekdayOf(date)).filter(
+    (p) => p.opens < dayEnd && p.closes > dayStart,
+  );
+}
+
+function record(
+  place: Place,
+  listed: readonly Place[],
+  catalog: PlaceCatalog,
+  request: PlanRequest,
+) {
+  const { start } = request;
+  const fromStart = 'placeId' in start ? catalog.travelMinutes(start.placeId, place.id) : undefined;
+  const minutesTo: Record<string, number> = {};
+  for (const other of listed) {
+    if (other.id === place.id) continue;
+    const minutes = catalog.travelMinutes(place.id, other.id);
+    if (minutes !== undefined) minutesTo[other.id] = minutes;
+  }
   return {
     id: place.id,
     name: place.name,
@@ -98,14 +131,16 @@ function record(place: Place, request: PlanRequest) {
     priceLevel: place.priceLevel,
     typicalDurationMin: place.typicalDurationMin,
     interests: [...place.interests],
-    // The periods openDuring and rule 2 check (openingPeriods), those that overlap the run's day.
     hours: Object.fromEntries(
       request.dates.map((date) => [
         date,
-        openingPeriods(place.openingHours, weekdayOf(date))
-          .filter((p) => p.opens < dayEnd && p.closes > dayStart)
-          .map((p) => `${formatClock(p.opens)}-${formatClock(p.closes)}`),
+        hoursOn(place, date, request).map(
+          (p) => `${formatClock(p.opens)}-${formatClock(p.closes)}`,
+        ),
       ]),
     ),
+    ...menuOf(catalog, place),
+    minutesFromStart: fromStart ?? null,
+    minutesTo,
   };
 }

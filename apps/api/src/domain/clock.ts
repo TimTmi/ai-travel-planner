@@ -27,3 +27,17 @@ const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 export function vietnamDate(epochMs: number): string {
   return new Date(epochMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. */
+export function dayNumber(date: string): number {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d) / DAY_MS;
+}
+
+/** The calendar date `days` after `date` (YYYY-MM-DD). */
+export function addDays(date: string, days: number): string {
+  if (days === 0) return date;
+  return new Date((dayNumber(date) + days) * DAY_MS).toISOString().slice(0, 10);
+}

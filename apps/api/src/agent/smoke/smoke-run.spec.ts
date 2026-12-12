@@ -83,15 +83,29 @@ const PROPOSAL = {
   frame: [{ date: '2027-01-01', timeOfDay: 'afternoon', placeIds: ['p001'] }],
 };
 
+/** Stage 2's answer, in the eval's plan format: m1's ticket, and m2's items. */
 const stop = (m2: string[]) => ({
   stops: [
     {
-      placeId: 'p001',
+      place: 'p001',
       date: '2027-01-01',
       // 10 minutes after dayStart: p016 (the start) → p001 takes 8.
       start: '13:10',
       end: '14:10',
-      items: { m1: ['p001-m1'], m2 },
+      items: [{ item: 'p001-m1', for: ['m1'] }, ...m2.map((item) => ({ item, for: ['m2'] }))],
+    },
+  ],
+});
+
+/** The same draft as the trace writes it, in our schedule format (toScheduleJson). */
+const scheduled = (m2: string[]) => ({
+  stops: [
+    {
+      placeId: 'p001',
+      date: '2027-01-01',
+      start: '13:10',
+      end: '14:10',
+      items: { m1: ['p001-m1'], ...(m2.length > 0 && { m2 }) },
     },
   ],
 });
@@ -108,11 +122,11 @@ describe('runSmoke and formatReport', () => {
     const model = new FakeModel([
       () => {
         clock.advance(1500);
-        return tools(1, ['get_profile', '{}'], ['search_places', '{"interests":["histry"]}']);
+        return tools(1, ['get_profile', '{"member":"m1"}'], ['search_places', '{"type":"histry"}']);
       },
       answer(2, 'Here are my picks.'),
       answer(3, PROPOSAL),
-      tools(4, ['get_menu', '{"placeIds":["p001"]}']),
+      tools(4, ['get_menu', '{"place":"p001"}']),
       answer(5, stop([])),
       answer(6, stop(['p001-m1'])),
     ]);
@@ -131,7 +145,7 @@ describe('runSmoke and formatReport', () => {
         '  #1 propose 1500 ms tools offered finish tool_calls in 100 out 10 tool calls 2',
         '    answer that is not JSON: "Here are my picks."',
         '  #6 build 0 ms tools offered finish stop in 600 out 60 tool calls 0',
-        '    1 get_profile ok 0 ms args {}',
+        '    1 get_profile ok 0 ms args {"member":"m1"}',
         'confirmation (by code): pins [p001] removals [p023]',
         '  2027-01-01 13:10-14:10 p001 (m1: p001-m1; m2: p001-m1)',
         '  cost: m1 60000, m2 60000; total 120000 VND',
@@ -142,7 +156,7 @@ describe('runSmoke and formatReport', () => {
       ]),
     );
     expect(lines).toContainEqual(
-      expect.stringMatching(/^ {4}2 search_places ERROR invalid arguments: .*histry/),
+      expect.stringMatching(/^ {4}2 search_places ERROR invalid arguments: type: /),
     );
     // Stage 2's refused answer: the missing ticket was found by code, not told by the model.
     const stage2 = lines.slice(lines.indexOf('stage 2 (build):'));
@@ -159,7 +173,7 @@ describe('runSmoke and formatReport', () => {
       'build',
     ]);
     expect(trace.calls[4]!.text).toBe(JSON.stringify(stop([])));
-    expect(trace.draft?.schedule).toEqual(stop(['p001-m1']));
+    expect(trace.draft?.schedule).toEqual(scheduled(['p001-m1']));
     expect(trace.proposal?.trace.prompts.length).toBeGreaterThan(0);
   });
 
@@ -192,7 +206,7 @@ describe('runSmoke and formatReport', () => {
 
   it('stops at a failed stage 1, with what it did and no second stage', async () => {
     const model = new FakeModel([
-      tools(1, ['get_profile', '{}']),
+      tools(1, ['get_profile', '{"member":"m1"}']),
       () => {
         throw new ModelError('http', 'The model service answered HTTP 429', { status: 429 });
       },
@@ -206,7 +220,7 @@ describe('runSmoke and formatReport', () => {
     const report = formatReport(result);
     expect(report).toContain('FAILURE in propose: model http 429, retryable true');
     expect(report).toContain('#2 propose 0 ms tools offered ERROR http 429');
-    expect(report).toContain('    1 get_profile ok 0 ms args {}');
+    expect(report).toContain('    1 get_profile ok 0 ms args {"member":"m1"}');
     expect(report).toContain('  run: in 100 out 10; tool calls 1, repair rounds 0, 0.0 s');
     expect(report).not.toContain('stage 2');
     expect(smokeTrace(result).failure?.cause).toMatchObject({ kind: 'http', status: 429 });
