@@ -135,7 +135,7 @@ If a change touches a validator rule, its test changes **in its own commit first
 
 - The rain rule applies to dates from `asOf` to `asOf` + 6 (`asOf` is day 1). The dev weather has rows for Dec 21–22, outside the dev set's window (Dec 14–20). Keep the validator clock-free (A7): the CLI's weather source drops rows outside the window of the request's `asOf`. On the deployment, Open-Meteo's `forecast_days=7` already gives that window.
 - An hour missing inside the window is invalid data in the eval (exit code 2, `loadRequests`): the agent command refuses it too, before any model call, naming the file, the request, the date and the hour. The range is the eval's: each requested date inside the window, from `hours.from` to `hours.to`.
-- Tests: a rainy hour on `asOf` + 7 refuses nothing; a missing hour inside the window stops the command, one outside it does not.
+- Tests: a rainy hour on `asOf` + 7 refuses nothing; the check names a missing hour inside the window, by date and hour, and not one outside it. The command is T2.1's, so stopping it is tested there.
 
 ### T1.11 · Tool arguments in the eval's names (A, decision first)
 
@@ -162,6 +162,7 @@ If we align:
 - `perPersonCost` comes from `compute_cost`, keyed by the request's member ids, every member included. `toolCalls` and `seconds` come from the same records that go into `tool-log.jsonl` (`seconds` is the whole run, both stages): otherwise `TOOL_COUNT_MISMATCH`.
 - Items: one entry per member and item, `{item, qty, for: [that member's request id]}`, with `qty` the number of times that member has the item (our schedule may list an item twice, and `compute_cost` counts each); an entry has no `for` only when every member has the item the same number of times. Then the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8), and its cost is `compute_cost`'s (one entry with no `for` for m1 `[p001-m1, p001-m1]` and m2 `[p001-m1]` would be 60,000 each to the eval, 120,000 for m1 to us: `COST_MISMATCH`).
 - The real model is called here (a local run with the key in `.env`), never in `pnpm test`. A test runs the command with `FakeModel` on the kit's fixture requests and checks the output with `eval.mjs`'s own formats.
+- It refuses what `loadRequests` refuses, before any model call: a repeated request id, an `asOf` or a date that is not a real `YYYY-MM-DD` date (`2026-02-31` is not one; our date helpers do not check, and a bad `asOf` would turn the rain rule off without an error), an empty `dates` list or one with a date twice, `hours` outside `00:00`–`24:00` or not `from` before `to`, a date before `asOf`, and an hour missing inside the window (T1.10's check, given minutes the parser has checked). The message names the file, the request, the date and the hour. A test checks that the command stops on a missing hour inside the window, the model never called, and runs with one outside it.
 
 ### T2.2 · Our own requests (B)
 

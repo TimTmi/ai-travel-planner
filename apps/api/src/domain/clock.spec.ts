@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { vietnamDate } from './clock';
+import { addDays, dayNumber, vietnamDate } from './clock';
 
 describe('vietnamDate: Vietnam’s calendar date at an instant (UTC+7, no daylight saving)', () => {
   const saved = process.env.TZ;
@@ -16,4 +16,31 @@ describe('vietnamDate: Vietnam’s calendar date at an instant (UTC+7, no daylig
       expect(vietnamDate(Date.UTC(2026, 11, 31, 17, 30))).toBe('2027-01-01');
     });
   }
+});
+
+describe('dayNumber and addDays: calendar days, never through the server’s zone', () => {
+  const saved = process.env.TZ;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  });
+
+  // New York moves its clocks on 2027-03-14 and 2027-11-07: a day there is 23 or 25 hours.
+  for (const zone of ['UTC', 'America/New_York', 'Asia/Ho_Chi_Minh']) {
+    it(`counts whole days across a clock change (TZ=${zone})`, () => {
+      process.env.TZ = zone;
+      expect(dayNumber('1970-01-02')).toBe(1);
+      expect(dayNumber('2027-03-15') - dayNumber('2027-03-08')).toBe(7);
+      expect(dayNumber('2027-11-08') - dayNumber('2027-11-01')).toBe(7);
+      expect(addDays('2027-03-08', 7)).toBe('2027-03-15');
+      expect(addDays('2027-11-01', 7)).toBe('2027-11-08');
+    });
+  }
+
+  it('crosses a month, a year end and a leap day', () => {
+    expect(addDays('2026-12-28', 6)).toBe('2027-01-03');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+    expect(addDays('2027-02-28', 1)).toBe('2027-03-01');
+    expect(addDays('2026-12-14', 0)).toBe('2026-12-14');
+  });
 });
