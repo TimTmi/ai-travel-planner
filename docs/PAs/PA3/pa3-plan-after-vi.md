@@ -129,7 +129,7 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 
 - `EMPTY_DAY`: mở rộng `no-stops` cho từng ngày được yêu cầu (chỉ trên bản nháp, như `no-stops` hiện nay: người dùng có thể xoá trống một ngày bằng tay). Bản nháp của CLI đi qua nó, nên agent sẽ sửa.
 - `PLACE_NOT_CANDIDATE`: điểm dừng ở chỗ không phải ứng viên (`isCandidate`) bị từ chối, cả khi Save. Mọi chỗ trong `data/` hiện đều qua, nên test dùng p901 và p902 của fixture.
-- Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-12): một ngày được lấp bởi một điểm dừng trong ngày đó bắt đầu trước 24:00; điểm dừng từ 24:00 không lấp ngày nào (eval đọc nó ở ngày hôm sau), nên chặt hơn, không bao giờ lỏng hơn. Bản nháp không có điểm dừng nào là một `no-stops`, không phải mỗi ngày một. Ở chỗ không phải ứng viên, mọi quy tắc khác vẫn chạy, kể cả `no-item` (eval bỏ qua `NO_ITEM` ở đó), nên chặt hơn. Một địa điểm mà ngày nào cũng là `[]` thì ở đây là `not-candidate` và `closed`, với eval chỉ là `CLOSED`. Trong CLI, giờ của eval kết thúc muộn nhất lúc 24:00, nên điểm dừng từ 24:00 đã là `outside-request`.
+- Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-12): một ngày được lấp bởi một điểm dừng trong ngày đó bắt đầu trước 24:00; điểm dừng từ 24:00 không lấp ngày nào (eval đọc nó ở ngày hôm sau), nên chặt hơn, không bao giờ lỏng hơn. Ở chỗ không phải ứng viên, mọi quy tắc khác vẫn chạy, kể cả `no-item` (eval bỏ qua `NO_ITEM` ở đó), nên chặt hơn. Một địa điểm mà ngày nào cũng là `[]` thì ở đây là `not-candidate` và `closed`, với eval chỉ là `CLOSED`. Trong CLI, giờ của eval kết thúc muộn nhất lúc 24:00, nên điểm dừng từ 24:00 đã là `outside-request`.
 
 ### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A)
 

@@ -129,7 +129,7 @@ If a change touches a validator rule, its test changes **in its own commit first
 
 - `EMPTY_DAY`: extend `no-stops` to each requested date (draft-only, like `no-stops` now: the user may empty a day by hand). The CLI's drafts go through it, so the agent repairs it.
 - `PLACE_NOT_CANDIDATE`: a stop at a place that is not a candidate (`isCandidate`) is refused, on Save too. Every place in `data/` passes today, so the test uses the fixture's p901 and p902.
-- What it checks where the eval differs (AI-LOG, 2026-12-12): a date is filled by a stop on it that starts before 24:00; a stop from 24:00 fills neither date (the eval reads it on the next), which is stricter, never looser. A draft with no stop is one `no-stops`, not one per date. At a place that is not a candidate every other rule still runs, `no-item` included (the eval skips `NO_ITEM` there), which is stricter. A place whose every weekday is `[]` is `not-candidate` and `closed` here, `CLOSED` alone to the eval. In the CLI the eval's hours end by 24:00, so a stop from 24:00 is already `outside-request`.
+- What it checks where the eval differs (AI-LOG, 2026-12-12): a date is filled by a stop on it that starts before 24:00; a stop from 24:00 fills neither date (the eval reads it on the next), which is stricter, never looser. At a place that is not a candidate every other rule still runs, `no-item` included (the eval skips `NO_ITEM` there), which is stricter. A place whose every weekday is `[]` is `not-candidate` and `closed` here, `CLOSED` alone to the eval. In the CLI the eval's hours end by 24:00, so a stop from 24:00 is already `outside-request`.
 
 ### T1.10 · Rain only inside the forecast window of `asOf` (A)
 
