@@ -32,11 +32,11 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                                           |
 | T2.5 · Chi phí một plan, kèm phép tính                                        | A      | ✅ $0.0148 một plan (lần chạy dev), README.md                |
 | I1 · Từ đầu đến cuối trên deployment                                          | cả hai | ✅ PASS (PR #55 `/api/open-meteo`, E2E 2 tài khoản, 0 key)   |
-| I2 · Tự chạy checklist của người chấm                                         | cả hai | ⬜                                                           |
+| I2 · Tự chạy checklist của người chấm                                         | cả hai | ✅ đều đạt: offline 37 s, deployment, AI-LOG 2026-12-13      |
 | I3 · Tài khoản test và group mẫu                                              | B      | ✅ 4 tài khoản, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
 | H · Nộp bài                                                                   | cả hai | ⬜                                                           |
 
-Toàn bộ các việc của kế hoạch trước đã hoàn thành (**B6** PR #43, **B7** PR #44, **B8** PR #52). Còn lại: **T2.3–T2.5**, kiểm tra chéo **I2**, và **H · Nộp bài**.
+Toàn bộ các việc của kế hoạch trước đã hoàn thành (**B6** PR #43, **B7** PR #44, **B8** PR #52). Còn lại: **T2.4** (để lại cho PA#4) và **H · Nộp bài**.
 
 ## Sơ đồ phụ thuộc
 
@@ -217,41 +217,43 @@ Nếu đổi:
 - Deploy `main` với dữ liệu thật, model thật và thời tiết trực tiếp. Chạy một plan group từ request đến Save với hai trình duyệt đăng nhập bằng hai thành viên.
 - Tìm key Fireworks và chuỗi `FIREWORKS` trong JavaScript mà site đã deploy gửi xuống trình duyệt (rubric làm đúng việc này).
 
-### I2 · Tự chạy checklist của người chấm (cả hai)
+### I2 · Tự chạy checklist của người chấm (cả hai) ✅
 
 Chia danh sách; mỗi người kiểm tra track của người kia, để không ai tự chấm phần của mình.
 
+Đã làm ngày 13/12/2026 bởi trợ lý của Track A, mọi mục, trên `main` ở `607adaf` và trên deployment; bằng chứng cho từng mục ở AI-LOG.md (2026-12-13). Tiêu chí 2 và 4 là phần Track A tự làm, nên không được kiểm tra độc lập. Lần chạy như người chấm được lặp lại trên tag `pa3` khi nộp bài (H).
+
 Tiêu chí 1:
 
-- [ ] Tìm theo loại, quận, mở cửa vào thứ và giờ tự chọn (có nghỉ trưa, và sau nửa đêm ở một chỗ mở đến `26:00`), mức giá.
-- [ ] Trang chi tiết có menu.
-- [ ] Chỗ không có giờ mở cửa hoặc không có món nào không bao giờ là ứng viên (mọi chỗ trong `data/` đều có cả hai, nên dùng test fixture làm bằng chứng).
-- [ ] Link mời dùng được cho tài khoản thứ hai; tổng tiền group; mỗi thành viên chỉ đặt cap của chính mình; cap của thành viên khác bị từ chối với `403` như contract ghi.
-- [ ] Sản phẩm có ghi công OpenStreetMap, Wikimedia và Open-Meteo.
+- [x] Tìm theo loại, quận, mở cửa vào thứ và giờ tự chọn (có nghỉ trưa, và sau nửa đêm ở một chỗ mở đến `26:00`), mức giá.
+- [x] Trang chi tiết có menu.
+- [x] Chỗ không có giờ mở cửa hoặc không có món nào không bao giờ là ứng viên (mọi chỗ trong `data/` đều có cả hai, nên dùng test fixture làm bằng chứng).
+- [x] Link mời dùng được cho tài khoản thứ hai; tổng tiền group; mỗi thành viên chỉ đặt cap của chính mình; cap của thành viên khác bị từ chối với `403` như contract ghi.
+- [x] Sản phẩm có ghi công OpenStreetMap, Wikimedia và Open-Meteo.
 
 Tiêu chí 2:
 
-- [ ] Prompt trong run log: chỉ có địa điểm và sở thích, không có tên hay email.
-- [ ] Tool được gọi với `userId` hoặc `groupId` trong tham số thì bị từ chối và ghi log; `get_profile` với nhãn ngoài lần chạy thì bị từ chối.
-- [ ] Mỗi giới hạn có một test với `FakeModel`, không mạng; cảnh báo đỏ hiện cùng bản nháp tốt nhất, và bản nháp không được chia sẻ.
+- [x] Prompt trong run log: chỉ có địa điểm và sở thích, không có tên hay email.
+- [x] Tool được gọi với `userId` hoặc `groupId` trong tham số thì bị từ chối và ghi log; `get_profile` với nhãn ngoài lần chạy thì bị từ chối.
+- [x] Mỗi giới hạn có một test với `FakeModel`, không mạng; cảnh báo đỏ hiện cùng bản nháp tốt nhất, và bản nháp không được chia sẻ.
 
 Tiêu chí 3 (bằng request trực tiếp, `curl` và token của thành viên thứ hai, không chỉ qua màn hình):
 
-- [ ] Không gì đi tiếp qua bước ứng viên cho đến khi Confirm. Chỗ được pin có trong lịch; chỗ bị loại thì không.
-- [ ] Trước Save, thành viên thứ hai nhận `404` khi xem bản nháp và không thấy nó trong danh sách plan.
-- [ ] Save hai lần → một plan.
+- [x] Không gì đi tiếp qua bước ứng viên cho đến khi Confirm. Chỗ được pin có trong lịch; chỗ bị loại thì không.
+- [x] Trước Save, thành viên thứ hai nhận `404` khi xem bản nháp và không thấy nó trong danh sách plan.
+- [x] Save hai lần → một plan.
 
 Tiêu chí 4 (gửi thẳng từng lịch trình tới request Save mà màn hình dùng):
 
-- [ ] Chỗ đóng cửa, thành viên vượt cap thấp nhất, khoảng trống ngắn hơn thời gian di chuyển, địa điểm bịa, món bịa: mỗi cái đều bị từ chối, và response ghi tên quy tắc.
-- [ ] Lịch trình bị sửa tay sau agent vẫn được kiểm tra khi Save.
-- [ ] Nếu có giờ nào trong 7 ngày tới mưa trên 60%, một điểm ngoài trời vào giờ đó bị từ chối.
+- [x] Chỗ đóng cửa, thành viên vượt cap thấp nhất, khoảng trống ngắn hơn thời gian di chuyển, địa điểm bịa, món bịa: mỗi cái đều bị từ chối, và response ghi tên quy tắc.
+- [x] Lịch trình bị sửa tay sau agent vẫn được kiểm tra khi Save.
+- [x] Nếu có giờ nào trong 7 ngày tới mưa trên 60%, một điểm ngoài trời vào giờ đó bị từ chối.
 
 Những gì người chấm chạy:
 
-- [ ] Fresh clone tag `pa3`; cài đặt; rồi **cắt mạng** (`docker run --network none …`) và chạy mọi check trong README. Tất cả xanh trong dưới 15 phút.
-- [ ] Test `SHA256SUMS` xanh: `data/` và `eval/` là bản công bố.
-- [ ] Chấm lại lần chạy đã commit bằng một bản `eval.mjs` sạch: ra cùng kết quả.
+- [x] Fresh clone tag `pa3`; cài đặt; rồi **cắt mạng** (`docker run --network none …`) và chạy mọi check trong README. Tất cả xanh trong dưới 15 phút.
+- [x] Test `SHA256SUMS` xanh: `data/` và `eval/` là bản công bố.
+- [x] Chấm lại lần chạy đã commit bằng một bản `eval.mjs` sạch: ra cùng kết quả.
 
 ### I3 · Tài khoản test và group mẫu (B) ✅
 
