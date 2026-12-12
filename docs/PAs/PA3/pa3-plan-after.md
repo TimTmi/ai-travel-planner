@@ -166,8 +166,8 @@ If we align:
 
 - One command, written in README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<date>-dev`
-  It builds `apps/api` and runs `dist/agent/command/main.js` from the repository root, so the paths are the root's. All three options are required. It refuses an `--out` folder that already holds one of its three files, so a committed run is never overwritten.
-- It reads the kit's request format and writes three files to `--out`, one line per request in each, in the order of the requests:
+  It builds `apps/api` and runs `dist/agent/command/main.js` from the repository root, so the paths are the root's. All three options are required. It refuses an `--out` folder that already holds one of its three files, so a committed run is never overwritten, and one it cannot write (a file, or a folder under one): exit 2, before any model call.
+- It reads the kit's request format and writes three files to `--out`, in the order of the requests: one line per request in `plans.jsonl` and `runs.jsonl`, one line per tool call in `tool-log.jsonl`:
   - `plans.jsonl`, in the kit's plan format (T1.2);
   - `tool-log.jsonl`, every tool call **as the model made it** (raw arguments, rejected calls included, arguments that are not JSON written as the string);
   - `runs.jsonl`, ours, which the eval does not read: `requestId`, `inputTokens`, `outputTokens`, `repairRounds`, `elapsedMs`, the warning's limit, the draft's violations, and the failure's stage and kind. T2.5's cost comes from it, and it records each red-warning draft.

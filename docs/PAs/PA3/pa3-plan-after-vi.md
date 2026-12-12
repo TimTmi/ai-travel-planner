@@ -166,8 +166,8 @@ Nếu đổi:
 
 - Một lệnh duy nhất, ghi trong README.md:
   `pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<ngày>-dev`
-  Nó build `apps/api` rồi chạy `dist/agent/command/main.js` từ thư mục gốc của repository, nên các đường dẫn tính từ gốc. Cả ba tùy chọn đều bắt buộc. Nó từ chối một thư mục `--out` đã có một trong ba file của nó, để một lần chạy đã commit không bao giờ bị ghi đè.
-- Nó đọc định dạng request của bộ eval và ghi ba file vào `--out`, mỗi file một dòng cho mỗi request, theo thứ tự các request:
+  Nó build `apps/api` rồi chạy `dist/agent/command/main.js` từ thư mục gốc của repository, nên các đường dẫn tính từ gốc. Cả ba tùy chọn đều bắt buộc. Nó từ chối một thư mục `--out` đã có một trong ba file của nó, để một lần chạy đã commit không bao giờ bị ghi đè, và một thư mục nó không ghi được (một file, hoặc một thư mục nằm dưới một file): exit 2, trước mọi lời gọi model.
+- Nó đọc định dạng request của bộ eval và ghi ba file vào `--out`, theo thứ tự các request: mỗi request một dòng trong `plans.jsonl` và `runs.jsonl`, mỗi lời gọi tool một dòng trong `tool-log.jsonl`:
   - `plans.jsonl`, theo định dạng plan của bộ eval (T1.2);
   - `tool-log.jsonl`, mọi lời gọi tool **đúng như model đã gọi** (tham số thô, kể cả lời gọi bị từ chối, tham số không phải JSON thì ghi thành chuỗi);
   - `runs.jsonl`, của ta, eval không đọc: `requestId`, `inputTokens`, `outputTokens`, `repairRounds`, `elapsedMs`, giới hạn của cảnh báo, các vi phạm của bản nháp, và giai đoạn cùng loại lỗi của lần chạy lỗi. Chi phí của T2.5 lấy từ đây, và nó ghi lại mỗi bản nháp có cảnh báo đỏ.

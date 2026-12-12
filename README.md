@@ -106,12 +106,12 @@ node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl \
   --plans runs/<date>-dev/plans.jsonl --tools runs/<date>-dev/tool-log.jsonl
 ```
 
-`pnpm agent` builds `apps/api` and runs every request of a file in the eval kit's request format ([`eval/README.md`](eval/README.md)) through the same agent, tools, validator and limits as the API, one request after another. It reads the places and the weather from the `--data` folder, never the live forecast, and it calls the real model, so it needs `FIREWORKS_API_KEY` in `.env`. Paths are from the repository root, and all three options are required. It writes three files to `--out`, which must not hold them already, each with one line per request:
+`pnpm agent` builds `apps/api` and runs every request of a file in the eval kit's request format ([`eval/README.md`](eval/README.md)) through the same agent, tools, validator and limits as the API, one request after another. It reads the places and the weather from the `--data` folder, never the live forecast, and it calls the real model, so it needs `FIREWORKS_API_KEY` in `.env`. Paths are from the repository root, and all three options are required. It writes three files to `--out`, which must not hold them already:
 
-- `plans.jsonl` and `tool-log.jsonl`, in the kit's formats, for `eval.mjs`;
-- `runs.jsonl`, each run's tokens, repair rounds, time, warning, violations and failure, for the cost of a plan.
+- `plans.jsonl`, one line per request, and `tool-log.jsonl`, one line per tool call, in the kit's formats, for `eval.mjs`;
+- `runs.jsonl`, one line per request: each run's tokens, repair rounds, time, warning, violations and failure, for the cost of a plan.
 
-It refuses a requests file that `eval.mjs` would refuse, before any model call, and lists every problem (exit 2). Every request still gets a plan when a run fails: exit 1 when the model or weather service failed, 3 when a request hit a bug in our code; that plan has no stops. The design is T2.1 in [`docs/PAs/PA3/pa3-plan-after.md`](docs/PAs/PA3/pa3-plan-after.md).
+Before any model call, it refuses a requests file that `eval.mjs` would refuse, listing every problem, and an `--out` it cannot write (exit 2). Every request still gets a plan when a run fails: exit 1 when the model or weather service failed, 3 when a request hit a bug in our code; that plan has no stops. The design is T2.1 in [`docs/PAs/PA3/pa3-plan-after.md`](docs/PAs/PA3/pa3-plan-after.md).
 
 ## Working with an AI assistant
 
