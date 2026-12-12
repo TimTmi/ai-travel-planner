@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePlanStops, planStopsSchema } from './plan-stops.schema';
+import { parseSchedule, toScheduleJson } from './schedule.schema';
 import type { PlanRequest } from './types';
 
 // The stops in the eval's plan format (eval/README.md, "Plans (output)"; eval.mjs `stopProblems`),
@@ -133,6 +134,36 @@ describe('parsePlanStops: a stop after midnight is on the next date, never past 
     expect(
       schedule([stop({ date: MON, start: '00:30', end: '01:00' })], request).stops[0],
     ).toMatchObject({ date: MON, start: 30, end: 60 });
+  });
+
+  it('does not move a stop that starts at dayStart', () => {
+    const request = { ...REQUEST, dates: [SAT, SUN], dayStart: '08:00', dayEnd: '25:00' };
+    expect(
+      schedule([stop({ date: SUN, start: '08:00', end: '09:00' })], request).stops[0],
+    ).toMatchObject({ date: SUN, start: 480, end: 540 });
+  });
+
+  it('moves a stop that ends at dayStart', () => {
+    const request = { ...REQUEST, dayEnd: '26:00' };
+    expect(
+      schedule([stop({ date: SUN, start: '07:00', end: '08:00' })], request).stops[0],
+    ).toMatchObject({ date: SAT, start: 1860, end: 1920 });
+  });
+
+  it('does not move a stop that crosses dayStart, so none ends at 48:00, which our format refuses', () => {
+    const request = { ...REQUEST, dayEnd: '26:00' };
+    const stops = schedule(
+      [
+        stop({ date: SUN, start: '07:00', end: '09:00' }),
+        stop({ date: SUN, start: '07:00', end: '24:00' }),
+      ],
+      request,
+    ).stops;
+    expect(stops.map((s) => [s.date, s.start, s.end])).toEqual([
+      [SUN, 420, 540],
+      [SUN, 420, 1440],
+    ]);
+    expect(parseSchedule(toScheduleJson({ stops })).ok).toBe(true);
   });
 
   it('does not move a stop from dayStart on', () => {

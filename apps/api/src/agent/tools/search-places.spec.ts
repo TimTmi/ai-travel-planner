@@ -227,6 +227,12 @@ describe('search_places', () => {
     expect(await ids({ type: 'entertainment', date: MON, time: '09:45' }, ctx)).toEqual([]);
   });
 
+  it('reads `time` on every date of the run, not the first only', async () => {
+    const ctx = runContext({ request: { ...REQUEST, dates: [MON, SAT] } });
+    // p002 is closed on Monday, the first date, and open Saturday at 09:00.
+    expect(await ids({ type: 'museum', time: '09:00' }, ctx)).toEqual(['p002', 'p001']);
+  });
+
   it('takes 24:00 as a time, the minute after the day: what stays open past midnight', async () => {
     expect(await ids({ date: SAT, time: '24:00' })).toEqual(['p016', 'p098', 'p099', 'p053']);
   });

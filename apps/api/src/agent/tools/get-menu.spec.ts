@@ -3,6 +3,7 @@ import { fixtureCatalog } from '../../../test/helpers/fixture';
 import { errorOf, itBehavesAsATool, resultOf } from '../../../test/helpers/tool-harness';
 import { InMemoryPlaceCatalog } from '../../catalog/place-catalog';
 import type { MenuItem, Place } from '../../domain/types';
+import { toModelTool } from '../tool';
 import { getMenuTool } from './get-menu';
 
 const catalog = fixtureCatalog();
@@ -63,6 +64,13 @@ describe('get_menu', () => {
       'Unrecognized key: "placeIds"',
     );
     expect(await errorOf(tool, {})).toMatch(/^invalid arguments: place: /);
+  });
+
+  it('refuses an empty place before it runs, as the eval’s non-empty string does', async () => {
+    expect(await errorOf(tool, { place: '' })).toMatch(/^invalid arguments: place: /);
+    expect(toModelTool(tool).parameters).toMatchObject({
+      properties: { place: { type: 'string', minLength: 1 } },
+    });
   });
 
   it('refuses an unknown place and one that is not a candidate, naming it', async () => {

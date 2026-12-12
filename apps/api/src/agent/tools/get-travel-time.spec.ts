@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../../test/helpers/fixture';
 import { errorOf, itBehavesAsATool, resultOf } from '../../../test/helpers/tool-harness';
 import { InMemoryPlaceCatalog } from '../../catalog/place-catalog';
+import { toModelTool } from '../tool';
 import { getTravelTimeTool } from './get-travel-time';
 
 const catalog = fixtureCatalog();
@@ -39,6 +40,17 @@ describe('get_travel_time', () => {
     expect(await errorOf(tool, { from: ['p001'], to: 'p098' })).toMatch(
       /^invalid arguments: from: /,
     );
+  });
+
+  it('refuses an empty from or to before it runs, as the eval’s non-empty strings do', async () => {
+    expect(await errorOf(tool, { from: '', to: 'p001' })).toMatch(/^invalid arguments: from: /);
+    expect(await errorOf(tool, { from: 'p001', to: '' })).toMatch(/^invalid arguments: to: /);
+    expect(toModelTool(tool).parameters).toMatchObject({
+      properties: {
+        from: { type: 'string', minLength: 1 },
+        to: { type: 'string', minLength: 1 },
+      },
+    });
   });
 
   it('refuses an unknown place and one that is not a candidate, naming each', async () => {

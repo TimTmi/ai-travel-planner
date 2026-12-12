@@ -9,7 +9,7 @@ import {
   runContext,
 } from '../../../test/helpers/tool-harness';
 import type { MemberBudget } from '../../domain/types';
-import type { AgentTool } from '../tool';
+import { toModelTool, type AgentTool } from '../tool';
 import { getProfileTool } from './get-profile';
 
 describe('get_profile', () => {
@@ -30,6 +30,13 @@ describe('get_profile', () => {
 
   it('needs the member: the eval’s `member` is required', async () => {
     expect(await errorOf(getProfileTool, {})).toMatch(/^invalid arguments: member: /);
+  });
+
+  it('refuses an empty member before it runs, as the eval’s non-empty string does', async () => {
+    expect(await errorOf(getProfileTool, { member: '' })).toMatch(/^invalid arguments: member: /);
+    expect(toModelTool(getProfileTool).parameters).toMatchObject({
+      properties: { member: { type: 'string', minLength: 1 } },
+    });
   });
 
   it('reads the member from the caller’s request, never from anything the model names', async () => {
