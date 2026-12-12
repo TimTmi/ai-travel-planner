@@ -12,7 +12,7 @@ export const getProfileTool = defineTool({
   description:
     'One member of this run, by label (m1, m2, and so on, as the request gives them): their ' +
     'interests, and the places they have already visited. One member per call.',
-  args: z.strictObject({ member: z.string() }),
+  args: z.strictObject({ member: z.string().min(1) }),
   run: ({ member }, { request }) => {
     const found = request.members.find((m) => m.label === member);
     if (!found) {

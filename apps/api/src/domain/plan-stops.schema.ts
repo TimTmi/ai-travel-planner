@@ -64,8 +64,10 @@ export function parsePlanStops(input: unknown, request: RunOf): ParsedSchedule {
  * stopIndex is the model's). Each entry gives every member in `for` (everyone without it) the
  * item `qty` times; a member that is not in the run is an issue. A stop after midnight is on the
  * next date from 00:00 in the plan format, and on the evening's date past 24:00 in ours: a stop
- * before `dayStart` on the date after a requested date whose day ends past 24:00 moves back to
- * that evening. In the agent command the hours end by 24:00, so no stop moves.
+ * that ends by `dayStart` on the date after a requested date whose day ends past 24:00 moves back
+ * to that evening. One that crosses `dayStart` stays on its date, outside the request on either,
+ * so a moved stop never ends at 48:00, which our format refuses. In the agent command the hours
+ * end by 24:00, so no stop moves.
  */
 export function fromPlanStops(json: PlanStopsJson, request: RunOf): ParsedSchedule {
   const labels = request.members.map((m) => m.label as string);
@@ -92,7 +94,7 @@ export function fromPlanStops(json: PlanStopsJson, request: RunOf): ParsedSchedu
     const start = parseClock(s.start);
     const end = parseClock(s.end);
     const evening = addDays(s.date, -1);
-    const belongsToEvening = spills && start < dayStart && request.dates.includes(evening);
+    const belongsToEvening = spills && end <= dayStart && request.dates.includes(evening);
     return belongsToEvening
       ? { placeId: s.place, date: evening, start: start + 24 * 60, end: end + 24 * 60, items }
       : { placeId: s.place, date: s.date, start, end, items };

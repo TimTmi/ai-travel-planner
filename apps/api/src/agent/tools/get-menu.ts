@@ -20,7 +20,7 @@ export function getMenuTool(catalog: PlaceCatalog) {
       'ticket item each, "any-item" any one item each (a 0 VND item counts). Every member has at ' +
       'least one item at every stop. Use the item ids in the schedule. search_places already ' +
       'gives this with each place it lists.',
-    args: z.strictObject({ place: z.string() }),
+    args: z.strictObject({ place: z.string().min(1) }),
     run: ({ place }) => {
       const [found] = candidatesOf(catalog, [place]) as [Place];
       return { placeId: found.id, ...menuOf(catalog, found) };

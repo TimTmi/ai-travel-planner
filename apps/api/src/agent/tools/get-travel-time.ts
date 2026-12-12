@@ -16,7 +16,7 @@ export function getTravelTimeTool(catalog: PlaceCatalog) {
       'between one stop’s end and the next stop’s start must be at least the minutes from the ' +
       'first to the second. search_places already gives the minutes from the start and between ' +
       'the places it lists.',
-    args: z.strictObject({ from: z.string(), to: z.string() }),
+    args: z.strictObject({ from: z.string().min(1), to: z.string().min(1) }),
     run: ({ from, to }) => {
       candidatesOf(catalog, [from, to]);
       if (from === to) throw new ToolError('from and to are the same place: there is no leg');
