@@ -444,6 +444,45 @@ describe('the agent command: a limit, a failure or a bug still gives the request
   });
 });
 
+describe('the agent command reads the weather through each request’s forecast window', () => {
+  it('shows every reader of the run no rain past the window: get_weather, validate_plan and the stage-2 check', async () => {
+    // The test weather has 80% rain at 14:00–17:00 on 2027-01-01. With asOf 2026-12-20 that date
+    // is outside the window (asOf + 12), where the eval's rain rule does not apply.
+    const FRI = '2027-01-01';
+    const outdoor = [
+      { date: FRI, place: 'p016', start: '14:00', end: '15:00', items: [{ item: 'p016-m1' }] },
+    ];
+    const requests = requestsFile({
+      ...k01,
+      asOf: '2026-12-20',
+      dates: [FRI],
+      hours: { from: '13:00', to: '18:00' },
+    });
+    const r = await run(
+      [
+        calls(['get_weather', { date: FRI }]),
+        answer(proposal(['m1'], FRI)),
+        calls(['validate_plan', { stops: outdoor }]),
+        answer({ stops: outdoor }),
+      ],
+      { requests },
+    );
+
+    /** What the tool sent the model for the call before model call `n` (from 0). */
+    const told = (n: number): unknown => {
+      const last = r.model.requests[n]?.messages.at(-1);
+      return JSON.parse(last?.role === 'tool' ? last.content : 'null');
+    };
+    expect(told(1)).toMatchObject({
+      date: FRI,
+      rainChancePct: Array.from({ length: 24 }, () => null),
+    });
+    expect(told(3)).toEqual({ ok: true, violations: [] });
+    expect(r.exitCode).toBe(0);
+    expect(runs(r)[0]).toMatchObject({ warning: null, violations: [], failure: null });
+  });
+});
+
 describe('the agent command refuses bad input before any model call', () => {
   it('stops on an hour missing inside the forecast window, naming the file, request, date and hours', async () => {
     const requests = requestsFile(k01, {
