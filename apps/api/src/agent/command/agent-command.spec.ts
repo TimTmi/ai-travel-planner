@@ -129,13 +129,19 @@ interface Run {
 
 async function run(
   script: FakeModelEntry[],
-  opts: { requests?: string; clock?: FakeClock; data?: string } = {},
+  opts: {
+    requests?: string;
+    clock?: FakeClock;
+    data?: string;
+    out?: string;
+    makeModel?: () => ModelClient;
+  } = {},
 ): Promise<Run> {
   const model = new FakeModel(script);
-  const makeModel = vi.fn<() => ModelClient>(() => model);
+  const makeModel = vi.fn<() => ModelClient>(opts.makeModel ?? (() => model));
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const out = join(dir, 'out');
+  const out = opts.out ?? join(dir, 'out');
   const deps: AgentCommandDeps = {
     model: makeModel,
     clock: opts.clock ?? new FakeClock(),
@@ -430,6 +436,30 @@ describe('the agent command: a limit, a failure or a bug still gives the request
     expect(r.stderr.some((l) => l.includes('k01') && l.includes('boom'))).toBe(true);
   });
 
+  it('keeps stage 1’s calls, time and tokens for a bug in stage 2, and counts the calls it logs', async () => {
+    const r = await run(
+      [
+        calls(['get_profile', { member: 'm1' }]),
+        answer(proposal(['m1'], THU)),
+        calls(['search_places', {}]),
+        () => {
+          throw new Error('boom');
+        },
+      ],
+      { requests: requestsFile(k01) },
+    );
+
+    expect(r.exitCode).toBe(3);
+    // Stage 2's own calls are lost with its run (AI-LOG, T2.1 review): the log and the count agree.
+    expect(toolLog(r).map((l) => [l.seq, l.tool])).toEqual([[1, 'get_profile']]);
+    expect(plans(r)[0]).toMatchObject({ stops: [], perPersonCost: { me: 0 }, toolCalls: 1 });
+    expect(runs(r)[0]).toMatchObject({
+      inputTokens: 300,
+      outputTokens: 30,
+      failure: { stage: 'build', kind: 'bug' },
+    });
+  });
+
   it('exits 3 over 1 when one request hits a bug and another fails', async () => {
     const r = await run([
       () => {
@@ -552,6 +582,30 @@ describe('the agent command refuses bad input before any model call', () => {
     expect(again.makeModel).not.toHaveBeenCalled();
     expect(again.stderr).toContainEqual(expect.stringMatching(/plans\.jsonl/));
     expect(readFileSync(join(first.out, 'plans.jsonl'), 'utf8')).toBe(before);
+  });
+
+  it('refuses an output folder that is a file, or lies under one, and never calls the model', async () => {
+    const file = join(dir, 'a-file');
+    writeFileSync(file, 'ours');
+    for (const out of [file, join(file, 'out')]) {
+      const r = await run([], { requests: requestsFile(k01), out });
+      expect(r.exitCode).toBe(2);
+      expect(r.model.requests).toHaveLength(0);
+      expect(r.stderr.join('\n')).toContain(out);
+    }
+    expect(readFileSync(file, 'utf8')).toBe('ours');
+  });
+
+  it('exits 2 and writes nothing when the model client cannot start (no key)', async () => {
+    const r = await run([], {
+      requests: requestsFile(k01),
+      makeModel: () => {
+        throw new Error('FIREWORKS_API_KEY is not set');
+      },
+    });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.join('\n')).toMatch(/FIREWORKS_API_KEY/);
+    expect(existsSync(r.out)).toBe(false);
   });
 
   it('refuses a data folder or a requests file that is not there', async () => {
