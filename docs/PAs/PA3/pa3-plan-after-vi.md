@@ -30,7 +30,7 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T2.2 · Request của riêng ta                                                   | B      | ✅ PR #53 (`own-eval/`, 10 requests)                         |
 | T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ✅ `runs/2026-12-12-dev`, `-own`: PASS, PA3.md               |
 | T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                                           |
-| T2.5 · Chi phí một plan, kèm phép tính                                        | A      | ⬜                                                           |
+| T2.5 · Chi phí một plan, kèm phép tính                                        | A      | ✅ $0.0148 một plan (lần chạy dev), README.md                |
 | I1 · Từ đầu đến cuối trên deployment                                          | cả hai | ✅ PASS (PR #55 `/api/open-meteo`, E2E 2 tài khoản, 0 key)   |
 | I2 · Tự chạy checklist của người chấm                                         | cả hai | ⬜                                                           |
 | I3 · Tài khoản test và group mẫu                                              | B      | ✅ 4 tài khoản, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |

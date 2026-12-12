@@ -30,7 +30,7 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T2.2 · Our own requests                                         | B     | ✅ PR #53 (`own-eval/`, 10 requests)                        |
 | T2.3 · Committed run + `eval.mjs` report                        | A     | ✅ `runs/2026-12-12-dev`, `-own`: PASS, PA3.md              |
 | T2.4 · Fix what the eval finds                                  | both  | ⬜                                                          |
-| T2.5 · Cost of one plan, with the arithmetic                    | A     | ⬜                                                          |
+| T2.5 · Cost of one plan, with the arithmetic                    | A     | ✅ $0.0148 a plan (dev run), README.md                      |
 | I1 · End to end on the deployment                               | both  | ✅ PASS (PR #55 `/api/open-meteo`, 2-account E2E, 0 key)    |
 | I2 · Marker's checklist, run by us                              | both  | ⬜                                                          |
 | I3 · Test accounts and seed group                               | B     | ✅ 4 accounts, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
