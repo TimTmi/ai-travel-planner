@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
@@ -18,6 +19,27 @@ import { WeatherError, type WeatherSource } from './weather-source';
 export const OPEN_METEO_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=10.78&longitude=106.7' +
   '&hourly=precipitation_probability&timezone=Asia%2FHo_Chi_Minh&forecast_days=7';
+
+/**
+ * The URL the live source fetches: OPEN_METEO_URL when set, else Open-Meteo's own. Set it to a
+ * relay that answers with Open-Meteo's answer to OPEN_METEO_URL unchanged, for a host whose shared
+ * address Open-Meteo rate limits (Render's free plan: HTTP 429). Throws, without quoting the value,
+ * unless it is an absolute https: URL, so a wrong value stops the API from starting.
+ */
+export function resolveOpenMeteoUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env['OPEN_METEO_URL']?.trim();
+  if (!configured) return OPEN_METEO_URL;
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error('OPEN_METEO_URL is not an absolute URL. See .env.example.');
+  }
+  if (url.protocol !== 'https:') {
+    throw new Error('OPEN_METEO_URL must be an https: URL. See .env.example.');
+  }
+  return url.href;
+}
 
 /** How long one answer is used: the agent's reads, the tools' and Save's in that hour share it. */
 const FORECAST_TTL_MS = 60 * 60 * 1000;
@@ -72,28 +94,57 @@ export function parseOpenMeteoHourly(json: unknown): HourlyWeather[] {
   return rows;
 }
 
+/** A system error code such as ENOTFOUND: capitals, digits and underscores only, never a message. */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * What a failed fetch is logged as: the WeatherError's message, which never quotes the answer, and
+ * the first error code in its causes (fetch's TypeError wraps the socket's error), if any.
+ */
+function describeFailure(error: WeatherError): string {
+  let cause: unknown = error.cause;
+  for (let depth = 0; depth < 5 && cause instanceof Error; depth++) {
+    const { code } = cause as { code?: unknown };
+    if (typeof code === 'string' && ERROR_CODE.test(code)) return `${error.message} (${code})`;
+    cause = cause.cause;
+  }
+  return error.message;
+}
+
 /**
  * The live forecast, for the deployment. One answer serves every read for an hour, across runs,
  * and only on the Vietnam date it came; a fetch on its way is shared, and a failed one is never
  * kept, so the next read fetches again. An old answer is never used once its hour or its day is
- * over, even if a new fetch fails. Tests pass a fake fetch, a FakeClock and a fixed date, so no
- * test reaches Open-Meteo.
+ * over, even if a new fetch fails. Each failed fetch is warned once, to the server's log only: the
+ * 503 a caller gets does not say why. Tests pass a fake fetch, a FakeClock, a fixed date and their
+ * own warn, so no test reaches Open-Meteo.
  */
 export class OpenMeteoWeatherSource implements WeatherSource {
+  readonly #url: string;
   readonly #fetch: Fetch;
   readonly #clock: RunClock;
   readonly #today: () => string;
+  readonly #warn: (message: string) => void;
   #cached: { at: number; day: string; rows: HourlyWeather[] } | undefined;
   #pending: Promise<HourlyWeather[]> | undefined;
 
   /**
-   * `clock` times the hour and the fetch's timeout (monotonic); `today` is Vietnam's date now, since
+   * `url` is where the forecast is fetched from (resolveOpenMeteoUrl). `clock` times the hour and the fetch's timeout (monotonic); `today` is Vietnam's date now, since
    * an answer starts at 00:00 of the day it came and lacks today + 6 once that day is over.
+   * `warn` logs why a fetch failed.
    */
-  constructor(options: { fetch: Fetch; clock: RunClock; today: () => string }) {
+  constructor(options: {
+    url: string;
+    fetch: Fetch;
+    clock: RunClock;
+    today: () => string;
+    warn: (message: string) => void;
+  }) {
+    this.#url = options.url;
     this.#fetch = options.fetch;
     this.#clock = options.clock;
     this.#today = options.today;
+    this.#warn = options.warn;
   }
 
   /** `signal` ends only this caller's wait: the shared fetch goes on, and its answer is kept. */
@@ -136,6 +187,11 @@ export class OpenMeteoWeatherSource implements WeatherSource {
           this.#cached = { at: this.#clock.now(), day: this.#today(), rows };
           return rows;
         })
+        .catch((error: unknown) => {
+          // Once per fetch, however many reads share it.
+          if (error instanceof WeatherError) this.#warn(describeFailure(error));
+          throw error;
+        })
         .finally(() => {
           cancelTimer();
           this.#pending = undefined;
@@ -149,7 +205,7 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     let response: Response;
     let text: string;
     try {
-      response = await this.#fetch(OPEN_METEO_URL, { signal });
+      response = await this.#fetch(this.#url, { signal });
       // Reading the body is part of the call: the timeout can cut it too.
       text = await response.text();
     } catch (error) {
@@ -179,13 +235,16 @@ export class OpenMeteoWeatherSource implements WeatherSource {
 }
 
 /**
- * The source the app uses: the global fetch, looked up on each call, the system clock, and
- * Vietnam's date from the wall clock.
+ * The source the app uses: the URL from the environment, the global fetch, looked up on each call,
+ * the system clock, Vietnam's date from the wall clock, and Nest's logger.
  */
 export function openMeteoWeatherSource(): OpenMeteoWeatherSource {
+  const logger = new Logger(OpenMeteoWeatherSource.name);
   return new OpenMeteoWeatherSource({
+    url: resolveOpenMeteoUrl(),
     fetch: (url, init) => fetch(url, init),
     clock: systemClock,
     today: () => vietnamDate(Date.now()),
+    warn: (message) => logger.warn(message),
   });
 }
