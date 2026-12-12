@@ -98,6 +98,21 @@ Rules the code enforces (fixed for every team by section 3 of the class brief):
 - Limits per plan: 2 repair rounds, 12 tool calls, 90 seconds.
 - API keys stay in the backend and never reach the browser. The only key in `apps/web` is Supabase's publishable key, which is public by design. Only places and interests go to the model, never names or email addresses.
 
+## The agent on the eval kit
+
+```bash
+pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<date>-dev
+node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl \
+  --plans runs/<date>-dev/plans.jsonl --tools runs/<date>-dev/tool-log.jsonl
+```
+
+`pnpm agent` builds `apps/api` and runs every request of a file in the eval kit's request format ([`eval/README.md`](eval/README.md)) through the same agent, tools, validator and limits as the API, one request after another. It reads the places and the weather from the `--data` folder, never the live forecast, and it calls the real model, so it needs `FIREWORKS_API_KEY` in `.env`. Paths are from the repository root, and all three options are required. It writes three files to `--out`, which must not hold them already, each with one line per request:
+
+- `plans.jsonl` and `tool-log.jsonl`, in the kit's formats, for `eval.mjs`;
+- `runs.jsonl`, each run's tokens, repair rounds, time, warning, violations and failure, for the cost of a plan.
+
+It refuses a requests file that `eval.mjs` would refuse, before any model call, and lists every problem (exit 2). Every request still gets a plan when a run fails: exit 1 when the model or weather service failed, 3 when a request hit a bug in our code; that plan has no stops. The design is T2.1 in [`docs/PAs/PA3/pa3-plan-after.md`](docs/PAs/PA3/pa3-plan-after.md).
+
 ## Working with an AI assistant
 
 The rules our coding assistants follow, including the allowed / ask-first / never permissions, live in [`AGENTS.md`](AGENTS.md) (imported by [`CLAUDE.md`](CLAUDE.md) and enforced for Claude Code in [`.claude/settings.json`](.claude/settings.json)). What the assistants did, and what we changed or rejected, is logged in [`AI-LOG.md`](AI-LOG.md).
