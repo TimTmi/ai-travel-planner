@@ -235,8 +235,9 @@ export function checkPins(
  * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A date
  * of the request with no stop (the eval's EMPTY_DAY), or a stop outside the dates and hours asked
  * for, sends the agent into a repair round: validate() alone accepts both. A draft with no stop at
- * all is one no-stops, whatever the number of dates. A stop past midnight is written on the day it
- * belongs to ("25:00"), so every stop is compared with the same dayStart–dayEnd.
+ * all is one no-stops per date, so it never counts as fewer violations than a draft that fills some
+ * dates (the loop keeps the fewest). A stop past midnight is written on the day it belongs to
+ * ("25:00"), so every stop is compared with the same dayStart–dayEnd.
  *
  * A date has a stop when a stop on it starts before 24:00. A stop from 24:00 is the evening's
  * here, but the eval reads it on the next date (the CLI moves it there), so it fills neither:
@@ -246,9 +247,6 @@ export function checkRequest(
   schedule: Schedule,
   request: Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd'>,
 ): Violation[] {
-  if (schedule.stops.length === 0) {
-    return [{ rule: 'no-stops', detail: 'the schedule has no stop' }];
-  }
   const filled = new Set(
     schedule.stops.filter((stop) => stop.start < DAY).map((stop) => stop.date),
   );
