@@ -1,0 +1,35 @@
+AI Travel Planner eval · data /home/tmi/projects/awad/ai-travel-planner/repo/.cache/own-eval-data · AI Travel Planner shared data (product owners)
+requests /home/tmi/projects/awad/ai-travel-planner/repo/own-eval/requests.jsonl · plans /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-12-own/plans.jsonl · tool log /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-12-own/tool-log.jsonl · cap reading: lowest
+
+10 requests, 10 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  o01              9     7   46.105          0  m1 148,000, m2 148,000, m3 143,000, m4 148,000
+  o02              7     7   20.825          0  m1 245,000, m2 245,000
+  o03              4     6   30.419          0  m1 105,000, m2 105,000, m3 105,000
+  o04              7    11   44.827          0  me 153,000
+  o05              5     8   20.131          0  me 62,000
+  o06              3     8   21.003          0  m1 248,000, m2 248,000, m3 248,000
+  o07              3     6   17.952          0  me 140,000
+  o08              5     9   50.949          0  m1 57,000, m2 65,000, m3 60,000
+  o09              3     9   19.217          0  m1 215,000, m2 215,000
+  o10             13    10   32.308          0  m1 365,000, m2 365,000, m3 365,000
+
+Violations (0)
+
+Tool calls with the wrong structure (0 of 81)
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             0                  ok    (target = 0)
+  tool calls with correct structure    100.0% (81/81)     ok    (target >= 80.0%)
+  time for one plan, p90               46.105 s           ok    (target < 60 s)
+  slowest plan                         50.949 s           ok    (target <= 90 s)
+  most tool calls in a plan            11                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+PASS
