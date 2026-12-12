@@ -57,7 +57,7 @@ type Checked = { ok: true; request: KitRequest } | { ok: false; problem: string;
 export function parseKitRequests(
   text: string,
   file: string,
-  catalog: Pick<PlaceCatalog, 'travelMinutes'>,
+  catalog: Pick<PlaceCatalog, 'isTravelNode'>,
 ): { requests: KitRequest[]; problems: string[] } {
   const requests: KitRequest[] = [];
   const problems: string[] = [];
@@ -88,7 +88,7 @@ function checkLine(
   raw: string,
   line: number,
   seen: ReadonlyMap<string, number>,
-  catalog: Pick<PlaceCatalog, 'travelMinutes'>,
+  catalog: Pick<PlaceCatalog, 'isTravelNode'>,
 ): Checked {
   let r: unknown;
   try {
@@ -123,7 +123,7 @@ function checkLine(
     );
   }
   const start = o.startingPoint;
-  if (typeof start !== 'string' || catalog.travelMinutes(start, start) === undefined) {
+  if (typeof start !== 'string' || !catalog.isTravelNode(start)) {
     return fail(`"startingPoint" ${JSON.stringify(start)} is not a node of the travel matrix`);
   }
 
