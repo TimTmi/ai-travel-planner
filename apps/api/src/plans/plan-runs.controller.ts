@@ -1,0 +1,109 @@
+import { Controller, Get, HttpCode, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { SupabaseAuthGuard, type AuthenticatedUser } from '../auth/supabase-auth.guard';
+import { isUuid } from '../groups/spending-cap.service';
+import { readJsonBody, type JsonBodyRequest } from '../http/read-json-body';
+import { ProblemException } from '../problems/problem.exception';
+import {
+  PlanRunsService,
+  validateConfirmBody,
+  validateManualScheduleBody,
+  type ConfirmRunResponse,
+  type PlanDetailResponse,
+  type PlanRunProposalResponse,
+} from './plan-runs.service';
+
+function requireCallerUuid(caller: AuthenticatedUser): string {
+  const callerId = caller.id.toLowerCase();
+  if (!isUuid(callerId)) {
+    throw new ProblemException('unauthenticated', 'The access token subject is invalid.');
+  }
+  return callerId;
+}
+
+// docs/contract/plan-runs.md. Every endpoint requires Supabase Auth; JSON bodies are read via
+// readJsonBody strictly after authentication, ownership, and stage/status checks.
+@Controller('v1')
+@UseGuards(SupabaseAuthGuard)
+export class PlanRunsController {
+  constructor(private readonly planRuns: PlanRunsService) {}
+
+  @Post('groups/:groupId/plan-runs')
+  async startRun(
+    @Param('groupId') rawGroupId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+    @Req() req: JsonBodyRequest,
+  ): Promise<PlanRunProposalResponse> {
+    const callerId = requireCallerUuid(caller);
+    const groupId = rawGroupId.toLowerCase();
+
+    const isMember = await this.planRuns.verifyGroupMembership(groupId, callerId);
+    if (!isMember) {
+      throw new ProblemException('not-found', 'The requested resource was not found.');
+    }
+
+    const body = await readJsonBody(req);
+    return this.planRuns.startRun(groupId, callerId, body);
+  }
+
+  @Post('plan-runs/:runId/confirm')
+  async confirmRun(
+    @Param('runId') rawRunId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+    @Req() req: JsonBodyRequest,
+  ): Promise<ConfirmRunResponse> {
+    const callerId = requireCallerUuid(caller);
+    const run = await this.planRuns.loadRunForConfirm(rawRunId.toLowerCase(), callerId);
+
+    const body = await readJsonBody(req);
+    const candidateIds = new Set((run.proposal?.candidates ?? []).map((c) => c.placeId));
+    const { pins, removals } = validateConfirmBody(body, candidateIds);
+
+    return this.planRuns.confirmRun(run.id, callerId, pins, removals);
+  }
+
+  @Put('plans/:planId')
+  async editDraft(
+    @Param('planId') rawPlanId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+    @Req() req: JsonBodyRequest,
+  ): Promise<PlanDetailResponse> {
+    const callerId = requireCallerUuid(caller);
+    const plan = await this.planRuns.loadPlanForMutation(rawPlanId.toLowerCase(), callerId, true);
+
+    const body = await readJsonBody(req);
+    const allowedLabels = new Set<string>(plan.memberMap.map((m) => m.label));
+    const schedule = validateManualScheduleBody(body, allowedLabels);
+
+    return this.planRuns.editDraftPlan(plan, schedule);
+  }
+
+  @Post('plans/:planId/save')
+  @HttpCode(200)
+  async savePlan(
+    @Param('planId') rawPlanId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+  ): Promise<PlanDetailResponse> {
+    const callerId = requireCallerUuid(caller);
+    return this.planRuns.savePlan(rawPlanId.toLowerCase(), callerId);
+  }
+
+  @Get('groups/:groupId/plans')
+  async listPlans(
+    @Param('groupId') rawGroupId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+  ): Promise<{ plans: PlanDetailResponse[] }> {
+    const callerId = requireCallerUuid(caller);
+    const plans = await this.planRuns.listGroupPlans(rawGroupId.toLowerCase(), callerId);
+    return { plans };
+  }
+
+  @Get('plans/:planId')
+  async getPlan(
+    @Param('planId') rawPlanId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+  ): Promise<PlanDetailResponse> {
+    const callerId = requireCallerUuid(caller);
+    return this.planRuns.getPlan(rawPlanId.toLowerCase(), callerId);
+  }
+}
