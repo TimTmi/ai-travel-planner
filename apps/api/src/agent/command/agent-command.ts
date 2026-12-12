@@ -112,9 +112,16 @@ export async function runAgentCommand(
   }
 
   const out = (file: string) => join(options.outDir, file);
-  mkdirSync(options.outDir, { recursive: true });
-  // 'wx': refused if the file appeared since the check, so a run is never overwritten.
-  for (const file of Object.values(OUTPUT_FILES)) writeFileSync(out(file), '', { flag: 'wx' });
+  try {
+    mkdirSync(options.outDir, { recursive: true });
+    // 'wx': refused if the file appeared since the check, so a run is never overwritten.
+    for (const file of Object.values(OUTPUT_FILES)) writeFileSync(out(file), '', { flag: 'wx' });
+  } catch (error) {
+    // A file where the folder should be, or above it, a folder we may not write, or a run that
+    // appeared since the check: input the command cannot use, not a bug. No model call was made.
+    deps.stderr(`Cannot write the output folder ${options.outDir}: ${(error as Error).message}`);
+    return 2;
+  }
 
   const runDeps: RunDeps = {
     catalog: input.catalog,
