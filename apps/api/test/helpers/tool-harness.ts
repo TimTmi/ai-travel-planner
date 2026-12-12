@@ -3,6 +3,7 @@ import type { PlaceCatalog } from '../../src/catalog/place-catalog';
 import type { AgentSession } from '../../src/agent/agent-service';
 import { ModelAgentService } from '../../src/agent/model-agent.service';
 import { dispatchToolCall, type AgentTool, type ToolContext } from '../../src/agent/tool';
+import { holidaysOn } from '../../src/domain/holidays';
 import type { HourlyWeather, PlanRequest } from '../../src/domain/types';
 import type { ModelReply } from '../../src/model/model-client';
 import type { WeatherSource } from '../../src/weather/weather-source';
@@ -37,12 +38,16 @@ export function runContext(over: Partial<ToolContext> = {}): ToolContext {
   return { session: SESSION, request: REQUEST, pins: [], removals: [], ...over };
 }
 
-/** A weather source with these rows, returning only the dates it is asked for. */
+/**
+ * A weather source with these rows, returning only the dates it is asked for, and the committed
+ * holiday list (D9), as the live source has it.
+ */
 export function weatherSource(rows: HourlyWeather[] = []) {
   return {
     hourly: vi.fn<WeatherSource['hourly']>((dates) =>
       Promise.resolve(rows.filter((r) => dates.includes(r.date))),
     ),
+    holidays: vi.fn<WeatherSource['holidays']>(holidaysOn),
   };
 }
 

@@ -2,16 +2,17 @@ import { z } from 'zod';
 import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
 import { vietnamDate } from '../domain/clock';
+import { holidaysOn, type PublicHoliday } from '../domain/holidays';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
 import { WeatherError, type WeatherSource } from './weather-source';
 
-// Open-Meteo's hourly answer (https://open-meteo.com/en/docs), read by both weather sources: the
-// live one reads the service's reply, the file one a file in the same shape. Only the fields used
-// here are checked; anything else in the answer is ignored.
+// Open-Meteo's hourly answer (https://open-meteo.com/en/docs), read by the live weather source of
+// the deployment. Only the fields used here are checked; anything else in the answer is ignored.
+// The data folder's weather.json is in the eval kit's format instead (file-weather-source.ts).
 
 /**
- * Hourly chance of rain for Ho Chi Minh City (the fixture's point), in Vietnam time, from 00:00
+ * Hourly chance of rain for central Ho Chi Minh City (10.78, 106.7), in Vietnam time, from 00:00
  * today for 7 days (168 hours). No `past_days`, and no key: Open-Meteo's free API needs none.
  */
 export const OPEN_METEO_URL =
@@ -33,33 +34,20 @@ const VIETNAM_OFFSET_SECONDS = 7 * 3600;
  */
 const HOUR_TIME = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):00$/;
 
-const wireAnswer = z
-  .object({
-    utc_offset_seconds: z.number().optional(),
-    timezone: z.string().optional(),
-    hourly: z
-      .object({
-        time: z.array(z.string().regex(HOUR_TIME)),
-        // null is an hour with no forecast: unknown, never 0%.
-        precipitation_probability: z.array(z.number().min(0).max(100).nullable()),
-      })
-      .refine((h) => h.time.length === h.precipitation_probability.length, {
-        path: ['precipitation_probability'],
-        message: 'must have one value per time',
-      }),
-  })
-  .superRefine((answer, ctx) => {
-    // Provisional until the kit's weather format is known (T1.6). The docs call `timezone` the
-    // "resolved" zone, so the offset decides when the answer has one; a file without it (our
-    // fixture) must name Vietnam's zone.
-    if (answer.utc_offset_seconds !== undefined) {
-      if (answer.utc_offset_seconds !== VIETNAM_OFFSET_SECONDS) {
-        ctx.addIssue({ code: 'custom', path: ['utc_offset_seconds'], message: 'not UTC+7' });
-      }
-    } else if (answer.timezone !== 'Asia/Ho_Chi_Minh') {
-      ctx.addIssue({ code: 'custom', path: ['timezone'], message: 'not Asia/Ho_Chi_Minh' });
-    }
-  });
+const wireAnswer = z.object({
+  // The docs call `timezone` the "resolved" zone, so the offset is what decides the hours' zone.
+  utc_offset_seconds: z.literal(VIETNAM_OFFSET_SECONDS, { error: 'not UTC+7' }),
+  hourly: z
+    .object({
+      time: z.array(z.string().regex(HOUR_TIME)),
+      // null is an hour with no forecast: unknown, never 0%.
+      precipitation_probability: z.array(z.number().min(0).max(100).nullable()),
+    })
+    .refine((h) => h.time.length === h.precipitation_probability.length, {
+      path: ['precipitation_probability'],
+      message: 'must have one value per time',
+    }),
+});
 
 /**
  * The rows of an Open-Meteo hourly answer, in its order, one per hour with a forecast. Times are
@@ -119,6 +107,11 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     }
     const wanted = new Set(dates);
     return rows.filter((row) => wanted.has(row.date));
+  }
+
+  /** The committed list (D9): Open-Meteo knows no holidays. */
+  holidays(dates: readonly string[]): PublicHoliday[] {
+    return holidaysOn(dates);
   }
 
   /** Today's answer of the last hour, the fetch on its way, or a new fetch. */

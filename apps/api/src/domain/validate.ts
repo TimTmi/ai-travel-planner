@@ -11,6 +11,7 @@ import {
   type Place,
   type PlanRequest,
   type Schedule,
+  type StartPoint,
   type Stop,
   type Violation,
   type Weekday,
@@ -35,15 +36,22 @@ export interface ValidationContext {
    */
   capsVnd: readonly (number | null)[];
   groupTotalVnd: number;
-  catalog: Pick<PlaceCatalog, 'get' | 'item' | 'menu' | 'travelMinutes'>;
+  catalog: Pick<PlaceCatalog, 'get' | 'item' | 'menu' | 'travelMinutes' | 'isCandidate'>;
   /**
    * Chance of rain by hour, from the weather source (A7). Only hours with a row are checked, so the
-   * source's range is the forecast window: Open-Meteo's 7 days live, the data folder's file in the CLI.
+   * rows given are the forecast window: Open-Meteo's 7 days live; in the CLI, the data folder's
+   * file cut to the window of the request's `asOf` (T1.10).
    */
   weather: readonly HourlyWeather[];
+  /**
+   * Where each date starts, at `dayStart` (D8): the run's request. From a place id, rule 3 checks
+   * the leg to the first stop of each date; from a point, the matrix has no time, so it does not.
+   */
+  start: StartPoint;
+  dayStart: string;
 }
 
-/** Every violation of the six rules and the label check, in a fixed order (see `byOrder`). */
+/** Every violation of the eight rules and the label check, in a fixed order (see `byOrder`). */
 export function validate(schedule: Schedule, ctx: ValidationContext): Violation[] {
   const labels = new Set<string>(ctx.labels);
   const places = schedule.stops.map((stop) => ctx.catalog.get(stop.placeId));
@@ -68,6 +76,15 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
     if (!place) {
       violations.push({ rule: 'unknown-place', stopIndex, detail: `no place ${stop.placeId}` });
       return;
+    }
+    // Rule 8 (the eval's PLACE_NOT_CANDIDATE). The stop's other rules still run, as the eval still
+    // checks CLOSED and RAIN there: p901 (no opening period) is closed too, p902 (no menu) no-item.
+    if (!ctx.catalog.isCandidate(place)) {
+      violations.push({
+        rule: 'not-candidate',
+        stopIndex,
+        detail: `${place.id} is not a candidate: no opening period or no menu item`,
+      });
     }
     for (const member of ctx.labels) {
       for (const itemId of stop.items[member] ?? []) {
@@ -99,44 +116,56 @@ export function validate(schedule: Schedule, ctx: ValidationContext): Violation[
       }
     }
 
-    // Rule 6.
+    // Rules 6 and 7, from each member's items that are the place's own (an unknown item counts for
+    // neither). Rule 6 applies only at a ticketed place: entryNeeded alone says "any-item" at a free
+    // place too, which is rule 7's ask, not rule 6's. A member with no item at a ticketed place
+    // breaks both, one violation each.
     const need = entryNeeded(place, ctx.catalog.menu(place.id));
-    if (need !== 'none') {
-      for (const member of ctx.labels) {
-        const hasEntry = (stop.items[member] ?? []).some((itemId) => {
-          const item = stopItem(ctx.catalog, stop, itemId);
-          return item !== undefined && (need === 'any-item' || item.kind === 'ticket');
+    for (const member of ctx.labels) {
+      const items = (stop.items[member] ?? []).flatMap(
+        (itemId) => stopItem(ctx.catalog, stop, itemId) ?? [],
+      );
+      const hasEntry = items.some((item) => need === 'any-item' || item.kind === 'ticket');
+      if (place.ticketPriceVnd > 0 && !hasEntry) {
+        violations.push({
+          rule: 'missing-ticket',
+          stopIndex,
+          member,
+          detail: `${member} has no ticket for ${place.id}`,
         });
-        if (!hasEntry) {
-          violations.push({
-            rule: 'missing-ticket',
-            stopIndex,
-            member,
-            detail: `${member} has no ticket for ${place.id}`,
-          });
-        }
+      }
+      if (items.length === 0) {
+        violations.push({
+          rule: 'no-item',
+          stopIndex,
+          member,
+          detail: `${member} has no item at ${place.id}`,
+        });
       }
     }
   });
 
-  violations.push(...travelViolations(schedule, places, ctx.catalog));
+  violations.push(...travelViolations(schedule, places, ctx));
   violations.push(...spendingViolations(schedule, ctx));
   return violations.sort(byOrder);
 }
 
 /**
- * Rule 6: what each member needs at a stop of this place. `ticket`: one ticket item (the place has
- * a ticket price and sells ticket items); `any-item`: any item (a ticket price, but no ticket item,
- * like the workshops p059–p062); `none`: nothing (no ticket price, even if it sells ticket items).
- * get_menu tells the model the same, so the tool and the rule cannot disagree.
+ * What each member needs at a stop of this place, rules 6 and 7 together. `ticket`: one ticket
+ * item, which meets both (the place has a ticket price and sells ticket items). `any-item`: any one
+ * item of the place, a 0 VND free entry included: rule 7 at every place, and rule 6 too at a
+ * ticketed place that sells no ticket item, like the workshops p059–p062. A free place is
+ * `any-item` even if it sells ticket items, so this alone does not say whether rule 6 applies:
+ * rule 6 checks the ticket price itself. get_menu tells the model the same, so the tool and the
+ * rules cannot disagree.
  */
-export type EntryNeed = 'ticket' | 'any-item' | 'none';
+export type EntryNeed = 'ticket' | 'any-item';
 
 export function entryNeeded(
   place: Pick<Place, 'ticketPriceVnd'>,
   menu: readonly Pick<MenuItem, 'kind'>[],
 ): EntryNeed {
-  if (place.ticketPriceVnd <= 0) return 'none';
+  if (place.ticketPriceVnd <= 0) return 'any-item';
   return menu.some((item) => item.kind === 'ticket') ? 'ticket' : 'any-item';
 }
 
@@ -165,6 +194,8 @@ export function draftViolations(
       groupTotalVnd: request.groupTotalVnd,
       catalog,
       weather,
+      start: request.start,
+      dayStart: request.dayStart,
     }),
     ...checkPins(schedule, pins, removals),
     ...checkRequest(schedule, request),
@@ -201,22 +232,30 @@ export function checkPins(
 }
 
 /**
- * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A draft
- * with no stop, or a stop outside the dates and hours asked for, sends the agent into a repair
- * round: validate() alone accepts both. A stop past midnight is written on the day it belongs to
+ * The request check, on agent drafts only (never PUT or Save: the user may edit by hand). A date
+ * of the request with no stop (the eval's EMPTY_DAY), or a stop outside the dates and hours asked
+ * for, sends the agent into a repair round: validate() alone accepts both. A draft with no stop at
+ * all is one no-stops per date, so it never counts as fewer violations than a draft that fills some
+ * dates (the loop keeps the fewest). A stop past midnight is written on the day it belongs to
  * ("25:00"), so every stop is compared with the same dayStart–dayEnd.
+ *
+ * A date has a stop when a stop on it starts before 24:00. A stop from 24:00 is the evening's
+ * here, but the eval reads it on the next date (the CLI moves it there), so it fills neither:
+ * never looser than the eval, and one evening's late stop never stands in for the next day.
  */
 export function checkRequest(
   schedule: Schedule,
   request: Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd'>,
 ): Violation[] {
-  if (schedule.stops.length === 0) {
-    return [{ rule: 'no-stops', detail: 'the schedule has no stop' }];
-  }
+  const filled = new Set(
+    schedule.stops.filter((stop) => stop.start < DAY).map((stop) => stop.date),
+  );
+  const violations: Violation[] = request.dates
+    .filter((date) => !filled.has(date))
+    .map((date) => ({ rule: 'no-stops', detail: `no stop on ${date} before 24:00` }));
   const dates = new Set(request.dates);
   const dayStart = parseClock(request.dayStart);
   const dayEnd = parseClock(request.dayEnd);
-  const violations: Violation[] = [];
   schedule.stops.forEach((stop, stopIndex) => {
     let detail: string | undefined;
     if (!dates.has(stop.date)) {
@@ -266,13 +305,21 @@ function span(from: number, to: number): string {
 /**
  * Rule 3. Stops in time order (date and start, ties in schedule order), each against the one
  * before: the gap must fit the motorbike time, by direction. A leg that touches an unknown place
- * is not checked (rule 1 reports it), and neither is the leg from the start point (D8).
+ * is not checked (rule 1 reports it).
+ *
+ * Each date also starts at a place-id start at dayStart, as the eval's TRAVEL_TIME: the first stop
+ * of each date (its earliest) is checked from the start, unless it starts before dayStart
+ * (outside-request) or its place is unknown. A lat/lon start has no matrix time: not checked (D8).
+ * The chain above also links one date's last stop to the next date's first, which the eval does
+ * not; after a stop past 24:00, that is the leg the eval checks once the CLI moves the stop to the
+ * next date.
  */
 function travelViolations(
   schedule: Schedule,
   places: readonly (Place | undefined)[],
-  catalog: Pick<PlaceCatalog, 'travelMinutes'>,
+  ctx: Pick<ValidationContext, 'catalog' | 'start' | 'dayStart'>,
 ): Violation[] {
+  const { catalog } = ctx;
   const timed = schedule.stops
     .map((stop, stopIndex) => {
       const day = dayNumber(stop.date) * DAY;
@@ -294,6 +341,25 @@ function travelViolations(
     else if (gap < 0) detail = `${b} starts ${-gap} min before ${a} ends`;
     else if (gap < needed) detail = `${a} to ${b} takes ${needed} min, the gap is ${gap} min`;
     if (detail) violations.push({ rule: 'travel-time', stopIndex: next.stopIndex, detail });
+  }
+
+  if ('placeId' in ctx.start) {
+    const from = ctx.start.placeId;
+    const dayStart = parseClock(ctx.dayStart);
+    const firsts = new Map<string, (typeof timed)[number]>();
+    for (const t of timed) if (!firsts.has(t.stop.date)) firsts.set(t.stop.date, t);
+    for (const { stop, stopIndex } of firsts.values()) {
+      if (!places[stopIndex] || stop.start < dayStart) continue;
+      const gap = stop.start - dayStart;
+      const needed = catalog.travelMinutes(from, stop.placeId);
+      let detail: string | undefined;
+      if (needed === undefined) {
+        detail = `no travel time known from the start ${from} to ${stop.placeId}`;
+      } else if (gap < needed) {
+        detail = `the start ${from} to ${stop.placeId} takes ${needed} min, the gap from ${formatClock(dayStart)} is ${gap} min`;
+      }
+      if (detail) violations.push({ rule: 'travel-time', stopIndex, detail });
+    }
   }
   return violations;
 }

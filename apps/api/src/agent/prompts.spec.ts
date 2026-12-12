@@ -25,7 +25,7 @@ import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 
 const TOOL_NAMES = agentTools({
   catalog: fixtureCatalog(),
-  weather: { hourly: () => Promise.resolve([]) },
+  weather: { hourly: () => Promise.resolve([]), holidays: () => [] },
 }).map((t) => t.name);
 
 /** The one line of the prompt that is a JSON object: the shape of the answer it shows. */
@@ -109,6 +109,11 @@ describe('BUILD_SYSTEM', () => {
     expect(BUILD_SYSTEM.split('\n')).toEqual(
       expect.arrayContaining([TOOLS_ONLY, NO_MONEY, REGULAR_TICKET]),
     );
+  });
+
+  it('asks for an item for every member at every stop, never that items are optional (rule 7)', () => {
+    expect(BUILD_SYSTEM).toMatch(/every member has at least\s+one item at every stop/);
+    expect(BUILD_SYSTEM).not.toMatch(/"none"|up to the members/);
   });
 
   it('names only tools that exist, the ones a schedule needs among them', () => {

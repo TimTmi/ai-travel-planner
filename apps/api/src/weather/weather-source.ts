@@ -1,12 +1,18 @@
+import type { PublicHoliday } from '../domain/holidays';
 import type { HourlyWeather } from '../domain/types';
 
-// Where the chance of rain comes from (A7): Open-Meteo for the deployment, a file for tests and
-// the agent command. The agent reads it to validate stage 2's drafts (rule 5), and Save needs it
-// too. Only hours with a row are checked, so the source's range is the forecast window.
+// Where the chance of rain and the public holidays come from (A7, T1.6): Open-Meteo and the
+// committed holiday list (D9) for the deployment, the data folder's weather.json for tests and the
+// agent command. The agent reads the rain to validate stage 2's drafts (rule 5), and Save needs it
+// too. Only hours with a row are checked, so the rows given are the forecast window: Open-Meteo
+// gives 7 days; the data folder's file may hold more, and the agent command keeps only the window
+// of each request's `asOf` (T1.10).
 
 export interface WeatherSource {
   /** Every hourly row the source has for these dates. `signal` is the agent's run deadline. */
   hourly(dates: readonly string[], signal: AbortSignal): Promise<HourlyWeather[]>;
+  /** The public holidays among these dates, in date order. They never change opening hours. */
+  holidays(dates: readonly string[]): PublicHoliday[];
 }
 
 export const WEATHER_SOURCE = Symbol('WeatherSource');
