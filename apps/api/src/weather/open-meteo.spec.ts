@@ -156,13 +156,13 @@ interface Sent {
   init: RequestInit;
 }
 
-/** A live source on a FakeClock whose fetch answers with `respond`, and every request it sent. */
 /**
- * A live source on a FakeClock whose fetch answers with `respond`, and every request it sent.
- * Vietnam's date stays 2026-12-25 until a test calls setToday().
+ * A live source on a FakeClock whose fetch answers with `respond`, every request it sent, and every
+ * warning it logged. Vietnam's date stays 2026-12-25 until a test calls setToday().
  */
 function liveSource(respond: (init: RequestInit) => Response | Promise<Response>) {
   const sent: Sent[] = [];
+  const warned: string[] = [];
   const clock = new FakeClock();
   let today = '2026-12-25';
   const source = new OpenMeteoWeatherSource({
@@ -172,11 +172,12 @@ function liveSource(respond: (init: RequestInit) => Response | Promise<Response>
     },
     clock,
     today: () => today,
+    warn: (message) => warned.push(message),
   });
   const setToday = (date: string) => {
     today = date;
   };
-  return { source, sent, clock, setToday };
+  return { source, sent, clock, setToday, warned };
 }
 
 function reply(body: unknown, status = 200): Response {
@@ -344,7 +345,7 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
       answer: (r: Response) => void;
       fail: (e: Error) => void;
     }[] = [];
-    const { source, sent, clock } = liveSource(
+    const { source, sent, clock, warned } = liveSource(
       (init) =>
         new Promise<Response>((answer, fail) => {
           calls.push({ init, answer, fail });
@@ -358,7 +359,7 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     );
     /** Lets the source reach its fetch. */
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-    return { source, sent, clock, calls, settle };
+    return { source, sent, clock, calls, settle, warned };
   }
 
   it('answers every read within the hour from one fetch, for any dates', async () => {
@@ -599,5 +600,75 @@ describe('OpenMeteoWeatherSource’s cache: one fetch an hour, shared by every r
     calls[1]?.fail(new Error('ECONNRESET'));
     await expect(failed).rejects.toBeInstanceOf(WeatherError);
     expect(clock.pendingTimers).toBe(0);
+  });
+});
+
+describe('OpenMeteoWeatherSource’s warnings: why a fetch failed, for the server’s log only', () => {
+  const HOUR = '2027-01-01';
+
+  it('warns nothing when the fetch answers', async () => {
+    const { source, warned } = liveSource(() => reply(answer()));
+    await source.hourly([HOUR], live());
+    expect(warned).toEqual([]);
+  });
+
+  it('warns the HTTP status, never the answer’s text', async () => {
+    const { source, warned } = liveSource(() =>
+      reply({ error: true, reason: 'QUOTED-REASON' }, 429),
+    );
+    await failure(source.hourly([HOUR], live()));
+    expect(warned).toEqual(['The weather service answered HTTP 429']);
+  });
+
+  it('warns the error code of a fetch that got no answer, never its message', async () => {
+    // As undici's fetch fails: a TypeError whose cause is the socket's error.
+    const socket = Object.assign(new Error('getaddrinfo ENOTFOUND QUOTED-HOST'), {
+      code: 'ENOTFOUND',
+    });
+    const { source, warned } = liveSource(() =>
+      Promise.reject(new TypeError('fetch failed', { cause: socket })),
+    );
+    await failure(source.hourly([HOUR], live()));
+    expect(warned).toEqual(['The weather service did not answer (ENOTFOUND)']);
+  });
+
+  it('warns no code that is not one: the message alone', async () => {
+    const odd = Object.assign(new Error('down'), { code: 'see https://QUOTED-URL' });
+    const { source, warned } = liveSource(() => Promise.reject(odd));
+    await failure(source.hourly([HOUR], live()));
+    expect(warned).toEqual(['The weather service did not answer']);
+  });
+
+  it('warns an answer it could not read, naming the field only', async () => {
+    const { source, warned } = liveSource(() => reply('<html>QUOTED-PAGE</html>'));
+    await failure(source.hourly([HOUR], live()));
+    expect(warned).toEqual(['The weather service answered with something that is not JSON']);
+  });
+
+  it('warns once for a failed fetch that several reads shared', async () => {
+    const { source, warned } = liveSource(() => reply({ error: true }, 503));
+    await Promise.all([
+      failure(source.hourly([HOUR], live())),
+      failure(source.hourly([HOUR], live())),
+    ]);
+    expect(warned).toEqual(['The weather service answered HTTP 503']);
+  });
+
+  it('warns a fetch cut after 10 s', async () => {
+    const clockless = liveSource(() => new Promise<Response>(() => {}));
+    const read = clockless.source.hourly([HOUR], live());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    clockless.clock.advance(10 * 1000);
+    await failure(read);
+    expect(clockless.warned).toEqual(['The weather service did not answer within 10 s']);
+  });
+
+  it('warns nothing for a read its caller cut: the fetch goes on', async () => {
+    const controller = new AbortController();
+    const { source, warned } = liveSource(() => reply(answer()));
+    const read = source.hourly([HOUR], controller.signal);
+    controller.abort();
+    await failure(read);
+    expect(warned).toEqual([]);
   });
 });
