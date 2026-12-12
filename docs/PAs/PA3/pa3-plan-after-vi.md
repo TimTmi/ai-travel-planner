@@ -28,7 +28,7 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T1.11 · Tham số tool theo tên của eval                                        | A      | ✅ đổi theo eval (a), AI-LOG 2026-12-12                      |
 | T2.1 · Lệnh agent (CLI)                                                       | A      | ✅ `pnpm agent`, AI-LOG 2026-12-12                           |
 | T2.2 · Request của riêng ta                                                   | B      | ✅ PR #53 (`own-eval/`, 10 requests)                         |
-| T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ⬜                                                           |
+| T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ✅ `runs/2026-12-12-dev`, `-own`: PASS, PA3.md               |
 | T2.4 · Sửa những gì eval phát hiện                                            | cả hai | ⬜                                                           |
 | T2.5 · Chi phí một plan, kèm phép tính                                        | A      | ⬜                                                           |
 | I1 · Từ đầu đến cuối trên deployment                                          | cả hai | ✅ PASS (PR #55 `/api/open-meteo`, E2E 2 tài khoản, 0 key)   |

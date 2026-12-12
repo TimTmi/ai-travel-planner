@@ -1,0 +1,39 @@
+AI Travel Planner eval · data /home/tmi/projects/awad/ai-travel-planner/repo/data · AI Travel Planner shared data (product owners)
+requests /home/tmi/projects/awad/ai-travel-planner/repo/eval/dev-set/requests.jsonl · plans /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-12-dev/plans.jsonl · tool log /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-12-dev/tool-log.jsonl · cap reading: lowest
+
+12 requests, 12 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  d01              6    10   19.187          0  me 140,000
+  d02              4     6   20.179          0  me 143,000
+  d03              5    10   36.171          0  m1 175,000, m2 185,000, m3 180,000
+  d04              8     9   73.295          0  m1 120,000, m2 120,000, m3 410,000, m4 120,000
+  d05              3     7   12.036          0  me 200,000
+  d06              2     6    9.928          0  m1 33,000, m2 33,000
+  d07              6     6   15.139          0  me 90,000
+  d08              7    12   57.462          0  m1 91,000, m2 91,000, m3 91,000, m4 91,000, m5 91,000
+  d09              6    10   19.227          0  me 295,000
+  d10              6    12   31.964          0  me 320,000
+  d11              3     7   12.727          0  m1 255,000, m2 255,000
+  d12              5     5   16.858          0  me 0
+
+Violations (0)
+
+Tool calls with the wrong structure (2 of 100)
+  d08 call 9 [TOOL_STRUCTURE] validate_plan: argument "stops" has the wrong type or format: [{"date":"2026-12-20","end":"10:35","items":[{"item":"p109-m
+  d10 call 7 [TOOL_STRUCTURE] compute_cost: argument "stops" has the wrong type or format: [{"date":"2026-12-14","end":"09:30","items":[{"item":"p004-m
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             0                  ok    (target = 0)
+  tool calls with correct structure    98.0% (98/100)     ok    (target >= 80.0%)
+  time for one plan, p90               57.462 s           ok    (target < 60 s)
+  slowest plan                         73.295 s           ok    (target <= 90 s)
+  most tool calls in a plan            12                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+PASS
