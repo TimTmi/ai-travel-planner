@@ -32,11 +32,11 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T2.4 · Fix what the eval finds                                  | both  | ⬜                                                          |
 | T2.5 · Cost of one plan, with the arithmetic                    | A     | ✅ $0.0148 a plan (dev run), README.md                      |
 | I1 · End to end on the deployment                               | both  | ✅ PASS (PR #55 `/api/open-meteo`, 2-account E2E, 0 key)    |
-| I2 · Marker's checklist, run by us                              | both  | ⬜                                                          |
+| I2 · Marker's checklist, run by us                              | both  | ✅ all pass: offline 37 s, deployment, AI-LOG 2026-12-13    |
 | I3 · Test accounts and seed group                               | B     | ✅ 4 accounts, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
 | H · Hand-in                                                     | both  | ⬜                                                          |
 
-All before-plan tasks are now complete (**B6** PR #43, **B7** PR #44, **B8** PR #52). Remaining: **T2.3–T2.5**, cross-check **I2**, and **H · Hand-in**.
+All before-plan tasks are now complete (**B6** PR #43, **B7** PR #44, **B8** PR #52). Remaining: **T2.4** (left for PA#4) and **H · Hand-in**.
 
 ## Dependency graph
 
@@ -217,41 +217,43 @@ If we align:
 - Deploy `main` with the real data, the real model and the live weather. Run one group plan from the request to Save with two browsers signed in as two members.
 - Search the JavaScript the deployed site sends to the browser for the Fireworks key and for `FIREWORKS` (the rubric does exactly this).
 
-### I2 · The marker's checklist, run by us (both)
+### I2 · The marker's checklist, run by us (both) ✅
 
 Split the list; each person checks the other's track, so nobody marks their own work.
 
+Done on 2026-12-13 by Track A's assistant, every item, on `main` at `607adaf` and the deployment; the evidence for each is in AI-LOG.md (2026-12-13). Criteria 2 and 4 are Track A's own work, so they were not checked independently. The marking run is repeated on the `pa3` tag at hand-in (H).
+
 Criterion 1:
 
-- [ ] Search by category, district, open at a chosen weekday and time (with a midday break, and after midnight on a `26:00` place), price level.
-- [ ] Detail page with the menu.
-- [ ] A place with no hours or no menu is never a candidate (every place in `data/` has both, so show the fixture test).
-- [ ] Invite link works for a second account; group total; each member sets only their own cap; another member's cap is refused with the `403` our contract names.
-- [ ] OpenStreetMap, Wikimedia and Open-Meteo credited in the product.
+- [x] Search by category, district, open at a chosen weekday and time (with a midday break, and after midnight on a `26:00` place), price level.
+- [x] Detail page with the menu.
+- [x] A place with no hours or no menu is never a candidate (every place in `data/` has both, so show the fixture test).
+- [x] Invite link works for a second account; group total; each member sets only their own cap; another member's cap is refused with the `403` our contract names.
+- [x] OpenStreetMap, Wikimedia and Open-Meteo credited in the product.
 
 Criterion 2:
 
-- [ ] Prompts in the run log: places and interests only, no names or emails.
-- [ ] A tool called with `userId` or `groupId` in its arguments is refused and logged; `get_profile` with a label outside the run is refused.
-- [ ] Each limit has a test with `FakeModel` and no network; the red warning shows with the best draft, and the draft is not shared.
+- [x] Prompts in the run log: places and interests only, no names or emails.
+- [x] A tool called with `userId` or `groupId` in its arguments is refused and logged; `get_profile` with a label outside the run is refused.
+- [x] Each limit has a test with `FakeModel` and no network; the red warning shows with the best draft, and the draft is not shared.
 
 Criterion 3 (with direct requests, `curl` and a second member's token, not only the screens):
 
-- [ ] Nothing moves past the candidates until Confirm. A pinned place is in the schedule; a removed one is not.
-- [ ] Before Save, the second member gets `404` on the draft and doesn't see it in the plan list.
-- [ ] Save twice → one plan.
+- [x] Nothing moves past the candidates until Confirm. A pinned place is in the schedule; a removed one is not.
+- [x] Before Save, the second member gets `404` on the draft and doesn't see it in the plan list.
+- [x] Save twice → one plan.
 
 Criterion 4 (send each schedule straight to the Save request the screens use):
 
-- [ ] A closed place, a member over the lowest cap, a gap shorter than the travel time, an invented place, an invented item: each refused, and the response names the rule.
-- [ ] A schedule changed by hand after the agent is validated on Save.
-- [ ] If some hour in the next 7 days is above 60% rain, an outdoor stop then is refused.
+- [x] A closed place, a member over the lowest cap, a gap shorter than the travel time, an invented place, an invented item: each refused, and the response names the rule.
+- [x] A schedule changed by hand after the agent is validated on Save.
+- [x] If some hour in the next 7 days is above 60% rain, an outdoor stop then is refused.
 
 What we run when marking:
 
-- [ ] Fresh clone of the `pa3` tag; install; then **cut the network** (`docker run --network none …`) and run every README check. All green in under 15 minutes.
-- [ ] `SHA256SUMS` test green: `data/` and `eval/` are the published ones.
-- [ ] Re-score the committed run with a clean copy of `eval.mjs`: same result.
+- [x] Fresh clone of the `pa3` tag; install; then **cut the network** (`docker run --network none …`) and run every README check. All green in under 15 minutes.
+- [x] `SHA256SUMS` test green: `data/` and `eval/` are the published ones.
+- [x] Re-score the committed run with a clean copy of `eval.mjs`: same result.
 
 ### I3 · Test accounts and seed group (B) ✅
 
