@@ -20,12 +20,12 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | T1.3 · Loader từ định dạng công bố                                            | B      | → kế hoạch trước, B6                        |
 | T1.4 · Tìm kiếm và chi tiết trên dữ liệu thật                                 | B      | → kế hoạch trước, B6                        |
 | T1.5 · Cách tính chi tiêu, ma trận di chuyển, ngày lễ                         | A      | → kế hoạch trước, A2, A3, D9                |
-| T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval                   | A      | ⬜                                          |
-| T1.7 · Validator: chặng đầu của mỗi ngày                                      | A      | ⬜                                          |
-| T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng                       | A      | ⬜                                          |
-| T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên | A      | ⬜                                          |
-| T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf`                            | A      | ⬜                                          |
-| T1.11 · Tham số tool theo tên của eval                                        | A      | ⬜ quyết định trước                         |
+| T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval                   | A      | ✅ PR #46                                   |
+| T1.7 · Validator: chặng đầu của mỗi ngày                                      | A      | ✅ PR #47                                   |
+| T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng                       | A      | ✅ PR #48                                   |
+| T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên | A      | ✅ PR #49                                   |
+| T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf`                            | A      | ✅ PR #50                                   |
+| T1.11 · Tham số tool theo tên của eval                                        | A      | ✅ đổi theo eval (a), AI-LOG 2026-12-12     |
 | T2.1 · Lệnh agent (CLI)                                                       | A      | ⬜                                          |
 | T2.2 · Request của riêng ta                                                   | B      | ⬜                                          |
 | T2.3 · Commit lần chạy + báo cáo `eval.mjs`                                   | A      | ⬜                                          |
@@ -107,37 +107,37 @@ Chỉ tham số được kiểm: tool trả về gì là việc của ta (T1.11)
 
 Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong commit riêng trước**, với message trích `eval/README.md`. Đó là thay đổi quy tắc có lý do được ghi lại, không phải nới test để pass. Mỗi quy tắc Save mới hoặc thay đổi vào `docs/contract/plan-runs.md` trước, trong một commit chỉ có tài liệu (contract-first).
 
-### T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval (A)
+### T1.6 · Thời tiết từ thư mục dữ liệu, theo định dạng bộ eval (A) ✅
 
 - Định dạng của bộ eval: `{"days": {"2026-12-14": {"holiday": null, "rain": [24 giá trị, % mỗi giờ từ 00:00]}}}`, ở `<data>/weather.json`. `fileWeatherSource` của ta đọc dạng theo giờ của Open-Meteo, nên thêm một bộ đọc cho dạng này (mưa theo giờ và tên ngày lễ). CLI chỉ dùng nguồn này (tiêu chí 5: "reads weather from the data folder, not from the live forecast"). Deployment giữ Open-Meteo và danh sách ngày lễ đã commit (D9).
 - Bộ đọc nhận mọi file mà eval chấp nhận và trả về mọi ngày có trong file. Nó không biết `asOf` của request, nên cửa sổ dự báo và việc kiểm tra giờ bị thiếu thuộc T1.10.
 - Test quy tắc mưa vẫn dùng file thời tiết cố định, nên chứng minh được quy tắc dù dự báo trực tiếp nói gì.
 
-### T1.7 · Validator: chặng đầu của mỗi ngày (A)
+### T1.7 · Validator: chặng đầu của mỗi ngày (A) ✅
 
 - Mỗi ngày bắt đầu ở điểm xuất phát lúc `dayStart`: điểm dừng đầu tiên của mỗi ngày cần đủ thời gian di chuyển từ điểm xuất phát, tra theo chiều, trước khi bắt đầu. Khi điểm xuất phát là **place id**, ma trận có nó, nên kiểm (`TRAVEL_TIME` của eval). Khi điểm xuất phát là **toạ độ** (deployment, D8), vẫn không có thời gian từ chỗ đến chỗ: bỏ qua chặng đó như hiện nay. Cập nhật D8 trong kế hoạch trước và `plan-runs.md`.
 - Test: điểm dừng đầu bắt đầu quá sớm sau `dayStart`, ở mỗi ngày của lịch hai ngày; khoảng trống bằng đúng thời gian di chuyển thì qua.
 
-### T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng (A)
+### T1.8 · Validator: mỗi thành viên có món ở mọi điểm dừng (A) ✅
 
 - Mỗi thành viên trong `memberMap` có ít nhất một món ở mọi điểm dừng, kể cả vé vào cửa 0 VND (`NO_ITEM` của eval). `missing-ticket` giữ nguyên: ở chỗ có bán vé, một trong các món đó là vé. Một mã quy tắc mới, `no-item` (`plan-runs.md` mục 1, quy tắc 7 của A3 trong kế hoạch trước), áp dụng cả khi Save, vì sửa tay có thể bỏ hết món của một thành viên.
 - Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-11): một món không tồn tại, hoặc món của địa điểm khác, không được tính là món (eval tính nó và chỉ báo `ITEM_NOT_FOUND`), nên chặt hơn. Một địa điểm không tồn tại chỉ được kiểm bởi `unknown-place`, như eval bỏ qua nó. Một địa điểm không phải ứng viên vẫn được kiểm (eval bỏ qua; T1.9 từ chối nó). Thành viên không có món ở địa điểm có vé là một `missing-ticket` và một `no-item`; ở các xưởng gốm p059–p062 hai quy tắc yêu cầu như nhau, và cả hai đều được báo.
 - `entry` của `get_menu` bỏ `"none"`: là `"ticket"` khi địa điểm có giá vé và bán món vé, còn lại là `"any-item"`, kể cả địa điểm miễn phí. Prompt giai đoạn 2 nói mọi thành viên có một món ở mọi điểm dừng.
 - Test: một thành viên không có món ở một điểm tham quan miễn phí; một thành viên chỉ có đồ uống ở quán cà phê thì qua; một thành viên không có món ở địa điểm có vé bị báo cả hai quy tắc.
 
-### T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên (A)
+### T1.9 · Validator: ngày nào cũng có điểm dừng, từ chối chỗ không phải ứng viên (A) ✅
 
 - `EMPTY_DAY`: mở rộng `no-stops` cho từng ngày được yêu cầu (chỉ trên bản nháp, như `no-stops` hiện nay: người dùng có thể xoá trống một ngày bằng tay). Bản nháp của CLI đi qua nó, nên agent sẽ sửa.
 - `PLACE_NOT_CANDIDATE`: điểm dừng ở chỗ không phải ứng viên (`isCandidate`) bị từ chối, cả khi Save. Mọi chỗ trong `data/` hiện đều qua, nên test dùng p901 và p902 của fixture.
 - Những gì nó kiểm ở chỗ khác eval (AI-LOG, 2026-12-12): một ngày được lấp bởi một điểm dừng trong ngày đó bắt đầu trước 24:00; điểm dừng từ 24:00 không lấp ngày nào (eval đọc nó ở ngày hôm sau), nên chặt hơn, không bao giờ lỏng hơn. Ở chỗ không phải ứng viên, mọi quy tắc khác vẫn chạy, kể cả `no-item` (eval bỏ qua `NO_ITEM` ở đó), nên chặt hơn. Một địa điểm mà ngày nào cũng là `[]` thì ở đây là `not-candidate` và `closed`, với eval chỉ là `CLOSED`. Trong CLI, giờ của eval kết thúc muộn nhất lúc 24:00, nên điểm dừng từ 24:00 đã là `outside-request`.
 
-### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A)
+### T1.10 · Mưa chỉ trong cửa sổ dự báo tính từ `asOf` (A) ✅
 
 - Quy tắc mưa áp dụng cho các ngày từ `asOf` đến `asOf` + 6 (`asOf` là ngày 1). Thời tiết của dev set có dòng cho 21–22/12, ngoài cửa sổ của dev set (14–20/12). Giữ validator không có đồng hồ (A7): nguồn thời tiết của CLI bỏ các dòng nằm ngoài cửa sổ theo `asOf` của request. Trên deployment, `forecast_days=7` của Open-Meteo đã cho đúng cửa sổ đó.
 - Thiếu một giờ trong cửa sổ là dữ liệu sai với eval (mã thoát 2, `loadRequests`): lệnh agent cũng từ chối, trước mọi lời gọi model, ghi tên file, request, ngày và giờ đó. Phạm vi theo eval: mỗi ngày được yêu cầu nằm trong cửa sổ, từ `hours.from` đến `hours.to`.
 - Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì; hàm kiểm tra nêu một giờ bị thiếu trong cửa sổ, theo ngày và giờ, và không nêu giờ thiếu ngoài cửa sổ. Lệnh thuộc T2.1, nên việc lệnh dừng được test ở đó.
 
-### T1.11 · Tham số tool theo tên của eval (A, quyết định trước)
+### T1.11 · Tham số tool theo tên của eval (A, quyết định trước) ✅
 
 **Quyết định:** đổi bảy tool theo tham số của eval trước lần chạy commit (khuyến nghị: cổng PA#4 tính nó, và không phải chạy lại), hoặc giữ tham số của ta cho PA#3 và báo cáo trung thực điểm cấu trúc. Cách nào cũng ghi vào AI-LOG.
 
