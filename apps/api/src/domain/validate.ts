@@ -39,8 +39,9 @@ export interface ValidationContext {
   catalog: Pick<PlaceCatalog, 'get' | 'item' | 'menu' | 'travelMinutes' | 'isCandidate'>;
   /**
    * Chance of rain by hour, from the weather source (A7). Only hours with a row are checked, so the
-   * rows given are the forecast window: Open-Meteo's 7 days live; in the CLI, the data folder's
-   * file cut to the window of the request's `asOf` by `forecastWindowSource` (T1.10).
+   * rows given are the forecast window: Open-Meteo's 7 days live; in the CLI (T2.1, not built
+   * yet), the data folder's file cut to the window of the request's `asOf` by
+   * `forecastWindowSource` (T1.10).
    */
   weather: readonly HourlyWeather[];
   /**

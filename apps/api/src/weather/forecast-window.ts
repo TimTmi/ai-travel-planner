@@ -5,8 +5,8 @@ import type { WeatherSource } from './weather-source';
 /**
  * The forecast window of a request's `asOf` (T1.10, eval/README.md "The forecast window"): 7 days,
  * `asOf` as day 1, so `asOf` + 6 is the last. Past it nobody has a forecast, and the rain rule does
- * not apply. The validator has no clock (A7), so the agent command keeps rule 5 inside the window
- * by giving it only the window's rows. The deployment needs neither: Open-Meteo's
+ * not apply. The validator has no clock (A7), so the agent command (T2.1) is to keep rule 5 inside
+ * the window by giving it only the window's rows. The deployment needs neither: Open-Meteo's
  * `forecast_days=7` is this window.
  */
 const FORECAST_DAYS = 7;
@@ -20,7 +20,9 @@ export function inForecastWindow(asOf: string, date: string): boolean {
 /**
  * The agent command's weather for one request: `source`'s rows inside the window of `asOf` only,
  * so rule 5 never refuses rain past it. Holidays pass through: they are not forecast, and never
- * change opening hours.
+ * change opening hours. Every reader of the run's weather needs this same source: the agent's
+ * stage-2 check reads its `weather`, and `validate_plan` and `get_weather` the one their tools
+ * were built with (`agentTools`, built once), so the command builds both per request from it.
  */
 export function forecastWindowSource(source: WeatherSource, asOf: string): WeatherSource {
   return {
@@ -31,9 +33,11 @@ export function forecastWindowSource(source: WeatherSource, asOf: string): Weath
 }
 
 /**
- * A request's hours, as eval.mjs's loadRequests keeps them once checked: `fromMin` and `toMin` are
- * minutes from 00:00 with 0 <= fromMin < toMin <= 1440, and no date is before `asOf`. The agent
- * command's parser checks that (T2.1); this does not check it again.
+ * A request's hours, as eval.mjs's loadRequests keeps them once checked: `asOf` and each date are
+ * real YYYY-MM-DD dates, the dates are different and none is before `asOf`, and `fromMin` and
+ * `toMin` are minutes from 00:00 with 0 <= fromMin < toMin <= 1440. The agent command's parser
+ * checks that (T2.1); this does not check it again. Given anything else it can answer nothing
+ * without an error: `dayNumber` of a date that is not real is NaN, or the date rolls over.
  */
 export interface ForecastRequest {
   asOf: string;
