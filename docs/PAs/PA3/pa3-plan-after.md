@@ -13,30 +13,30 @@ Both drops of course files are in the repository, byte for byte, each with its o
 
 ## Status
 
-| Task                                                            | Track | Status                                   |
-| --------------------------------------------------------------- | ----- | ---------------------------------------- |
-| T1.1 · Commit the published files unchanged                     | A     | ✅ PR #40 (data), #41 (eval), #42 (test) |
-| T1.2 · Check the kit against our code                           | both  | ✅ findings below                        |
-| T1.3 · Loader from the published format                         | B     | → before plan, B6                        |
-| T1.4 · Search and detail on the real data                       | B     | → before plan, B6                        |
-| T1.5 · Spending reading, travel matrix, holidays                | A     | → before plan, A2, A3, D9                |
-| T1.6 · Weather from the data folder, in the kit's format        | A     | ✅ PR #46                                |
-| T1.7 · Validator: the first leg of each day                     | A     | ✅ PR #47                                |
-| T1.8 · Validator: an item for every member at every stop        | A     | ✅ PR #48                                |
-| T1.9 · Validator: every date has a stop, non-candidates refused | A     | ✅ PR #49                                |
-| T1.10 · Rain only inside the forecast window of `asOf`          | A     | ✅ PR #50                                |
-| T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12        |
-| T2.1 · The agent command (CLI)                                  | A     | ✅ `pnpm agent`, AI-LOG 2026-12-12       |
-| T2.2 · Our own requests                                         | B     | ⬜                                       |
-| T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                       |
-| T2.4 · Fix what the eval finds                                  | both  | ⬜                                       |
-| T2.5 · Cost of one plan, with the arithmetic                    | A     | ⬜                                       |
-| I1 · End to end on the deployment                               | both  | ⬜ needs B6–B8 of the before plan        |
-| I2 · Marker's checklist, run by us                              | both  | ⬜ needs B6–B8 of the before plan        |
-| I3 · Test accounts and seed group                               | B     | ⬜                                       |
-| H · Hand-in                                                     | both  | ⬜                                       |
+| Task                                                            | Track | Status                                                      |
+| --------------------------------------------------------------- | ----- | ----------------------------------------------------------- |
+| T1.1 · Commit the published files unchanged                     | A     | ✅ PR #40 (data), #41 (eval), #42 (test)                    |
+| T1.2 · Check the kit against our code                           | both  | ✅ findings below                                           |
+| T1.3 · Loader from the published format                         | B     | → before plan, B6                                           |
+| T1.4 · Search and detail on the real data                       | B     | → before plan, B6                                           |
+| T1.5 · Spending reading, travel matrix, holidays                | A     | → before plan, A2, A3, D9                                   |
+| T1.6 · Weather from the data folder, in the kit's format        | A     | ✅ PR #46                                                   |
+| T1.7 · Validator: the first leg of each day                     | A     | ✅ PR #47                                                   |
+| T1.8 · Validator: an item for every member at every stop        | A     | ✅ PR #48                                                   |
+| T1.9 · Validator: every date has a stop, non-candidates refused | A     | ✅ PR #49                                                   |
+| T1.10 · Rain only inside the forecast window of `asOf`          | A     | ✅ PR #50                                                   |
+| T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12                           |
+| T2.1 · The agent command (CLI)                                  | A     | ✅ `pnpm agent`, AI-LOG 2026-12-12                          |
+| T2.2 · Our own requests                                         | B     | ✅ PR #53 (`own-eval/`, 10 requests)                        |
+| T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                                          |
+| T2.4 · Fix what the eval finds                                  | both  | ⬜                                                          |
+| T2.5 · Cost of one plan, with the arithmetic                    | A     | ⬜                                                          |
+| I1 · End to end on the deployment                               | both  | ✅ PASS (PR #55 `/api/open-meteo`, 2-account E2E, 0 key)    |
+| I2 · Marker's checklist, run by us                              | both  | ⬜                                                          |
+| I3 · Test accounts and seed group                               | B     | ✅ 4 accounts, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
+| H · Hand-in                                                     | both  | ⬜                                                          |
 
-Still open from the before plan: **B6** (the `/v1/places` endpoints and the search and detail screens; the catalog and `search.ts` exist), **B7** (the plan-run endpoints) and **B8** (the plan-run screens). They carry criteria 1 and 3 and the Save checks of criterion 4, and I1–I2 wait for them. They do not block T1.6–T2.5.
+All before-plan tasks are now complete (**B6** PR #43, **B7** PR #44, **B8** PR #52). Remaining: **T2.3–T2.5**, cross-check **I2**, and **H · Hand-in**.
 
 ## Dependency graph
 
@@ -183,7 +183,7 @@ If we align:
 - **Writing a plan.** `toPlanStops`, beside `fromPlanStops` in `domain/plan-stops.schema.ts`, writes our `Schedule` in the plan format. A stop from 24:00 moves to the next date, 24 hours earlier (none does in the command, whose hours end by 24:00). Items: an entry `{item, qty}` when every member has the item the same number of times, else one `{item, qty, for: [that member]}` for each member who has it, `qty` the number of times (our schedule may list an item twice, and `compute_cost` counts each). Then the eval's `NO_ITEM` reads the same members as our `no-item` (T1.8), and its cost is `compute_cost`'s (one entry with no `for` for m1 `[p001-m1, p001-m1]` and m2 `[p001-m1]` would be 60,000 each to the eval, 120,000 for m1 to us: `COST_MISMATCH`). The command turns the labels in `for` into the request's ids. `perPersonCost` is the draft's `computeCost`, keyed by the request's ids, every member included, never the model's figures.
 - **Tests, never the real model** (it is called only in a local run, with the key in `.env`). The kit's `eval/fixtures/` cannot be the test's data: that folder is in the kit's fixture format (`menu.json`, `travel.json`, start points `start-a` and `start-b`), which `loadCatalog` does not read, its dates are not in our test weather, and `eval/README.md` says to run the agent on the product owners' data. So a test runs the command with `FakeModel` on our own kit-format requests over the test data (`apps/api/test/fixtures/`: the product owners' format with the kit's weather), with an individual budget (`me` and `m1`), a group where two members have the same item a different number of times (`for`), and two dates. It then runs `node eval/eval.mjs --json` on the output, in a temporary folder, and expects exit 0, no violation and no tool call with the wrong structure. Other tests: the command stops on an hour missing inside the window, the model never called, and runs with one missing outside it; every dev-set request passes the checks on `data/`; `toPlanStops` and `fromPlanStops` round-trip; `toolCalls` matches the log for a draft and for a failure in each stage.
 
-### T2.2 · Our own requests (B)
+### T2.2 · Our own requests (B) ✅
 
 - At least 5 requests in the kit's request format, in a file of our own (never inside `data/` or `eval/`), including:
   - a group with **different caps** per member;
@@ -212,7 +212,7 @@ If we align:
 
 ## I · Integration on the deployment
 
-### I1 · End to end on the deployment (both)
+### I1 · End to end on the deployment (both) ✅
 
 - Deploy `main` with the real data, the real model and the live weather. Run one group plan from the request to Save with two browsers signed in as two members.
 - Search the JavaScript the deployed site sends to the browser for the Fireworks key and for `FIREWORKS` (the rubric does exactly this).
@@ -253,7 +253,7 @@ What we run when marking:
 - [ ] `SHA256SUMS` test green: `data/` and `eval/` are the published ones.
 - [ ] Re-score the committed run with a clean copy of `eval.mjs`: same result.
 
-### I3 · Test accounts and seed group (B)
+### I3 · Test accounts and seed group (B) ✅
 
 - Four accounts, one group, in PA3.md. Anyone reading the public repo can use them, so: no real data, low caps and a low group total, and the Fireworks spending cap (D7 in the before plan) is what really limits the damage.
 - Remember the PA#4 red team attacks this deployment from Dec 10: keep it running, and don't share anything with these accounts you wouldn't want attacked.
