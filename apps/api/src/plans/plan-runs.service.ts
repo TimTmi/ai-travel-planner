@@ -776,6 +776,8 @@ export class PlanRunsService {
       groupTotalVnd: plan.groupTotalVnd,
       catalog: this.catalog,
       weather: weatherRows,
+      start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
+      dayStart: plan.runRequest?.dayStart ?? '00:00',
     });
 
     const highest = highestMemberSpend(cost);
@@ -859,6 +861,8 @@ export class PlanRunsService {
       groupTotalVnd: plan.groupTotalVnd,
       catalog: this.catalog,
       weather: weatherRows,
+      start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
+      dayStart: plan.runRequest?.dayStart ?? '00:00',
     });
 
     if (violations.length > 0) {
@@ -923,7 +927,7 @@ export class PlanRunsService {
         OR: [{ status: 'SAVED' }, { status: 'DRAFT', createdBy: callerId }],
       },
       include: {
-        run: { select: { memberMap: true, warning: true } },
+        run: { select: { memberMap: true, request: true, warning: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
@@ -939,7 +943,7 @@ export class PlanRunsService {
     const plan = await this.prisma.plan.findUnique({
       where: { id: planId },
       include: {
-        run: { select: { memberMap: true, warning: true } },
+        run: { select: { memberMap: true, request: true, warning: true } },
         group: {
           select: {
             totalVnd: true,
@@ -980,12 +984,13 @@ export class PlanRunsService {
       highestMemberSpendVnd: bigint;
       schedule: unknown;
       createdAt: Date;
-      run: { memberMap: unknown; warning: unknown } | null;
+      run: { memberMap: unknown; request: unknown; warning: unknown } | null;
     },
     groupTotalVnd: number,
     currentCapsVnd: (number | null)[],
   ): PlanDetailResponse {
     const memberMap = parseMemberMap(row.run?.memberMap);
+    const runRequest = (row.run?.request as PlanRequest | null) ?? null;
     const labels = memberMap.map((m) => m.label);
     const parsed = parseSchedule(row.schedule);
     const scheduleJson: ScheduleJson = parsed.ok ? toScheduleJson(parsed.schedule) : { stops: [] };
@@ -1003,6 +1008,8 @@ export class PlanRunsService {
             groupTotalVnd,
             catalog: this.catalog,
             weather: [],
+            start: runRequest?.start ?? { lat: 0, lon: 0 },
+            dayStart: runRequest?.dayStart ?? '00:00',
           })
         : [];
 

@@ -17,7 +17,7 @@ describe('GET /health', () => {
       .overrideProvider(MODEL_CLIENT)
       .useValue(new FakeModel([]))
       .overrideProvider(WEATHER_SOURCE)
-      .useValue({ hourly: () => Promise.resolve([]) })
+      .useValue({ hourly: () => Promise.resolve([]), holidays: () => [] })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();

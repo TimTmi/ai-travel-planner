@@ -29,6 +29,7 @@ export interface TestAppHarness {
 
 const DEFAULT_OFFLINE_WEATHER: WeatherSource = {
   hourly: () => Promise.resolve([]),
+  holidays: () => [],
 };
 
 export async function createTestApp(options?: TestAppOptions): Promise<TestAppHarness> {

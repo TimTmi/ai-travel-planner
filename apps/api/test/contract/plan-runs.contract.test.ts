@@ -9,6 +9,7 @@ import {
   type Draft,
   type Proposal,
 } from '../../src/agent/agent-service';
+import type { PublicHoliday } from '../../src/domain/holidays';
 import type { HourlyWeather, PlanRequest } from '../../src/domain/types';
 import { ModelError } from '../../src/model/model-client';
 import { fileWeatherSource } from '../../src/weather/file-weather-source';
@@ -115,6 +116,10 @@ class ControllableWeather implements WeatherSource {
       return Promise.reject(err);
     }
     return this.fileSource.hourly(dates, signal);
+  }
+
+  holidays(dates: readonly string[]): PublicHoliday[] {
+    return this.fileSource.holidays(dates);
   }
 }
 
