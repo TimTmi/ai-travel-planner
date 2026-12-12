@@ -135,7 +135,7 @@ Nếu một thay đổi chạm vào quy tắc validator, test đổi **trong com
 
 - Quy tắc mưa áp dụng cho các ngày từ `asOf` đến `asOf` + 6 (`asOf` là ngày 1). Thời tiết của dev set có dòng cho 21–22/12, ngoài cửa sổ của dev set (14–20/12). Giữ validator không có đồng hồ (A7): nguồn thời tiết của CLI bỏ các dòng nằm ngoài cửa sổ theo `asOf` của request. Trên deployment, `forecast_days=7` của Open-Meteo đã cho đúng cửa sổ đó.
 - Thiếu một giờ trong cửa sổ là dữ liệu sai với eval (mã thoát 2, `loadRequests`): lệnh agent cũng từ chối, trước mọi lời gọi model, ghi tên file, request, ngày và giờ đó. Phạm vi theo eval: mỗi ngày được yêu cầu nằm trong cửa sổ, từ `hours.from` đến `hours.to`.
-- Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì; thiếu một giờ trong cửa sổ thì lệnh dừng, ngoài cửa sổ thì không.
+- Test: một giờ mưa ở ngày `asOf` + 7 không từ chối gì; hàm kiểm tra nêu một giờ bị thiếu trong cửa sổ, theo ngày và giờ, và không nêu giờ thiếu ngoài cửa sổ. Lệnh thuộc T2.1, nên việc lệnh dừng được test ở đó.
 
 ### T1.11 · Tham số tool theo tên của eval (A, quyết định trước)
 
@@ -162,6 +162,7 @@ Nếu đổi:
 - `perPersonCost` lấy từ `compute_cost`, theo id thành viên của request, đủ mọi thành viên. `toolCalls` và `seconds` lấy từ chính các bản ghi đi vào `tool-log.jsonl` (`seconds` là cả lần chạy, cả hai giai đoạn): nếu không thì `TOOL_COUNT_MISMATCH`.
 - Món: mỗi thành viên và mỗi món là một mục, `{item, qty, for: [id của thành viên đó trong request]}`, với `qty` là số lần thành viên đó có món này (lịch trình của ta có thể ghi một món hai lần, và `compute_cost` tính từng lần); một mục không có `for` chỉ khi mọi thành viên đều có món đó cùng số lần. Khi đó `NO_ITEM` của eval đọc đúng những thành viên như `no-item` của ta (T1.8), và chi phí của eval bằng của `compute_cost` (một mục không có `for` cho m1 `[p001-m1, p001-m1]` và m2 `[p001-m1]` sẽ là 60.000 mỗi người với eval, 120.000 cho m1 với ta: `COST_MISMATCH`).
 - Model thật được gọi ở đây (lần chạy local, key nằm trong `.env`), không bao giờ trong `pnpm test`. Một test chạy lệnh với `FakeModel` trên các request fixture của bộ eval và kiểm đầu ra theo định dạng của chính `eval.mjs`.
+- Nó từ chối những gì `loadRequests` từ chối, trước mọi lời gọi model: `hours` ngoài `00:00`–`24:00` hoặc `from` không trước `to`, một ngày trước `asOf`, và một giờ bị thiếu trong cửa sổ (hàm kiểm tra của T1.10, nhận số phút mà bộ đọc đã kiểm). Thông báo ghi tên file, request, ngày và giờ đó. Một test kiểm rằng lệnh dừng khi thiếu một giờ trong cửa sổ, không gọi model, và vẫn chạy khi giờ thiếu nằm ngoài cửa sổ.
 
 ### T2.2 · Request của riêng ta (B)
 
