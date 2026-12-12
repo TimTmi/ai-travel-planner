@@ -1094,6 +1094,14 @@ describe('validate', () => {
       member,
       detail: `${member} has no item at ${placeId}`,
     });
+    /** The fixture's catalog with one more place, built inline: it has no menu item. */
+    const withPlace = (extra: Place): ValidationContext['catalog'] => ({
+      get: (id) => (id === extra.id ? extra : catalog.get(id)),
+      item: (id) => catalog.item(id),
+      menu: (id) => catalog.menu(id),
+      travelMinutes: (from, to) => catalog.travelMinutes(from, to),
+      isCandidate: (place) => catalog.isCandidate(place),
+    });
 
     it('reports p901, which has no opening period, with its own item: not-candidate and closed', () => {
       expect(check([stop('p901', SAT, '09:00', '10:00', { m1: ['p901-m1'] })])).toEqual([
@@ -1156,14 +1164,7 @@ describe('validate', () => {
 
     it('reports an outdoor stop in the rain too: p903, outdoor with no menu, is rain as well', () => {
       // Built inline: the fixture's two non-candidates are indoor. p016's hours, no menu item.
-      const outdoor: Place = { ...catalog.get('p016')!, id: 'p903' };
-      const withOutdoor: ValidationContext['catalog'] = {
-        get: (id) => (id === 'p903' ? outdoor : catalog.get(id)),
-        item: (id) => catalog.item(id),
-        menu: (id) => catalog.menu(id),
-        travelMinutes: (from, to) => catalog.travelMinutes(from, to),
-        isCandidate: (place) => catalog.isCandidate(place),
-      };
+      const withOutdoor = withPlace({ ...catalog.get('p016')!, id: 'p903' });
       const weather: HourlyWeather[] = [{ date: NEW_YEAR, hour: 14, rainChancePct: 80 }];
       expect(
         check([stop('p903', NEW_YEAR, '14:30', '15:10', {})], { catalog: withOutdoor, weather }),
@@ -1171,6 +1172,54 @@ describe('validate', () => {
         notCandidate(0, 'p903'),
         { rule: 'rain', stopIndex: 0, detail: 'p903 is outdoor; 2027-01-01 14:00 has 80% rain' },
         noItem(0, 'm1', 'p903'),
+      ]);
+    });
+
+    it('reports a ticketed stop with no ticket too: p904, p902 with a ticket price, is missing-ticket', () => {
+      // Built inline: the fixture's two non-candidates are free.
+      const ticketed = withPlace({ ...catalog.get('p902')!, id: 'p904', ticketPriceVnd: 50_000 });
+      expect(
+        check([stop('p904', SAT, '09:00', '10:00', { m1: [] })], { catalog: ticketed }),
+      ).toEqual([
+        notCandidate(0, 'p904'),
+        { rule: 'missing-ticket', stopIndex: 0, member: 'm1', detail: 'm1 has no ticket for p904' },
+        noItem(0, 'm1', 'p904'),
+      ]);
+    });
+
+    it('checks the travel time to and from such a stop, from the start too: p902 between p128s', () => {
+      // p128 to p902 and p902 to p128 both take 10 min; each gap is 5.
+      const stops = [
+        stop('p902', SAT, '08:05', '09:00', { m1: [] }),
+        stop('p128', SAT, '09:05', '10:00', { m1: ['p128-m1'] }),
+      ];
+      expect(check(stops, { start: { placeId: 'p128' } })).toEqual([
+        notCandidate(0, 'p902'),
+        {
+          rule: 'travel-time',
+          stopIndex: 0,
+          detail: 'the start p128 to p902 takes 10 min, the gap from 08:00 is 5 min',
+        },
+        {
+          rule: 'travel-time',
+          stopIndex: 1,
+          detail: 'p902 to p128 takes 10 min, the gap is 5 min',
+        },
+        noItem(0, 'm1', 'p902'),
+      ]);
+    });
+
+    it('counts the spending at such a stop: p901’s 30,000 item is over a 20,000 cap', () => {
+      expect(
+        check([stop('p901', SAT, '09:00', '10:00', { m1: ['p901-m1'] })], { capsVnd: [20_000] }),
+      ).toEqual([
+        notCandidate(0, 'p901'),
+        { rule: 'closed', stopIndex: 0, detail: 'p901 is closed on Sat' },
+        {
+          rule: 'over-member-cap',
+          member: 'm1',
+          detail: 'm1 spends 30000 VND, above lowest cap 20000 VND',
+        },
       ]);
     });
 
@@ -1290,11 +1339,20 @@ describe('checkRequest (agent drafts only)', () => {
     expect(checkRequest({ stops }, request)).toEqual([]);
   });
 
-  it('reports a schedule with no stop as no-stops, which validate accepts', () => {
+  it('reports a schedule with no stop as no-stops for every date, which validate accepts', () => {
+    // Never fewer than a draft that fills some of the dates: the loop keeps the fewest.
     expect(checkRequest({ stops: [] }, request)).toEqual([
-      { rule: 'no-stops', detail: 'the schedule has no stop' },
+      { rule: 'no-stops', detail: `no stop on ${SAT} before 24:00` },
+      { rule: 'no-stops', detail: `no stop on ${SUN} before 24:00` },
     ]);
     expect(validate({ stops: [] }, ctx())).toEqual([]);
+  });
+
+  it('checks a request of one date too: empty, or with its only stop from 24:00', () => {
+    const one = { dates: [SAT], dayStart: '20:00', dayEnd: '26:00' };
+    const noStop = [{ rule: 'no-stops', detail: `no stop on ${SAT} before 24:00` }];
+    expect(checkRequest({ stops: [] }, one)).toEqual(noStop);
+    expect(checkRequest({ stops: [stop('p053', SAT, '24:00', '24:30', {})] }, one)).toEqual(noStop);
   });
 
   it('reports a requested date with no stop as no-stops, naming the date, which validate accepts', () => {
@@ -1325,6 +1383,20 @@ describe('checkRequest (agent drafts only)', () => {
     expect(checkRequest({ stops: afterMidnight }, request)).toEqual([
       { rule: 'no-stops', detail: `no stop on ${SAT} before 24:00` },
       { rule: 'no-stops', detail: `no stop on ${SUN} before 24:00` },
+    ]);
+  });
+
+  it('counts a stop before dayStart for its date: it is outside-request only', () => {
+    const stops = [
+      stop('p001', SAT, '07:00', '07:30', {}),
+      stop('p128', SUN, '09:00', '10:00', {}),
+    ];
+    expect(checkRequest({ stops }, request)).toEqual([
+      {
+        rule: 'outside-request',
+        stopIndex: 0,
+        detail: 'p001 is 07:00–07:30, outside the day 08:00–25:00',
+      },
     ]);
   });
 
