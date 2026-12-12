@@ -16,6 +16,8 @@ export interface ToolContext {
   /** Stage 2 only: the places the user pinned and removed. Empty in stage 1. */
   pins: readonly string[];
   removals: readonly string[];
+  /** Stage 2 only: the proposal's candidates the user kept (none removed), in its order. */
+  candidates: readonly string[];
 }
 
 /** The arguments of a tool: a strict zod object (defineTool refuses any other). */

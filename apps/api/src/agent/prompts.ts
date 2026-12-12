@@ -4,7 +4,8 @@ import { LIMITS } from './limits';
 import { MAX_CANDIDATES, MIN_CANDIDATES } from './proposal.schema';
 import { WEATHER_UNAVAILABLE } from './tools/read-weather';
 
-// The prompts of the two stages (A9). Everything here is built from the request (member labels
+// The prompts of the two stages (A9). The tools take the eval's arguments, and stage 2 answers in
+// the eval's plan format (T1.11). Everything here is built from the request (member labels
 // m1, m2, …, their caps and interests, dates, hours, the start) and the model's own stage-1 answer:
 // never a name, an email or an account id. Each field is copied by name, so whatever else the
 // objects carry (a database row's ids, a member's email) never reaches the model. Place data
@@ -44,11 +45,12 @@ export const PROPOSE_SYSTEM = [
   '',
   TOOLS_ONLY,
   `The run has ${LIMITS.toolCalls} tool calls for both stages. Use at most ${PROPOSE_TOOL_CALLS} here, for example:`,
-  '- get_profile once, for the places each member has already visited;',
-  '- search_places with the members’ interests, rather than many narrow searches. Each place comes',
-  '  with its hours for each date. Leave openDuring out: it keeps only places open for the whole',
-  '  window you give, so the hours of the whole day would leave out most places;',
-  '- get_weather once, to keep outdoor places away from rainy hours.',
+  '- search_places with few filters or none, rather than many narrow searches. Each place comes',
+  '  with its hours for each date, its menu, and its minutes from the start and to the others',
+  '  listed. Leave date and time out unless you need them: they keep only places open then;',
+  '- get_weather once for each date, to keep outdoor places away from rainy hours;',
+  '- get_profile only for a member whose visited places you need: one member per call, and the',
+  '  request already gives every member’s interests.',
   '',
   `Propose ${MIN_CANDIDATES} to ${MAX_CANDIDATES} places from the search results. Score each from 0 to 10 for every member,`,
   'by how well it suits that member’s interests, with one sentence of reasoning based only on what',
@@ -71,22 +73,28 @@ export const PROPOSE_SYSTEM = [
 export const REGULAR_TICKET =
   'Choose the regular ticket, not a reduced or free one: nothing says a member qualifies for one.';
 
-/** The shape of stage 2's answer, shown to the model: a second stop running past midnight. */
+/**
+ * The shape of stage 2's answer, shown to the model: the eval's plan format (T1.11), with an item
+ * for every member, and items for one member each, one of them twice.
+ */
 const SCHEDULE_EXAMPLE = {
   stops: [
     {
-      placeId: 'p000',
       date: '2026-12-12',
+      place: 'p000',
       start: '14:00',
       end: '15:30',
-      items: { m1: ['p000-m1'], m2: ['p000-m1'] },
+      items: [{ item: 'p000-m1' }],
     },
     {
-      placeId: 'p999',
       date: '2026-12-12',
-      start: '23:30',
-      end: '24:30',
-      items: { m1: ['p999-m2'], m2: ['p999-m3'] },
+      place: 'p999',
+      start: '16:00',
+      end: '17:00',
+      items: [
+        { item: 'p999-m2', qty: 2, for: ['m1'] },
+        { item: 'p999-m3', for: ['m2'] },
+      ],
     },
   ],
 };
@@ -98,29 +106,31 @@ export const BUILD_SYSTEM = [
   TOOLS_ONLY,
   'This stage starts afresh: the tool results of stage 1 are not here, only your proposal. The',
   'opening says how many tool calls are left. For example:',
-  '- get_menu once, with every place you may schedule;',
-  '- get_travel_time once, with the same places and the start, when it is a place id;',
-  '- get_weather once, if you schedule an outdoor place;',
-  '- compute_cost once on your schedule, to see what it costs each member;',
-  '- validate_plan once on it before you answer. If it names a problem, fix the schedule and call',
+  '- search_places once, with no filter: the candidates you kept come first, each with its hours,',
+  '  its menu, and its minutes from the start and to the others listed;',
+  '- get_menu or get_travel_time only for a place or a leg the search did not give;',
+  '- get_weather for a date only if you schedule an outdoor place and need its hours;',
+  '- compute_cost once on your stops, to see what they cost each member;',
+  '- validate_plan once on them before you answer. If it names a problem, fix the stops and call',
   '  validate_plan again while calls are left.',
   'Code still computes the cost and checks every answer.',
   '',
-  'The schedule:',
+  'The stops:',
   '- every stop on a date of the request, within its dayStart and dayEnd, and within one opening',
   '  period of the place (your frame says roughly when each place fits; validate_plan names a stop',
   '  that is closed);',
-  '- at least one stop on every date of the request that starts on it before 24:00; a stop from',
-  '  24:00 is the next morning and does not count for either date;',
-  '- times are HH:MM. A stop after midnight keeps the date of the evening it belongs to and runs',
-  '  past 24:00 (24:30 is 00:30 the next morning), never the next date;',
-  '- between two stops, at least the minutes get_travel_time gives from the first to the second;',
+  '- at least one stop on every date of the request, starting before midnight;',
+  '- times are HH:MM from 00:00 to 24:00, and a stop never crosses 24:00: a stop after midnight',
+  '  is on the next date, from 00:00, and belongs to the evening before;',
+  '- between two stops, at least the minutes from the first to the second (`minutesTo`);',
   '- each date starts at the start at dayStart: when the start is a place id, the first stop of',
-  '  each date starts at least the minutes from the start to its place after dayStart;',
+  '  each date starts at least its place’s `minutesFromStart` after dayStart;',
   '- no outdoor stop in an hour whose chance of rain is above the limit get_weather gives;',
-  '- at each stop, the item ids each member has, from that place’s menu: every member has at least',
-  '  one item at every stop, a 0 VND item included. Where get_menu’s `entry` is "ticket", one of',
-  '  them is a ticket item; where it is "any-item", any item will do.',
+  '- at each stop, `items` lists what the members have from that place’s menu: each entry is an',
+  '  item id, `qty` (how many each member in `for` has, 1 if left out) and `for` (the members who',
+  '  have it, every member if left out); every member has at least one item at every stop, a',
+  '  0 VND item included. Where the menu’s `entry` is "ticket", one of them is a ticket item;',
+  '  where it is "any-item", any item will do.',
   REGULAR_TICKET,
   '- every member within the lowest cap of the group, and the group within its total: when',
   '  validate_plan says a member is over, choose cheaper items or fewer stops.',
@@ -128,7 +138,7 @@ export const BUILD_SYSTEM = [
   `If get_weather or validate_plan answers "${WEATHER_UNAVAILABLE}", go on without it: code`,
   'still checks your answer against the forecast.',
   '',
-  'Answer only after compute_cost and validate_plan on this schedule, unless no calls are left.',
+  'Answer only after compute_cost and validate_plan on these stops, unless no calls are left.',
   'Use only the keys of the example below.',
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(SCHEDULE_EXAMPLE),
