@@ -20,12 +20,12 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | T1.3 · Loader from the published format                         | B     | → before plan, B6                        |
 | T1.4 · Search and detail on the real data                       | B     | → before plan, B6                        |
 | T1.5 · Spending reading, travel matrix, holidays                | A     | → before plan, A2, A3, D9                |
-| T1.6 · Weather from the data folder, in the kit's format        | A     | ⬜                                       |
-| T1.7 · Validator: the first leg of each day                     | A     | ⬜                                       |
-| T1.8 · Validator: an item for every member at every stop        | A     | ⬜                                       |
-| T1.9 · Validator: every date has a stop, non-candidates refused | A     | ⬜                                       |
-| T1.10 · Rain only inside the forecast window of `asOf`          | A     | ⬜                                       |
-| T1.11 · Tool arguments in the eval's names                      | A     | ⬜ decision first                        |
+| T1.6 · Weather from the data folder, in the kit's format        | A     | ✅ PR #46                                |
+| T1.7 · Validator: the first leg of each day                     | A     | ✅ PR #47                                |
+| T1.8 · Validator: an item for every member at every stop        | A     | ✅ PR #48                                |
+| T1.9 · Validator: every date has a stop, non-candidates refused | A     | ✅ PR #49                                |
+| T1.10 · Rain only inside the forecast window of `asOf`          | A     | ✅ PR #50                                |
+| T1.11 · Tool arguments in the eval's names                      | A     | ✅ aligned (a), AI-LOG 2026-12-12        |
 | T2.1 · The agent command (CLI)                                  | A     | ⬜                                       |
 | T2.2 · Our own requests                                         | B     | ⬜                                       |
 | T2.3 · Committed run + `eval.mjs` report                        | A     | ⬜                                       |
@@ -107,37 +107,37 @@ Only the arguments are checked: what a tool returns is ours (T1.11).
 
 If a change touches a validator rule, its test changes **in its own commit first**, with a message citing `eval/README.md`. That is a rule change for a documented reason, not a test loosened to pass. Each new or changed Save rule goes into `docs/contract/plan-runs.md` first, in a docs-only commit (contract-first).
 
-### T1.6 · Weather from the data folder, in the kit's format (A)
+### T1.6 · Weather from the data folder, in the kit's format (A) ✅
 
 - The kit's format: `{"days": {"2026-12-14": {"holiday": null, "rain": [24 values, % per hour from 00:00]}}}`, at `<data>/weather.json`. Our `fileWeatherSource` reads Open-Meteo's hourly shape, so add a reader for this one (rain per hour, and the holiday name). The CLI uses only this source (criterion 5: "reads weather from the data folder, not from the live forecast"). The deployment keeps Open-Meteo and the committed holiday list (D9).
 - The reader takes every file the eval accepts and gives every date the file has. It does not know a request's `asOf`, so the forecast window and the missing-hour check are T1.10's.
 - Rain-rule tests keep using fixed weather files, so they prove the rule whatever the live forecast says.
 
-### T1.7 · Validator: the first leg of each day (A)
+### T1.7 · Validator: the first leg of each day (A) ✅
 
 - Each day starts at the start point at `dayStart`: the first stop of each date needs the travel time from the start, looked up by direction, before it starts. When the start is a **place id**, the matrix has it, so check it (the eval's `TRAVEL_TIME`). When the start is **coordinates** (deployment, D8), there is still no place-to-place time: skip the leg, as now. Update D8 in the before plan and `plan-runs.md`.
 - Tests: a first stop that starts too soon after `dayStart`, on each date of a two-day schedule; a gap exactly equal to the travel time passes.
 
-### T1.8 · Validator: an item for every member at every stop (A)
+### T1.8 · Validator: an item for every member at every stop (A) ✅
 
 - Every member in `memberMap` has at least one item at every stop, a 0 VND free entry included (the eval's `NO_ITEM`). `missing-ticket` stays: at a ticketed place, one of them is a ticket. A new rule code, `no-item` (`plan-runs.md` §1, A3 rule 7 of the before plan), on Save too, since a hand edit can drop every item of a member.
 - What it checks where the eval differs (AI-LOG, 2026-12-11): an unknown item, or one of another place, does not count as an item (the eval counts it and reports only `ITEM_NOT_FOUND`), which is stricter. An unknown place is checked by `unknown-place` alone, as the eval skips it. A place that is not a candidate is checked too (the eval skips it; T1.9 refuses it). A member with no item at a ticketed place is one `missing-ticket` and one `no-item`; at the workshops p059–p062 the two ask the same, and both are reported.
 - `get_menu`'s `entry` loses `"none"`: it is `"ticket"` where the place has a ticket price and sells a ticket item, else `"any-item"`, free places included. The stage-2 prompt says every member has an item at every stop.
 - Tests: a member with no item at a free sight; a member with only a drink at a café passes; a member with no item at a ticketed place gets both rules.
 
-### T1.9 · Validator: every date has a stop, non-candidates refused (A)
+### T1.9 · Validator: every date has a stop, non-candidates refused (A) ✅
 
 - `EMPTY_DAY`: extend `no-stops` to each requested date (draft-only, like `no-stops` now: the user may empty a day by hand). The CLI's drafts go through it, so the agent repairs it.
 - `PLACE_NOT_CANDIDATE`: a stop at a place that is not a candidate (`isCandidate`) is refused, on Save too. Every place in `data/` passes today, so the test uses the fixture's p901 and p902.
 - What it checks where the eval differs (AI-LOG, 2026-12-12): a date is filled by a stop on it that starts before 24:00; a stop from 24:00 fills neither date (the eval reads it on the next), which is stricter, never looser. At a place that is not a candidate every other rule still runs, `no-item` included (the eval skips `NO_ITEM` there), which is stricter. A place whose every weekday is `[]` is `not-candidate` and `closed` here, `CLOSED` alone to the eval. In the CLI the eval's hours end by 24:00, so a stop from 24:00 is already `outside-request`.
 
-### T1.10 · Rain only inside the forecast window of `asOf` (A)
+### T1.10 · Rain only inside the forecast window of `asOf` (A) ✅
 
 - The rain rule applies to dates from `asOf` to `asOf` + 6 (`asOf` is day 1). The dev weather has rows for Dec 21–22, outside the dev set's window (Dec 14–20). Keep the validator clock-free (A7): the CLI's weather source drops rows outside the window of the request's `asOf`. On the deployment, Open-Meteo's `forecast_days=7` already gives that window.
 - An hour missing inside the window is invalid data in the eval (exit code 2, `loadRequests`): the agent command refuses it too, before any model call, naming the file, the request, the date and the hour. The range is the eval's: each requested date inside the window, from `hours.from` to `hours.to`.
 - Tests: a rainy hour on `asOf` + 7 refuses nothing; the check names a missing hour inside the window, by date and hour, and not one outside it. The command is T2.1's, so stopping it is tested there.
 
-### T1.11 · Tool arguments in the eval's names (A, decision first)
+### T1.11 · Tool arguments in the eval's names (A, decision first) ✅
 
 **Decision:** align the seven tools with the eval's arguments before the committed run (recommended: the PA#4 gate counts it, and the run is not repeated), or keep ours for PA#3 and report the structure score honestly. Either way it is recorded in AI-LOG.
 
@@ -149,6 +149,16 @@ If we align:
 - **The model needs the first leg of each day** (T1.7): the minutes from a place-id start to the first stop of each date. Our `get_travel_time` takes 13 ids for it, a proposal's 12 and the start; with one pair per call, `search_places` returning the minutes from the start (above) keeps it from costing one call per date.
 - `compute_cost` and `validate_plan` take `stops` in the plan format; the model writes its schedule in that format too, and one schema maps it to our `Schedule`. The HTTP API keeps its own format (`plan-runs.md`).
 - `search_places` loses the `interests` filter: the model reads each place's interests from the results.
+
+**Decided (AI-LOG, 2026-12-12): we align.** What we chose where the eval leaves it open:
+
+- **Types.** The argument names are exactly the eval's, and each type is the eval's or stricter, never looser: `type` and `district` are enums (our categories, the candidates' districts), a stop is a strict object, `stops` holds at most 30. A value the eval's structure accepts can still be a tool error for this run (a date or a member that is not the run's).
+- **Labels.** The model sees and sends our labels `m1, m2, …` (an individual budget is `m1`): the agent command maps the request's ids (`me`, the group's) to them and back (T2.1). `get_profile {member}` answers one member of the run's own request; anything else (`m3` in a two-member run, `me`, a user id) is a tool error.
+- **`search_places`.** `type` is our `category` (the eval reads the product owners' `category` as the place type), `setting` is `indoor_outdoor`. `date`, a date of the run: places open at some time inside that day's hours. `time` (`00:00`–`24:00`): places open at that minute (a period with opens <= time < closes), on `date`, or on any date of the run without one. Results still rank by the members' interests and list each place's own.
+- **What it returns, so 12 calls are enough.** Each place also has its menu (`entry` and the items, as `get_menu` gives them), `minutesFromStart` (`null` when the start is not a place or the route is unknown) and `minutesTo`, the minutes from it to each other place listed. In stage 2 the candidates the user kept come first and a removed place never appears (the tool context carries both), so one search gives stage 2 every menu and every leg, the first leg of each day included. `get_menu {place}` and `get_travel_time {from, to}` (one direction) are for a place or a leg the search did not give.
+- **`get_weather {date, hour?}`.** `date` is one of the dates rule 5 reads for the run (`weatherDates`: each date, and the next when the day ends past 24:00), else a tool error; it gives that date's 24 hours, or the one hour, and the date's holiday. It reads only the source it was built with, so T2.1 building the tools per request over `forecastWindowSource` keeps the window.
+- **`stops`.** `compute_cost`, `validate_plan` and stage 2's answer take `stops` in the plan format, and one schema (`domain/plan-stops.schema.ts`) checks the eval's shape and maps it to our `Schedule`: each entry gives every member in `for` (everyone without it) the item `qty` times, and a member not in the run is a schema issue; a stop that starts and ends by `dayStart` on the date after a requested date whose day ends past 24:00 belongs to that evening (`00:30` the next date is `24:30`); one that crosses `dayStart` stays on its date, outside the request on either, so a moved stop never ends at `48:00`, which our schedule format refuses. In the agent command the hours end by 24:00, so no stop moves. The way back, `Schedule` to the plan format, is T2.1's.
+- **Call budget**, by reasoning (no live model). d04 and d10, two dates: stage 1 is one search and `get_weather` for each date (3), stage 2 one search, `compute_cost` and `validate_plan` (3), 6 of 12, which leaves a repair round's `validate_plan` and a few `get_menu` or `get_travel_time`. d08, one date and 5 members: `get_profile` is not needed (the request gives each member's interests), so 2 + 3. A `FakeModel` test makes a valid two-date draft in 6 calls.
 
 ## T2 · Eval kit
 

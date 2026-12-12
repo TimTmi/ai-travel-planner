@@ -35,7 +35,7 @@ export const REQUEST: PlanRequest = {
 };
 
 export function runContext(over: Partial<ToolContext> = {}): ToolContext {
-  return { session: SESSION, request: REQUEST, pins: [], removals: [], ...over };
+  return { session: SESSION, request: REQUEST, pins: [], removals: [], candidates: [], ...over };
 }
 
 /**

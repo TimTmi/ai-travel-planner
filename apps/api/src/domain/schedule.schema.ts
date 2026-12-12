@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { formatClock, isClock, parseClock } from './clock';
 import type { MemberLabel, Schedule } from './types';
 
-// The schedule as the model writes it (and as a hand edit sends it). Everything the validator
-// sees has passed through this schema first: a failure here is a 'schema' violation, not a crash.
+// The schedule as the HTTP API reads and writes it (a hand edit sends it). The model writes its
+// stops in the eval's plan format instead (plan-stops.schema.ts), mapped onto the same Schedule.
+// Everything the validator sees has passed through one of the two schemas first: a failure there
+// is a 'schema' violation, not a crash.
 // No field carries money: the model names places, times and item ids, and code prices them.
 
 const isoDate = z.iso.date();
