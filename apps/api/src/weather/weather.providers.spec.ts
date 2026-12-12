@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeModel } from '../../test/helpers/fake-model';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { agentProviders } from '../agent/agent.providers';
@@ -21,14 +21,35 @@ async function resolved(): Promise<WeatherSource> {
   return moduleRef.get<WeatherSource>(WEATHER_SOURCE);
 }
 
+beforeEach(() => {
+  // As in production unless a test sets it: Open-Meteo's own URL.
+  vi.stubEnv('OPEN_METEO_URL', '');
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
 describe('liveWeatherProvider', () => {
-  it('provides the Open-Meteo source, with no environment variable to read', async () => {
+  it('provides the Open-Meteo source', async () => {
     expect(await resolved()).toBeInstanceOf(OpenMeteoWeatherSource);
+  });
+
+  it('fetches OPEN_METEO_URL when it is set', async () => {
+    vi.stubEnv('OPEN_METEO_URL', 'https://relay.example/api/open-meteo');
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.reject(new Error('down')),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await (await resolved()).hourly(['2027-01-01'], live()).catch(() => undefined);
+    expect(fetch.mock.calls[0]?.[0]).toBe('https://relay.example/api/open-meteo');
+  });
+
+  it('stops the module from being built when OPEN_METEO_URL is not an https: URL', async () => {
+    vi.stubEnv('OPEN_METEO_URL', 'http://relay.example/api/open-meteo');
+    await expect(resolved()).rejects.toThrow('OPEN_METEO_URL must be an https: URL');
   });
 
   it('fetches through the global fetch, once for reads that come close together', async () => {

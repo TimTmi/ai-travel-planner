@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeClock } from '../../test/helpers/fake-clock';
-import { OPEN_METEO_URL, OpenMeteoWeatherSource, parseOpenMeteoHourly } from './open-meteo';
+import {
+  OPEN_METEO_URL,
+  OpenMeteoWeatherSource,
+  parseOpenMeteoHourly,
+  resolveOpenMeteoUrl,
+} from './open-meteo';
 import { WeatherError } from './weather-source';
 
 // The reader of Open-Meteo's hourly answer, which the live source reads the service's reply with.
@@ -166,6 +171,7 @@ function liveSource(respond: (init: RequestInit) => Response | Promise<Response>
   const clock = new FakeClock();
   let today = '2026-12-25';
   const source = new OpenMeteoWeatherSource({
+    url: OPEN_METEO_URL,
     fetch: (url, init) => {
       sent.push({ url, init });
       return Promise.resolve().then(() => respond(init));
@@ -196,6 +202,39 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 
 const live = () => new AbortController().signal;
 
+describe('resolveOpenMeteoUrl', () => {
+  it('is Open-Meteo’s own URL when OPEN_METEO_URL is unset, empty or blank', () => {
+    expect(resolveOpenMeteoUrl({})).toBe(OPEN_METEO_URL);
+    expect(resolveOpenMeteoUrl({ OPEN_METEO_URL: '' })).toBe(OPEN_METEO_URL);
+    expect(resolveOpenMeteoUrl({ OPEN_METEO_URL: '  ' })).toBe(OPEN_METEO_URL);
+  });
+
+  it('is OPEN_METEO_URL when it is an absolute https: URL', () => {
+    expect(resolveOpenMeteoUrl({ OPEN_METEO_URL: ' https://relay.example/api/open-meteo ' })).toBe(
+      'https://relay.example/api/open-meteo',
+    );
+  });
+
+  for (const [name, value] of [
+    ['a relative URL', '/api/open-meteo'],
+    ['no URL at all', 'QUOTED-VALUE'],
+  ]) {
+    it(`refuses ${name}, without quoting it`, () => {
+      expect(() => resolveOpenMeteoUrl({ OPEN_METEO_URL: value })).toThrow(
+        'OPEN_METEO_URL is not an absolute URL. See .env.example.',
+      );
+    });
+  }
+
+  for (const value of ['http://relay.example/api/open-meteo', 'ftp://relay.example/x']) {
+    it(`refuses ${value.split(':')[0]}:, which is not https:`, () => {
+      expect(() => resolveOpenMeteoUrl({ OPEN_METEO_URL: value })).toThrow(
+        'OPEN_METEO_URL must be an https: URL. See .env.example.',
+      );
+    });
+  }
+});
+
 describe('OpenMeteoWeatherSource', () => {
   it('names the holidays of the committed list (D9), with no request', () => {
     const { source, sent } = liveSource(() => reply(answer()));
@@ -214,6 +253,22 @@ describe('OpenMeteoWeatherSource', () => {
     const query = new URL(OPEN_METEO_URL).searchParams;
     expect(query.get('timezone')).toBe('Asia/Ho_Chi_Minh');
     expect(query.has('past_days')).toBe(false);
+  });
+
+  it('fetches the URL it was given', async () => {
+    const sent: string[] = [];
+    const source = new OpenMeteoWeatherSource({
+      url: 'https://relay.example/api/open-meteo',
+      fetch: (url) => {
+        sent.push(url);
+        return Promise.resolve(reply(answer()));
+      },
+      clock: new FakeClock(),
+      today: () => '2026-12-25',
+      warn: () => {},
+    });
+    expect(await source.hourly(['2027-01-01'], live())).toHaveLength(2);
+    expect(sent).toEqual(['https://relay.example/api/open-meteo']);
   });
 
   it('sends one GET to that URL, and answers the dates asked', async () => {

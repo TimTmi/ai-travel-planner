@@ -20,6 +20,27 @@ export const OPEN_METEO_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=10.78&longitude=106.7' +
   '&hourly=precipitation_probability&timezone=Asia%2FHo_Chi_Minh&forecast_days=7';
 
+/**
+ * The URL the live source fetches: OPEN_METEO_URL when set, else Open-Meteo's own. Set it to a
+ * relay that answers with Open-Meteo's answer to OPEN_METEO_URL unchanged, for a host whose shared
+ * address Open-Meteo rate limits (Render's free plan: HTTP 429). Throws, without quoting the value,
+ * unless it is an absolute https: URL, so a wrong value stops the API from starting.
+ */
+export function resolveOpenMeteoUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env['OPEN_METEO_URL']?.trim();
+  if (!configured) return OPEN_METEO_URL;
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error('OPEN_METEO_URL is not an absolute URL. See .env.example.');
+  }
+  if (url.protocol !== 'https:') {
+    throw new Error('OPEN_METEO_URL must be an https: URL. See .env.example.');
+  }
+  return url.href;
+}
+
 /** How long one answer is used: the agent's reads, the tools' and Save's in that hour share it. */
 const FORECAST_TTL_MS = 60 * 60 * 1000;
 
@@ -99,6 +120,7 @@ function describeFailure(error: WeatherError): string {
  * own warn, so no test reaches Open-Meteo.
  */
 export class OpenMeteoWeatherSource implements WeatherSource {
+  readonly #url: string;
   readonly #fetch: Fetch;
   readonly #clock: RunClock;
   readonly #today: () => string;
@@ -107,16 +129,18 @@ export class OpenMeteoWeatherSource implements WeatherSource {
   #pending: Promise<HourlyWeather[]> | undefined;
 
   /**
-   * `clock` times the hour and the fetch's timeout (monotonic); `today` is Vietnam's date now, since
+   * `url` is where the forecast is fetched from (resolveOpenMeteoUrl). `clock` times the hour and the fetch's timeout (monotonic); `today` is Vietnam's date now, since
    * an answer starts at 00:00 of the day it came and lacks today + 6 once that day is over.
    * `warn` logs why a fetch failed.
    */
   constructor(options: {
+    url: string;
     fetch: Fetch;
     clock: RunClock;
     today: () => string;
     warn: (message: string) => void;
   }) {
+    this.#url = options.url;
     this.#fetch = options.fetch;
     this.#clock = options.clock;
     this.#today = options.today;
@@ -181,7 +205,7 @@ export class OpenMeteoWeatherSource implements WeatherSource {
     let response: Response;
     let text: string;
     try {
-      response = await this.#fetch(OPEN_METEO_URL, { signal });
+      response = await this.#fetch(this.#url, { signal });
       // Reading the body is part of the call: the timeout can cut it too.
       text = await response.text();
     } catch (error) {
@@ -211,12 +235,13 @@ export class OpenMeteoWeatherSource implements WeatherSource {
 }
 
 /**
- * The source the app uses: the global fetch, looked up on each call, the system clock, Vietnam's
- * date from the wall clock, and Nest's logger.
+ * The source the app uses: the URL from the environment, the global fetch, looked up on each call,
+ * the system clock, Vietnam's date from the wall clock, and Nest's logger.
  */
 export function openMeteoWeatherSource(): OpenMeteoWeatherSource {
   const logger = new Logger(OpenMeteoWeatherSource.name);
   return new OpenMeteoWeatherSource({
+    url: resolveOpenMeteoUrl(),
     fetch: (url, init) => fetch(url, init),
     clock: systemClock,
     today: () => vietnamDate(Date.now()),
