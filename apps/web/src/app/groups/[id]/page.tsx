@@ -17,6 +17,7 @@ import {
   type AffectedPlan,
   type GroupDetail,
 } from '../../../lib/groups-api';
+import { listGroupPlans, type PlanDetail } from '../../../lib/plans-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 
@@ -36,6 +37,7 @@ export default function GroupDetailPage() {
   const { user, accessToken, loading: authLoading } = useAuth();
 
   const [group, setGroup] = useState<GroupDetail | null>(null);
+  const [plans, setPlans] = useState<PlanDetail[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [copied, setCopied] = useState(false);
@@ -59,10 +61,11 @@ export default function GroupDetailPage() {
     if (!accessToken || !user || !groupId) return;
     let active = true;
 
-    void getGroup(accessToken, groupId)
-      .then((detail) => {
+    void Promise.all([getGroup(accessToken, groupId), listGroupPlans(accessToken, groupId)])
+      .then(([detail, groupPlans]) => {
         if (!active) return;
         setGroup(detail);
+        setPlans(groupPlans);
         setLoadError(null);
         const selfId = user.id.toLowerCase();
         const me = detail.members.find((m) => m.userId.toLowerCase() === selfId);
@@ -71,6 +74,7 @@ export default function GroupDetailPage() {
       .catch((err: unknown) => {
         if (!active) return;
         setGroup(null);
+        setPlans(null);
         setLoadError(
           formatProblemMessage(err, 'Không tìm thấy nhóm hoặc bạn không phải thành viên nhóm này.'),
         );
@@ -227,11 +231,19 @@ export default function GroupDetailPage() {
           </h1>
           <p className="mt-1 text-xs text-slate-500">Tạo lúc {formatDateTimeVi(group.createdAt)}</p>
         </div>
-        {isCreator && (
-          <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
-            Bạn là chủ nhóm
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {isCreator && (
+            <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
+              Bạn là chủ nhóm
+            </span>
+          )}
+          <Link
+            href={`/groups/${group.id}/plan`}
+            className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-teal-700"
+          >
+            + Lập lịch trình với AI
+          </Link>
+        </div>
       </div>
 
       <section className="grid gap-4 sm:grid-cols-3">
@@ -437,6 +449,81 @@ export default function GroupDetailPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Lịch trình của nhóm</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Lịch trình đã lưu hiển thị cho cả nhóm. Bản nháp chưa lưu chỉ mình người tạo nhìn
+              thấy.
+            </p>
+          </div>
+          <Link
+            href={`/groups/${group.id}/plan`}
+            className="rounded-lg border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-100"
+          >
+            Tạo lịch trình mới →
+          </Link>
+        </div>
+
+        {plans === null ? (
+          <p className="mt-4 text-sm text-slate-500">Đang tải danh sách lịch trình…</p>
+        ) : plans.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600">
+            Nhóm chưa có lịch trình nào. Bấm <strong>Lập lịch trình với AI</strong> để bắt đầu.
+          </div>
+        ) : (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {plans.map((plan) => (
+              <Link
+                key={plan.id}
+                href={`/plans/${plan.id}`}
+                className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-teal-300 hover:shadow-xs"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {plan.status === 'SAVED' ? (
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
+                        Đã lưu &amp; chia sẻ
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+                        Bản nháp · Chỉ mình bạn thấy
+                      </span>
+                    )}
+                    {plan.needsReview && (
+                      <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700">
+                        Cần xem lại
+                      </span>
+                    )}
+                    {plan.warning && (
+                      <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700">
+                        Cảnh báo giới hạn AI
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-2.5 text-lg font-extrabold text-slate-900">
+                    {formatVnd(plan.cost.totalVnd)}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    {plan.schedule.stops.length} điểm dừng · Chi tiêu cao nhất/người:{' '}
+                    {formatVnd(plan.highestMemberSpendVnd)}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
+                  <span>Tạo {formatDateTimeVi(plan.createdAt)}</span>
+                  <span className="font-semibold text-teal-700 group-hover:text-teal-800">
+                    {plan.status === 'DRAFT' ? 'Xem & chỉnh sửa →' : 'Xem chi tiết →'}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
