@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { addDays, parseClock } from './clock';
+import { addDays, formatClock, parseClock } from './clock';
 import { endsAfter } from './schedule.schema';
 import type { MemberLabel, PlanRequest, Schedule, Stop } from './types';
 
@@ -101,4 +101,57 @@ export function fromPlanStops(json: PlanStopsJson, request: RunOf): ParsedSchedu
   });
 
   return issues.length > 0 ? { ok: false, issues } : { ok: true, schedule: { stops } };
+}
+
+/**
+ * Our schedule in the plan format, for the agent command's plans (T2.1): the reverse of
+ * fromPlanStops, in labels (the command writes the request's ids in their place). A stop from
+ * 24:00 is on the next date, 24 hours earlier, as the eval reads it. Items: one entry with no
+ * `for` when every member has the item the same number of times, else one entry per member who
+ * has it, with `qty` that member's count. One entry for members with different counts would cost
+ * each of them the same to the eval and differently to computeCost (COST_MISMATCH). Only the
+ * members given are read, as computeCost reads them.
+ */
+export function toPlanStops(
+  schedule: Schedule,
+  labels: readonly MemberLabel[],
+): PlanStopsJson['stops'] {
+  return schedule.stops.map((stop) => {
+    const day = 24 * 60;
+    if (stop.start < day && stop.end > day) {
+      throw new Error(
+        `A stop at ${stop.placeId} on ${stop.date} crosses 24:00: the plan format cannot hold it`,
+      );
+    }
+    const late = stop.start >= day;
+    return {
+      date: late ? addDays(stop.date, 1) : stop.date,
+      place: stop.placeId,
+      start: formatClock(late ? stop.start - day : stop.start),
+      end: formatClock(late ? stop.end - day : stop.end),
+      items: planItems(stop, labels),
+    };
+  });
+}
+
+function planItems(
+  stop: Stop,
+  labels: readonly MemberLabel[],
+): PlanStopsJson['stops'][number]['items'] {
+  // Each item, in the order the members first have it, with each member's count.
+  const counts = new Map<string, Map<MemberLabel, number>>();
+  for (const label of labels) {
+    for (const item of stop.items[label] ?? []) {
+      const byMember = counts.get(item) ?? new Map<MemberLabel, number>();
+      byMember.set(label, (byMember.get(label) ?? 0) + 1);
+      counts.set(item, byMember);
+    }
+  }
+  return [...counts].flatMap(([item, byMember]) => {
+    const each = labels.map((label) => byMember.get(label) ?? 0);
+    if (each.every((n) => n === each[0])) return [{ item, qty: each[0]! }];
+    return labels
+      .filter((label) => byMember.has(label))
+      .map((label) => ({ item, qty: byMember.get(label)!, for: [label as string] }));
+  });
 }
