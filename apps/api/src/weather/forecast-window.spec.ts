@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCatalog } from '../../test/helpers/fixture';
 import { parseClock } from '../domain/clock';
 import type { HourlyWeather } from '../domain/types';
@@ -67,6 +67,23 @@ describe('inForecastWindow', () => {
   });
 });
 
+describe('inForecastWindow, whatever the server’s zone', () => {
+  const saved = process.env.TZ;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  });
+
+  // New York moves its clocks on 2027-03-14: through its zone, asOf + 7 would be 6.958 days away.
+  for (const zone of ['UTC', 'America/New_York', 'Asia/Ho_Chi_Minh']) {
+    it(`ends on asOf + 6 across a clock change (TZ=${zone})`, () => {
+      process.env.TZ = zone;
+      expect(inForecastWindow('2027-03-08', '2027-03-14')).toBe(true);
+      expect(inForecastWindow('2027-03-08', '2027-03-15')).toBe(false);
+    });
+  }
+});
+
 describe('forecastWindowSource', () => {
   const rows = [BEFORE, AS_OF, DAY_6, DAY_7].flatMap((date) => day(date));
 
@@ -86,6 +103,25 @@ describe('forecastWindowSource', () => {
   it('keeps every holiday: they are not forecast, and never change opening hours', () => {
     const source = forecastWindowSource(rowsSource(rows), AS_OF);
     expect(source.holidays([AS_OF, DAY_7])).toEqual([{ date: DAY_7, name: 'A holiday' }]);
+  });
+
+  it('passes the run’s deadline signal to the source it wraps', async () => {
+    const seen: AbortSignal[] = [];
+    const inner = rowsSource(rows);
+    const source = forecastWindowSource(
+      {
+        hourly: (dates, signal) => {
+          seen.push(signal);
+          return inner.hourly(dates);
+        },
+        holidays: inner.holidays,
+      },
+      AS_OF,
+    );
+    const signal = live();
+    await source.hourly([AS_OF], signal);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(signal);
   });
 
   describe('rule 5 through the window', () => {
@@ -140,7 +176,7 @@ describe('forecastWindowSource', () => {
   });
 });
 
-describe('missingForecastHours (eval.mjs loadRequests: from floor(from/60) to ceil(to/60) − 1)', () => {
+describe('missingForecastHours (loadRequests: hours floor(from/60) to ceil(to/60) − 1)', () => {
   const full = [AS_OF, '2026-12-15', DAY_6, DAY_7].flatMap((date) => day(date));
 
   it('names nothing when every hour asked inside the window has a row', () => {
