@@ -30,10 +30,12 @@ export function vietnamDate(epochMs: number): string {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. */
+/**
+ * Days since 1970-01-01 of a YYYY-MM-DD calendar date, never through the server's zone. As
+ * eval.mjs counts them: Date.parse reads 0050 as the year 50, where Date.UTC would read 1950.
+ */
 export function dayNumber(date: string): number {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return Date.UTC(y, m - 1, d) / DAY_MS;
+  return Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 }
 
 /** The calendar date `days` after `date` (YYYY-MM-DD). */
