@@ -276,6 +276,12 @@ export function formatPlanProblemMessage(error: unknown, fallback: string): Pars
           validationErrors: [],
           retryable: true,
         };
+      case 'not-found':
+        return {
+          message: 'Không tìm thấy lịch trình hoặc bạn không có quyền xem bản nháp này.',
+          validationErrors: [],
+          retryable: false,
+        };
       default:
         return {
           message: formatProblemMessage(error, fallback),

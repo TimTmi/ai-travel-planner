@@ -126,6 +126,18 @@ describe('plans-api pure helpers', () => {
       detail: 'down',
     });
     expect(formatPlanProblemMessage(weatherErr, 'Lỗi').retryable).toBe(true);
+
+    const notFoundErr = new ApiProblemError({
+      type: 'https://ai-travel-planner.example/problems/not-found',
+      title: 'Not Found',
+      status: 404,
+      detail: 'Plan not found',
+    });
+    expect(formatPlanProblemMessage(notFoundErr, 'Lỗi')).toEqual({
+      message: 'Không tìm thấy lịch trình hoặc bạn không có quyền xem bản nháp này.',
+      validationErrors: [],
+      retryable: false,
+    });
   });
 });
 
