@@ -121,8 +121,8 @@ The rules our coding assistants follow, including the allowed / ask-first / neve
 
 | Checkpoint | File                                                                         |
 | ---------- | ---------------------------------------------------------------------------- |
-| PA#2       | [`PA2.md`](PA2.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
-| PA#3       | [`PA3.md`](PA3.md)                                                           |
+| PA#2       | [`PA2.md`](PA2.md)                                                           |
+| PA#3       | [`PA3.md`](PA3.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
 
 ## Product-owner decisions
 
