@@ -649,13 +649,13 @@ export default function PlanDetailPage() {
                   className="relative flex flex-col gap-3 md:flex-row md:gap-5"
                 >
                   {/* Left Timeline Rail (Desktop) */}
-                  <div className="flex items-center gap-3 md:w-32 md:shrink-0 md:flex-col md:items-end md:gap-1 md:pt-5">
+                  <div className="flex items-center gap-3 md:w-40 md:shrink-0 md:flex-col md:items-end md:gap-1 md:pt-5">
                     <div className="flex items-center gap-2 md:flex-row-reverse">
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0D6E5B] text-xs font-extrabold text-white shadow-xs tabular-nums">
                         {stopIdx + 1}
                       </span>
                       <div className="md:text-right">
-                        <p className="text-sm font-extrabold text-stone-900 tabular-nums">
+                        <p className="text-sm font-extrabold whitespace-nowrap text-stone-900 tabular-nums">
                           {stop.start} – {stop.end}
                         </p>
                         <p className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 tabular-nums">

@@ -65,7 +65,7 @@ export function SiteHeader() {
             </span>
           ) : user ? (
             <div className="hidden items-center gap-2.5 sm:flex">
-              <span className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-stone-200/80 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-2xs">
+              <span className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-stone-200/80 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-2xs">
                 <User className="h-3.5 w-3.5 shrink-0 text-[#0D6E5B]" aria-hidden="true" />
                 <span className="truncate">{user.email}</span>
               </span>

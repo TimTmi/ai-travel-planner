@@ -260,7 +260,7 @@ export default function PlaceDetailPage() {
           )}
         </div>
 
-        <div className="flex flex-col justify-between rounded-2xl border border-stone-200/80 bg-white p-6 shadow-xs">
+        <div className="flex flex-col rounded-2xl border border-stone-200/80 bg-white p-6 shadow-xs">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -282,11 +282,11 @@ export default function PlaceDetailPage() {
             </p>
           </div>
 
-          <div className="relative mt-4 h-80 w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+          <div className="relative mt-4 min-h-80 w-full flex-1 overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
             <iframe
               title={`Bản đồ vị trí ${place.name}`}
               src={buildOsmEmbedUrl(place.lat, place.lon)}
-              className="block h-full w-full border-0"
+              className="absolute inset-0 block h-full w-full border-0"
             />
           </div>
         </div>
