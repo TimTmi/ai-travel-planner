@@ -1,17 +1,26 @@
+import { BrandLogo } from './ui/brand-logo';
+
 export function SiteFooter() {
   return (
-    <footer className="mt-auto border-t border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-6 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <p className="font-medium text-slate-700">
-          AI Travel Planner · Lịch trình cuối tuần tại TP.HCM
-        </p>
-        <p className="leading-relaxed">
+    <footer className="mt-auto border-t border-stone-200/80 bg-[#F3F0E9]/80">
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-7 text-xs text-stone-600 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3">
+          <BrandLogo compact />
+          <div>
+            <p className="font-bold text-stone-900">AI Travel Planner</p>
+            <p className="text-stone-500">
+              Lịch trình &amp; kế hoạch chi tiêu cuối tuần tại TP. Hồ Chí Minh
+            </p>
+          </div>
+        </div>
+
+        <p className="max-w-2xl leading-relaxed text-stone-600 lg:text-right">
           Nguồn dữ liệu: Bản đồ ©{' '}
           <a
             href="https://www.openstreetmap.org/copyright"
             target="_blank"
             rel="noreferrer"
-            className="underline hover:text-teal-700"
+            className="font-medium text-stone-800 underline decoration-stone-400 underline-offset-2 transition-colors hover:text-[#0D6E5B] hover:decoration-[#0D6E5B]"
           >
             OpenStreetMap
           </a>{' '}
@@ -20,7 +29,7 @@ export function SiteFooter() {
             href="https://project-osrm.org/"
             target="_blank"
             rel="noreferrer"
-            className="underline hover:text-teal-700"
+            className="font-medium text-stone-800 underline decoration-stone-400 underline-offset-2 transition-colors hover:text-[#0D6E5B] hover:decoration-[#0D6E5B]"
           >
             OSRM
           </a>{' '}
@@ -29,7 +38,7 @@ export function SiteFooter() {
             href="https://commons.wikimedia.org/"
             target="_blank"
             rel="noreferrer"
-            className="underline hover:text-teal-700"
+            className="font-medium text-stone-800 underline decoration-stone-400 underline-offset-2 transition-colors hover:text-[#0D6E5B] hover:decoration-[#0D6E5B]"
           >
             Wikimedia Commons
           </a>{' '}
@@ -38,7 +47,7 @@ export function SiteFooter() {
             href="https://open-meteo.com/"
             target="_blank"
             rel="noreferrer"
-            className="underline hover:text-teal-700"
+            className="font-medium text-stone-800 underline decoration-stone-400 underline-offset-2 transition-colors hover:text-[#0D6E5B] hover:decoration-[#0D6E5B]"
           >
             Open-Meteo
           </a>{' '}
