@@ -122,12 +122,17 @@ The rules our coding assistants follow, including the allowed / ask-first / neve
 | Checkpoint | File                                                                         |
 | ---------- | ---------------------------------------------------------------------------- |
 | PA#2       | [`PA2.md`](PA2.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
+| PA#3       | [`PA3.md`](PA3.md)                                                           |
 
 ## Product-owner decisions
 
-Scope decisions from the product owners' post (`#AWAD23KTPM1` in the course Facebook group) that we rely on are listed here, each with a link to the answer.
+Scope decisions from the product owners' post (`#AWAD23KTPM1` in the course Facebook group) that we rely on are listed here, each with a link to the answer or, where we have none, its source.
 
-_None yet._
+- **Decision 1:** a place can be a candidate when it has opening hours and at least one menu item. We apply it in `isCandidate` ([`apps/api/src/catalog/place-catalog.ts`](apps/api/src/catalog/place-catalog.ts)). Our source is the lecturer's eval kit, which quotes it ([`eval/README.md`](eval/README.md)); we have no link to the answer in the post itself.
+
+## Dataset version
+
+The place data in [`data/`](data/) is the product owners' published set at their commit `b8b2dd5` (10 Dec 2026): places, menu and travel matrix as of 9 Dec, plus their `weather.json` of 10 Dec, copied unchanged. It has no `dataset.json`, so that commit and the checksums in [`data/SHA256SUMS`](data/SHA256SUMS) name the version. `pnpm test` fails if any file in `data/` or `eval/` differs from its `SHA256SUMS`. Why it replaced our first copy: [`PA3.md`](PA3.md), "Dataset version".
 
 ## Data credits
 

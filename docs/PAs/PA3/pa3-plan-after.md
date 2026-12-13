@@ -36,7 +36,7 @@ Both drops of course files are in the repository, byte for byte, each with its o
 | I3 · Test accounts and seed group                               | B     | ✅ 4 accounts, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
 | H · Hand-in                                                     | both  | ⬜                                                          |
 
-All before-plan tasks are now complete (**B6** PR #43, **B7** PR #44, **B8** PR #52). Remaining: **T2.4** (left for PA#4) and **H · Hand-in**.
+All before-plan tasks are now complete (**B6** PR #43, **B7** PR #44, **B8** PR #52). Remaining: **T2.4** (left for PA#4) and **H · Hand-in**. In H, PA3.md and README.md are written, except the screen recording's link (AI-LOG 2026-12-13); SELF_ASSESSMENT_REPORT.md, the `pa3` tag and the zip remain.
 
 ## Dependency graph
 

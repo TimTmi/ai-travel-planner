@@ -36,7 +36,7 @@ Cả hai đợt file của môn học đã nằm trong repository, nguyên vẹn
 | I3 · Tài khoản test và group mẫu                                              | B      | ✅ 4 tài khoản, group `8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66` |
 | H · Nộp bài                                                                   | cả hai | ⬜                                                           |
 
-Toàn bộ các việc của kế hoạch trước đã hoàn thành (**B6** PR #43, **B7** PR #44, **B8** PR #52). Còn lại: **T2.4** (để lại cho PA#4) và **H · Nộp bài**.
+Toàn bộ các việc của kế hoạch trước đã hoàn thành (**B6** PR #43, **B7** PR #44, **B8** PR #52). Còn lại: **T2.4** (để lại cho PA#4) và **H · Nộp bài**. Trong H, PA3.md và README.md đã viết xong, trừ link video quay màn hình (AI-LOG 2026-12-13); còn SELF_ASSESSMENT_REPORT.md, tag `pa3` và file zip.
 
 ## Sơ đồ phụ thuộc
 
