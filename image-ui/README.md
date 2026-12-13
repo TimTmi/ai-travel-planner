@@ -1,0 +1,23 @@
+# UI Workflow Screenshots (`image-ui/`)
+
+Full-page desktop (`1440x900`) screenshots captured on the live deployment (`https://ai-travel-planner-vercel.vercel.app`, backed by `https://ai-travel-planner-nzvq.onrender.com`) using only the non-personal I3 demo accounts (`member1@travelplanner.test` and `member2@travelplanner.test`) and the 4-member sample group (`8ddee4d5-7d57-4eb4-b2f0-d4e986d57e66`, total budget `600,000 VND`, lowest cap `150,000 VND`).
+
+Saved example plan shown in shots 11–15: `c0fb4ae4-fe40-4c92-9e35-13ec0a508de7` (`2026-12-13`, `09:00`–`18:00`, start `p014`, 7 stops, `592,000 VND` group total / `148,000 VND` per member, 0 violations).
+
+| #   | File                                                                           | Workflow / Screen                                                                                                              | PA#3 Rubric |
+| --- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| 01  | [01-home.png](./01-home.png)                                                   | Public landing page `/` with Vietnamese UI and attribution footer (OpenStreetMap, OSRM, Wikimedia, Open-Meteo).                | Criterion 1 |
+| 02  | [02-places-search.png](./02-places-search.png)                                 | Public `/places` search over 150 places filtered by past-midnight preset `"Sau nửa đêm CN (01:00)"` (12 open places).          | Criterion 1 |
+| 03  | [03-place-detail.png](./03-place-detail.png)                                   | Place detail `/places/p098` (Ốc Oanh): `14:00 – 02:00 (+1 ngày)` hours, OpenStreetMap embed, 6 VND menu items, 5 sources.      | Criterion 1 |
+| 04  | [04-login.png](./04-login.png)                                                 | Supabase Auth `/login` screen (Sign-in / Register tabs).                                                                       | Criterion 1 |
+| 05  | [05-profile-interests.png](./05-profile-interests.png)                         | `/profile` 17-tag Vietnamese interest selector (`member1@travelplanner.test`, 3/17 saved).                                     | Criterion 1 |
+| 06  | [06-groups-list.png](./06-groups-list.png)                                     | `/groups` list, Create Group form with VND budget, and Join-by-link form.                                                      | Criterion 1 |
+| 07  | [07-group-detail-owner.png](./07-group-detail-owner.png)                       | `/groups/[id]` as owner (`member1`): `600.000 ₫` total, `150.000 ₫` lowest cap, invite link + rotate button, 4 anonymous rows. | Criterion 1 |
+| 08  | [08-join-confirm.png](./08-join-confirm.png)                                   | `/join/[token]` explicit join confirmation screen as `member2@travelplanner.test`.                                             | Criterion 1 |
+| 09  | [09-plan-stage1-form.png](./09-plan-stage1-form.png)                           | `/groups/[id]/plan` Stage 1 request form (`2026-12-13`, `09:00–18:00`, start `p014`).                                          | Criterion 2 |
+| 10  | [10-plan-confirmation1-candidates.png](./10-plan-confirmation1-candidates.png) | Confirmation 1: 12 AI candidates, per-member 0–10 scores/reasons, frame, `p018` pinned and `p116` removed before Confirm.      | Criterion 3 |
+| 11  | [11-plan-draft-confirmation2.png](./11-plan-draft-confirmation2.png)           | Confirmation 2 private `DRAFT`: `592.000 ₫` (`148.000 ₫`/member), 0 violations, pinned `p018` present, removed `p116` absent.  | Criterion 3 |
+| 12  | [12-plan-draft-isolated-404.png](./12-plan-draft-isolated-404.png)             | Private draft isolation before Save: `member2` opening `/plans/[planId]` directly gets HTTP `404` (zero leakage).              | Criterion 3 |
+| 13  | [13-plan-manual-edit-validator.png](./13-plan-manual-edit-validator.png)       | Manual edit preview (`PUT`): live backend validator flags `closed` (`02:00–03:00`) and `over-member-cap` (`153k > 150k`).      | Criterion 4 |
+| 14  | [14-plan-saved-owner.png](./14-plan-saved-owner.png)                           | After Save (`POST /save`, 0 violations): locked read-only `SAVED` plan view for owner (`member1`).                             | Criterion 3 |
+| 15  | [15-plan-saved-member2.png](./15-plan-saved-member2.png)                       | Post-Save visibility: `member2` viewing the shared `SAVED` schedule and backend-computed costs with zero PII.                  | Criterion 3 |
