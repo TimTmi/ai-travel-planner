@@ -1,0 +1,7 @@
+# Check out every text file with LF on every OS, whatever core.autocrlf says.
+* text=auto eol=lf
+
+# The product owners' data and the class eval kit are kept byte for byte
+# (data/SHA256SUMS, eval/SHA256SUMS): git never converts them.
+data/** -text
+eval/** -text
