@@ -1,9 +1,12 @@
 'use client';
 
+import { Check, Heart, RotateCcw, Save, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../../components/auth-provider';
+import { INTEREST_ICONS } from '../../components/ui/category-visuals';
+import { CardListSkeleton } from '../../components/ui/skeleton';
 import { formatProblemMessage } from '../../lib/groups-api';
 import {
   getMyProfile,
@@ -87,8 +90,8 @@ export default function ProfilePage() {
 
   if (authLoading || (!user && !authLoading)) {
     return (
-      <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
-        <p className="text-sm text-slate-600">
+      <div className="mx-auto max-w-2xl rounded-2xl border border-stone-200/80 bg-white p-8 text-center shadow-xs">
+        <p className="text-sm text-stone-600">
           {authLoading
             ? 'Đang kiểm tra phiên đăng nhập…'
             : 'Vui lòng đăng nhập để cập nhật hồ sơ sở thích.'}
@@ -96,7 +99,7 @@ export default function ProfilePage() {
         {!authLoading && (
           <Link
             href="/login?next=/profile"
-            className="mt-4 inline-flex rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+            className="mt-4 inline-flex rounded-xl bg-[#0D6E5B] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#095244]"
           >
             Đi tới trang đăng nhập
           </Link>
@@ -109,82 +112,106 @@ export default function ProfilePage() {
   const currentSelection = selected ?? [];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="animate-fade-up space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+            <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Cá nhân hóa gợi ý AI</span>
+          </span>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-stone-900 sm:text-3xl">
             Hồ sơ sở thích du lịch
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-stone-600">
             Chọn những trải nghiệm bạn yêu thích tại TP.HCM để AI chấm điểm và gợi ý địa điểm phù
             hợp cho cả nhóm.
           </p>
         </div>
-        <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800">
-          Đã chọn {currentSelection.length} / {INTEREST_OPTIONS.length}
-        </span>
+
+        <div className="inline-flex items-center gap-2 rounded-2xl border border-[#0D6E5B]/20 bg-[#E6F4F1] px-4 py-2 text-xs font-bold text-[#095244] tabular-nums">
+          <Check className="h-4 w-4 text-[#0D6E5B]" aria-hidden="true" />
+          <span>
+            Đã chọn {currentSelection.length} / {INTEREST_OPTIONS.length}
+          </span>
+        </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
-        <span className="font-semibold text-slate-800">Bảo vệ quyền riêng tư:</span> Khi lập lịch
-        trình, chỉ danh sách thẻ sở thích của bạn (gắn nhãn ẩn danh như{' '}
-        <span className="font-mono text-slate-800">m1, m2</span>) được gửi tới AI. Tên và email tài
-        khoản không bao giờ được gửi lên mô hình.
+      <div className="flex items-start gap-3 rounded-2xl border border-[#0D6E5B]/20 bg-[#E6F4F1]/55 px-4 py-3.5 text-xs leading-relaxed text-stone-700">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#0D6E5B]" aria-hidden="true" />
+        <div>
+          <span className="font-bold text-stone-900">Bảo vệ quyền riêng tư: </span>
+          Khi lập lịch trình, chỉ danh sách thẻ sở thích của bạn (gắn nhãn ẩn danh như{' '}
+          <span className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-stone-800 ring-1 ring-stone-200">
+            m1, m2
+          </span>
+          ) được gửi tới AI. Tên và email tài khoản không bao giờ được gửi lên mô hình.
+        </div>
       </div>
 
       {loadError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-700"
         >
           {loadError}
         </div>
       )}
 
       {isLoadingProfile ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Đang tải hồ sơ sở thích…
-        </div>
+        <CardListSkeleton count={4} />
       ) : (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          className="space-y-6 rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs"
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {INTEREST_OPTIONS.map((option) => {
               const active = currentSelection.includes(option.id);
+              const Icon = INTEREST_ICONS[option.id];
               return (
                 <button
                   key={option.id}
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleToggle(option.id)}
-                  className={`flex flex-col rounded-xl border p-3.5 text-left transition-all ${
+                  className={`group flex items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
                     active
-                      ? 'border-teal-600 bg-teal-50/70 ring-2 ring-teal-600/20'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-[#0D6E5B] bg-[#E6F4F1]/75 shadow-xs ring-2 ring-[#0D6E5B]/15'
+                      : 'border-stone-200/80 bg-white hover:-translate-y-0.5 hover:border-stone-300 hover:bg-[#FAF9F6] hover:shadow-xs'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-sm font-semibold ${
-                        active ? 'text-teal-900' : 'text-slate-900'
-                      }`}
-                    >
-                      {option.label}
-                    </span>
-                    <span
-                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold ${
-                        active
-                          ? 'bg-teal-600 text-white'
-                          : 'border border-slate-300 text-transparent'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      ✓
-                    </span>
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                      active
+                        ? 'bg-[#0D6E5B] text-white'
+                        : 'bg-[#FAF9F6] text-stone-600 ring-1 ring-stone-200 group-hover:bg-[#E6F4F1] group-hover:text-[#0D6E5B]'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <span className="mt-1 text-xs text-slate-500">{option.hint}</span>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-sm font-bold ${
+                          active ? 'text-[#095244]' : 'text-stone-900'
+                        }`}
+                      >
+                        {option.label}
+                      </span>
+                      <span
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors ${
+                          active
+                            ? 'bg-[#0D6E5B] text-white'
+                            : 'border border-stone-300 text-transparent'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-stone-500">{option.hint}</p>
+                  </div>
                 </button>
               );
             })}
@@ -193,7 +220,7 @@ export default function ProfilePage() {
           {saveError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             >
               {saveError}
             </div>
@@ -202,28 +229,31 @@ export default function ProfilePage() {
           {saveSuccess && (
             <div
               role="status"
-              className="rounded-lg border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm text-teal-800"
+              className="flex items-center gap-2 rounded-xl border border-[#0D6E5B]/25 bg-[#E6F4F1] px-4 py-3 text-sm font-medium text-[#095244]"
             >
-              {saveSuccess}
+              <Check className="h-4 w-4 shrink-0 text-[#0D6E5B]" aria-hidden="true" />
+              <span>{saveSuccess}</span>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-5">
             <button
               type="button"
               disabled={saving || currentSelection.length === 0}
               onClick={handleClear}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Bỏ chọn tất cả
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Bỏ chọn tất cả</span>
             </button>
 
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0D6E5B] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#095244] hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {saving ? 'Đang lưu…' : 'Lưu sở thích'}
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{saving ? 'Đang lưu…' : 'Lưu sở thích'}</span>
             </button>
           </div>
         </form>
