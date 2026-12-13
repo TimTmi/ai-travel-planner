@@ -120,7 +120,7 @@ Our API keeps its own rule codes: the `rule` values of [`docs/contract/plan-runs
 
 ## Screen recording
 
-> **TODO, not recorded yet:** a link to a screen recording, at most 5 minutes long, of one group plan on the deployment, from the request to Save.
+Youtube: [https://youtu.be/rtzcTPVabbQ](https://youtu.be/rtzcTPVabbQ)
 
 ## Decisions
 
