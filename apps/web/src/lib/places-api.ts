@@ -153,6 +153,71 @@ export function buildOsmViewUrl(lat: number, lon: number): string {
   return `https://www.openstreetmap.org/?mlat=${fLat}&mlon=${fLon}#map=17/${fLat}/${fLon}`;
 }
 
+export interface PaginatedSlice<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+export function normalizeVietnameseText(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+export function filterPlacesByText(places: PlaceSummary[], query: string): PlaceSummary[] {
+  const normalized = normalizeVietnameseText(query);
+  if (!normalized) return places;
+
+  return places.filter((place) => {
+    const haystack = [
+      place.name,
+      place.nameEn ?? '',
+      place.address,
+      place.district,
+      place.categoryVi,
+    ]
+      .map(normalizeVietnameseText)
+      .join(' ');
+    return haystack.includes(normalized);
+  });
+}
+
+export function paginateItems<T>(items: T[], page: number, pageSize: number): PaginatedSlice<T> {
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const safePage = Math.min(Math.max(1, Math.floor(page)), totalPages);
+  const start = (safePage - 1) * safePageSize;
+  const sliced = items.slice(start, start + safePageSize);
+
+  return {
+    items: sliced,
+    page: safePage,
+    pageSize: safePageSize,
+    totalItems,
+    totalPages,
+    startIndex: totalItems === 0 ? 0 : start + 1,
+    endIndex: totalItems === 0 ? 0 : start + sliced.length,
+  };
+}
+
+const UTC_DAY_TO_WEEKDAY: WeekdayCode[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+export function getVietnamWeekday(now: Date = new Date()): WeekdayCode {
+  const vnTimeMs = now.getTime() + 7 * 60 * 60 * 1000;
+  const vnDay = new Date(vnTimeMs).getUTCDay();
+  return UTC_DAY_TO_WEEKDAY[vnDay] ?? 'mon';
+}
+
 export async function searchPlacesApi(
   params: PlaceQueryParams = {},
   config?: PlacesApiConfig,

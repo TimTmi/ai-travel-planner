@@ -2,16 +2,64 @@
 
 :root {
   color-scheme: light;
+  --bg-canvas: #faf9f6;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f0e9;
+  --brand-primary: #0d6e5b;
+  --brand-primary-hover: #095244;
+  --brand-primary-soft: #e6f4f1;
+  --brand-accent: #d97706;
+  --brand-accent-soft: #fef3c7;
+  --ink-strong: #1c1917;
+  --ink-muted: #57534e;
 }
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--bg-canvas);
+  color: var(--ink-strong);
   font-family:
+    'Be Vietnam Pro',
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
-    Roboto,
     sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-shimmer {
+  background: linear-gradient(90deg, #ede9e0 25%, #f7f5f0 50%, #ede9e0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.28s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shimmer,
+  .animate-fade-up {
+    animation: none;
+  }
 }
