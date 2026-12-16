@@ -29,6 +29,14 @@ export const ONE_REPLY =
 export const NO_REPEAT =
   'Never make a call again with the same arguments: its answer would be the same.';
 
+/**
+ * Said again next to stage 1's answer instruction: a third of the A1 runs framed places of the
+ * search that were not candidates, and each cost a repair round (AI-LOG, PA#4 A1).
+ */
+export const FRAME_FROM_CANDIDATES =
+  'Before you answer, check every placeId in the frame is one of your candidates: take each one ' +
+  'from your candidates, never from the search, and leave out any other.';
+
 /** The tool calls stage 1 is asked to keep to, so stage 2 has enough of the run's limit left. */
 export const PROPOSE_TOOL_CALLS = 5;
 
@@ -73,6 +81,7 @@ export const PROPOSE_SYSTEM = [
   `timeOfDay is one of ${TIMES_OF_DAY.join(', ')}.`,
   '',
   'Use only the keys of the example below: a note on hours or rain goes in the reason.',
+  FRAME_FROM_CANDIDATES,
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(PROPOSAL_EXAMPLE),
 ].join('\n');

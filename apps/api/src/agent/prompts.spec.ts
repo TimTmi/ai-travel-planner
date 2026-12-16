@@ -9,6 +9,7 @@ import { MAX_CANDIDATES, MIN_CANDIDATES, proposalSchema } from './proposal.schem
 import {
   ANSWER_TOOL,
   BUILD_SYSTEM,
+  FRAME_FROM_CANDIDATES,
   NO_MONEY,
   NO_REPEAT,
   ONE_REPLY,
@@ -94,6 +95,14 @@ describe('PROPOSE_SYSTEM', () => {
   it('asks for as many candidates as the check accepts, in every time of day it accepts', () => {
     expect(PROPOSE_SYSTEM).toContain(`${MIN_CANDIDATES} to ${MAX_CANDIDATES} places`);
     expect(PROPOSE_SYSTEM).toContain(TIMES_OF_DAY.join(', '));
+  });
+
+  it('repeats that the frame names only candidates next to the answer instruction, since frames named others', () => {
+    const lines = PROPOSE_SYSTEM.split('\n');
+    const answerAt = lines.findIndex((line) => line.startsWith('When you are done, answer'));
+    expect(lines.slice(answerAt - 2, answerAt)).toContain(FRAME_FROM_CANDIDATES);
+    expect(FRAME_FROM_CANDIDATES).toMatch(/frame/);
+    expect(FRAME_FROM_CANDIDATES).toMatch(/candidates/);
   });
 
   it('states the run’s limit of tool calls, and leaves stage 2 most of it', () => {
