@@ -20,6 +20,23 @@ export const TOOLS_ONLY =
 export const NO_MONEY =
   'Never state an amount of money, such as a price, a cost, a cap or a total: code computes every cost.';
 
+/**
+ * Each reply of the model takes seconds whatever it holds, so the turns set a run's time more than
+ * its calls do (AI-LOG, PA#4 A1): both stages ask for their calls together, and never twice.
+ */
+export const ONE_REPLY =
+  'Make the calls you need together, in one reply: they run in order, and every reply takes time.';
+export const NO_REPEAT =
+  'Never make a call again with the same arguments: its answer would be the same.';
+
+/**
+ * Said again next to stage 1's answer instruction: a third of the A1 runs framed places of the
+ * search that were not candidates, and each cost a repair round (AI-LOG, PA#4 A1).
+ */
+export const FRAME_FROM_CANDIDATES =
+  'Before you answer, check every placeId in the frame is one of your candidates: take each one ' +
+  'from your candidates, never from the search, and leave out any other.';
+
 /** The tool calls stage 1 is asked to keep to, so stage 2 has enough of the run's limit left. */
 export const PROPOSE_TOOL_CALLS = 5;
 
@@ -45,12 +62,14 @@ export const PROPOSE_SYSTEM = [
   '',
   TOOLS_ONLY,
   `The run has ${LIMITS.toolCalls} tool calls for both stages. Use at most ${PROPOSE_TOOL_CALLS} here, for example:`,
-  '- search_places with few filters or none, rather than many narrow searches. Each place comes',
-  '  with its hours for each date, its menu, and its minutes from the start and to the others',
-  '  listed. Leave date and time out unless you need them: they keep only places open then;',
-  '- get_weather once for each date, to keep outdoor places away from rainy hours;',
-  '- get_profile only for a member whose visited places you need: one member per call, and the',
-  '  request already gives every member’s interests.',
+  '- search_places once, with no filter or only `date`, rather than narrow searches: it lists',
+  '  first the places that share the most of the members’ interests, and `date` keeps those open',
+  '  that day. Each place comes with its hours for each date, its menu, and its minutes from the',
+  '  start and to the others listed;',
+  '- get_weather once for each date, to keep outdoor places away from rainy hours.',
+  'Skip get_profile: the request already gives every member’s interests.',
+  ONE_REPLY,
+  NO_REPEAT,
   '',
   `Propose ${MIN_CANDIDATES} to ${MAX_CANDIDATES} places from the search results. Score each from 0 to 10 for every member,`,
   'by how well it suits that member’s interests, with one sentence of reasoning based only on what',
@@ -62,6 +81,7 @@ export const PROPOSE_SYSTEM = [
   `timeOfDay is one of ${TIMES_OF_DAY.join(', ')}.`,
   '',
   'Use only the keys of the example below: a note on hours or rain goes in the reason.',
+  FRAME_FROM_CANDIDATES,
   'When you are done, answer with this JSON only, with no tool call and no other text:',
   JSON.stringify(PROPOSAL_EXAMPLE),
 ].join('\n');
@@ -99,6 +119,23 @@ const SCHEDULE_EXAMPLE = {
   ],
 };
 
+/** Stage 2's answer tool (StageSpec.answerTool): stops it finds nothing wrong with are the answer. */
+export const ANSWER_TOOL = 'validate_plan';
+
+/** Tells the model what the loop does with a passing call of ANSWER_TOOL. */
+export const VALIDATED_IS_ANSWER =
+  `When ${ANSWER_TOOL} finds no problem, those stops are your answer and the stage ends: ` +
+  'so call it on the stops you would answer with.';
+
+/**
+ * Stage 2's size of a day. Every extra stop is one more leg, opening period and cost to get
+ * right, and the A1 runs that used every call had packed their days (o10: 15 stops on two dates;
+ * AI-LOG, PA#4 A1). The checks still accept any number of stops from one a date.
+ */
+export const COMPACT_DAY =
+  'Keep each date compact: about 3 to 5 stops that fit with time to spare, not as many as the ' +
+  'hours hold. Fewer stops leave room for travel, opening hours and the caps.';
+
 export const BUILD_SYSTEM = [
   'You plan a group day out in Ho Chi Minh City. This is stage 2 of 2: you build the schedule from',
   'the candidates the user kept. Every pinned place must be in it, and no removed place.',
@@ -106,16 +143,21 @@ export const BUILD_SYSTEM = [
   TOOLS_ONLY,
   'This stage starts afresh: the tool results of stage 1 are not here, only your proposal. The',
   'opening says how many tool calls are left. For example:',
-  '- search_places once, with no filter: the candidates you kept come first, each with its hours,',
-  '  its menu, and its minutes from the start and to the others listed;',
+  '- search_places once, with no filter, and get_weather for each date in the same reply: the',
+  '  candidates you kept come first, each with its hours, its menu, and its minutes from the start',
+  '  and to the others listed;',
   '- get_menu or get_travel_time only for a place or a leg the search did not give;',
-  '- get_weather for a date only if you schedule an outdoor place and need its hours;',
-  '- compute_cost once on your stops, to see what they cost each member;',
-  '- validate_plan once on them before you answer. If it names a problem, fix the stops and call',
-  '  validate_plan again while calls are left.',
+  '- compute_cost on your stops, to see what they cost each member, in one reply with validate_plan;',
+  '- validate_plan on the same stops. If it names a problem, change the stops and call both again',
+  '  while calls are left.',
+  VALIDATED_IS_ANSWER,
+  ONE_REPLY,
+  NO_REPEAT,
   'Code still computes the cost and checks every answer.',
   '',
+  COMPACT_DAY,
   'The stops:',
+  '- each stop ends after it starts: its end is its start plus the minutes you stay there;',
   '- every stop on a date of the request, within its dayStart and dayEnd, and within one opening',
   '  period of the place (your frame says roughly when each place fits; validate_plan names a stop',
   '  that is closed);',
@@ -145,7 +187,16 @@ export const BUILD_SYSTEM = [
 ].join('\n');
 
 export function proposeOpening(request: PlanRequest): string {
-  return `The request:\n${JSON.stringify(requestForModel(request))}`;
+  const lines = [`The request:\n${JSON.stringify(requestForModel(request))}`];
+  const { start } = request;
+  // Both frames refused in the A1 baseline named the start place (AI-LOG, PA#4 A1).
+  if ('placeId' in start) {
+    lines.push(
+      `The start, ${start.placeId}, is where each day begins: it goes in the frame only if it is ` +
+        'one of your candidates.',
+    );
+  }
+  return lines.join('\n');
 }
 
 export function buildOpening(input: BuildInput): string {

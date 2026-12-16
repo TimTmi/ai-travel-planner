@@ -1,0 +1,39 @@
+AI Travel Planner eval · data /home/tmi/projects/awad/ai-travel-planner/repo/.cache/own-eval-data · AI Travel Planner shared data (product owners)
+requests /home/tmi/projects/awad/ai-travel-planner/repo/own-eval/requests.jsonl · plans /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-17-own-a1c/plans.jsonl · tool log /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-17-own-a1c/tool-log.jsonl · cap reading: lowest
+
+14 requests, 14 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  o01              7     6   38.257          0  m1 123,000, m2 123,000, m3 123,000, m4 123,000
+  o02              5     6   22.144          0  m1 220,000, m2 220,000
+  o03              4     6   19.989          0  m1 245,000, m2 245,000, m3 245,000
+  o04              5     6   18.999          0  me 168,000
+  o05              4     5   25.639          0  me 70,000
+  o06              3     6   22.147          0  m1 220,000, m2 220,000, m3 220,000
+  o07              4     8   19.605          0  me 80,000
+  o08              5     5   26.261          0  m1 28,000, m2 63,000, m3 68,000
+  o09              3     6   16.553          0  m1 420,000, m2 450,000
+  o10              8    10   27.236          0  m1 160,000, m2 200,000, m3 105,000
+  o11              5     4   60.324          0  m1 68,000, m2 100,000
+  o12              5     5   49.576          0  m1 160,000, m2 160,000, m3 160,000
+  o13              5     6   18.702          0  m1 140,000, m2 140,000
+  o14              4     7   36.448          0  m1 102,000, m2 97,000, m3 113,000
+
+Violations (0)
+
+Tool calls with the wrong structure (0 of 86)
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             0                  ok    (target = 0)
+  tool calls with correct structure    100.0% (86/86)     ok    (target >= 80.0%)
+  time for one plan, p90               49.576 s           ok    (target < 60 s)
+  slowest plan                         60.324 s           ok    (target <= 90 s)
+  most tool calls in a plan            10                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+PASS

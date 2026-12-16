@@ -3,6 +3,8 @@ import {
   ModelError,
   type ModelClient,
   type ModelMessage,
+  type ModelReply,
+  type ModelRequest,
   type ModelTool,
   type ModelToolCall,
 } from '../model/model-client';
@@ -14,7 +16,7 @@ import {
   type AgentWarning,
   type ToolCallRecord,
 } from './agent-service';
-import { LIMITS } from './limits';
+import { LIMITS, MODEL_CALL_MS, STOP_AT_MS } from './limits';
 import { NO_TOOLS_LEFT, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
@@ -58,6 +60,13 @@ export interface StageSpec<T, P> {
   system: string;
   opening: string;
   check(text: string | null): Checked<T, P>;
+  /**
+   * A tool whose arguments are an answer in the stage's format (stage 2's validate_plan). Once a
+   * call of it has run, `check` reads its arguments as an answer: if they pass, they are the
+   * stage's answer and the stage ends, the rest of the reply not run. If not, nothing happens:
+   * the model hears the tool's result and goes on, with no repair round.
+   */
+  answerTool?: string;
 }
 
 export interface StageOutcome<T, P> {
@@ -88,7 +97,7 @@ export class StageRun {
   ) {
     this.startedAt = deps.clock.now();
     this.modelTools = deps.tools.map(toModelTool);
-    const left = LIMITS.timeMs - start.elapsedMs;
+    const left = STOP_AT_MS - start.elapsedMs;
     if (left > 0) {
       this.cancelDeadline = deps.clock.setTimer(() => this.controller.abort(), left);
     } else {
@@ -148,7 +157,8 @@ export class StageRun {
 
   /**
    * Talks with the model until it gives an answer the stage accepts, or a limit is reached. A
-   * reply with tool calls runs them in order; a reply without any is an answer. The calls of a
+   * reply with tool calls runs them in order; a reply without any is an answer, and so are the
+   * arguments of a call of `answerTool` that pass the check. The calls of a
    * reply past the limit are answered "not run", never run nor recorded, and the model is asked
    * for its answer; a reply that still asks for tools when none are left ends the stage.
    */
@@ -166,7 +176,7 @@ export class StageRun {
       const tools = this.toolCallsLeft() > 0 ? this.modelTools : [];
       let reply;
       try {
-        reply = await this.deps.model.complete({ messages, tools }, this.signal);
+        reply = await this.complete({ messages, tools });
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
         if (error.kind === 'aborted') return this.stop('time', best);
@@ -186,6 +196,13 @@ export class StageRun {
             if (this.signal.aborted) return this.stop('time', best);
             content = await this.callTool(call);
             if (this.signal.aborted) return this.stop('time', best);
+            if (call.name === spec.answerTool) {
+              const checked = spec.check(call.arguments);
+              if (checked.result !== undefined && checked.problems.length === 0) {
+                const answer = { result: checked.result, problems: checked.problems };
+                return { best: answer, usage: this.usage(), trace: this.trace() };
+              }
+            }
           }
           // Every call id of the reply gets its tool message, as the model's API expects.
           this.send(messages, { role: 'tool', toolCallId: call.id, content });
@@ -212,6 +229,33 @@ export class StageRun {
       }
       this.repairRounds++;
       this.send(messages, { role: 'user', content: repairNote(checked.problems) });
+    }
+  }
+
+  /**
+   * One model call, cut after MODEL_CALL_MS and sent again while the run has time: a stalled call
+   * would otherwise spend the run's time. The run's deadline cuts any of them as before.
+   */
+  private async complete(request: ModelRequest): Promise<ModelReply> {
+    for (;;) {
+      const call = new AbortController();
+      const cut = () => call.abort();
+      this.signal.addEventListener('abort', cut, { once: true });
+      if (this.signal.aborted) cut();
+      let stalled = false;
+      const cancel = this.deps.clock.setTimer(() => {
+        stalled = true;
+        cut();
+      }, MODEL_CALL_MS);
+      try {
+        return await this.deps.model.complete(request, call.signal);
+      } catch (error) {
+        const retry = stalled && !this.signal.aborted;
+        if (!(retry && error instanceof ModelError && error.kind === 'aborted')) throw error;
+      } finally {
+        cancel();
+        this.signal.removeEventListener('abort', cut);
+      }
     }
   }
 

@@ -18,7 +18,7 @@ import {
 } from './agent-service';
 import { readAnswer } from './answer';
 import { checkProposal } from './proposal.schema';
-import { BUILD_SYSTEM, PROPOSE_SYSTEM, buildOpening, proposeOpening } from './prompts';
+import { ANSWER_TOOL, BUILD_SYSTEM, PROPOSE_SYSTEM, buildOpening, proposeOpening } from './prompts';
 import type { RunClock } from './run-clock';
 import type { AgentTool, ToolContext } from './tool';
 
@@ -77,6 +77,8 @@ export class ModelAgentService implements AgentService {
               system: BUILD_SYSTEM,
               opening: buildOpening(input),
               check: (text) => this.checkSchedule(text, input, weather.value),
+              // Stops validate_plan found nothing wrong with, and the same checks pass: the answer.
+              answerTool: ANSWER_TOOL,
             });
       // No schedule passed the schema before a limit: an empty one, with what is wrong with it.
       const schedule = outcome.best?.result ?? { stops: [] };

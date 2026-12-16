@@ -1,0 +1,37 @@
+AI Travel Planner eval · data /home/tmi/projects/awad/ai-travel-planner/repo/data · AI Travel Planner shared data (product owners)
+requests /home/tmi/projects/awad/ai-travel-planner/repo/eval/dev-set/requests.jsonl · plans /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-17-dev-a1c/plans.jsonl · tool log /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-17-dev-a1c/tool-log.jsonl · cap reading: lowest
+
+12 requests, 12 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  d01              5     5    19.48          0  me 110,000
+  d02              4     5   17.704          0  me 97,000
+  d03              6     5   31.868          0  m1 175,000, m2 185,000, m3 180,000
+  d04              8    12   63.196          0  m1 300,000, m2 300,000, m3 300,000, m4 300,000
+  d05              3     9   30.663          0  me 390,000
+  d06              3     9   26.366          0  m1 69,000, m2 62,000
+  d07              4     8    20.21          0  me 60,000
+  d08              5     5   23.539          0  m1 55,000, m2 80,000, m3 55,000, m4 45,000, m5 45,000
+  d09              4     8   21.659          0  me 34,000
+  d10              8     9   23.964          0  me 320,000
+  d11              3     6   16.425          0  m1 289,000, m2 299,000
+  d12              5     6    22.64          0  me 24,000
+
+Violations (0)
+
+Tool calls with the wrong structure (0 of 87)
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             0                  ok    (target = 0)
+  tool calls with correct structure    100.0% (87/87)     ok    (target >= 80.0%)
+  time for one plan, p90               31.868 s           ok    (target < 60 s)
+  slowest plan                         63.196 s           ok    (target <= 90 s)
+  most tool calls in a plan            12                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+PASS

@@ -17,6 +17,7 @@ import {
 } from './agent-service';
 import { ModelAgentService } from './model-agent.service';
 import { ToolError, defineTool, type AgentTool, type ToolContext } from './tool';
+import { validatePlanTool } from './tools/validate-plan';
 
 // The agent loop and its limits (A5), with FakeModel, fake tools and a fake clock: no network, no
 // model. Every FakeModel script is exact: a loop that calls the model once too often gets the
@@ -595,6 +596,74 @@ describe('stage 2: build, repair rounds and the best draft', () => {
     expect(draft.schedule).toEqual(asSchedule(day()));
   });
 
+  it('ends at a validate_plan whose stops pass the answer’s checks: they are the answer', async () => {
+    const run = vi.fn();
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())], look())],
+      { weather, tools: [validatePlanTool(catalog, weather), lookTool([], run)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p098'] }));
+
+    expect(model.requests).toHaveLength(1);
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.violations).toEqual([]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.cost).toEqual(computeCost(asSchedule(day()), LABELS, catalog));
+    // The rest of the reply is neither run nor recorded: the stage has its answer.
+    expect(run).not.toHaveBeenCalled();
+    expect(draft.trace.toolCalls.map((c) => c.tool)).toEqual(['validate_plan']);
+    expect(draft.trace.repairRounds).toBe(0);
+  });
+
+  it('goes on after a validate_plan whose stops break a rule: no answer, no repair round', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day('p001'))]), answer(day())],
+      { weather, tools: [validatePlanTool(catalog, weather)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p098'] }));
+
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]?.messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: expect.stringContaining('"rule":"pin-missing"') as unknown,
+    });
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.trace.repairRounds).toBe(0);
+    expect(draft.trace.blocked).toEqual([]);
+  });
+
+  it('checks validate_plan’s stops with the stage’s own weather, whatever the tool said', async () => {
+    // The tool hears no rain; the stage's read has 90% at 18:00, where p098 is outdoor.
+    const stageWeather = weatherOf([{ date: SAT, hour: 18, rainChancePct: 90 }]);
+    const sunny = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())]), answer(day('p001', 'p128'))],
+      { weather: stageWeather, tools: [validatePlanTool(catalog, sunny)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(model.requests).toHaveLength(2);
+    expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
+  });
+
+  it('never ends stage 1 on a validate_plan call', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())]), answer(proposalJson())],
+      { weather, tools: [validatePlanTool(catalog, weather)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(2);
+    expect(result.candidates).toHaveLength(8);
+  });
+
   it('validates with the weather source’s rows for the request’s dates', async () => {
     const weather = weatherOf([{ date: SAT, hour: 18, rainChancePct: 90 }]);
     const { service } = setup([answer(day()), answer(day('p001', 'p128'))], { weather });
@@ -683,11 +752,32 @@ describe('the time limit: 90 s over the whole run', () => {
       { clock },
     );
 
-    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 80_000 }));
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 78_000 }));
 
     expect(draft.warning?.limit).toBe('time');
-    expect(draft.usage.elapsedMs).toBe(90_000);
+    expect(draft.usage.elapsedMs).toBe(88_000);
     expect(draft.trace.toolCalls).toHaveLength(1);
+  });
+
+  it('stops itself at 88 s, so a run cut by the limit never logs more than 90 s', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 88_000)], { clock });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('time');
+    expect(result.usage.elapsedMs).toBe(88_000);
+  });
+
+  it('starts no stage 2 when stage 1 ended at 88 s', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup([answer(day())], { weather });
+
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 88_000 }));
+
+    expect(model.requests).toHaveLength(0);
+    expect(weather.hourly).not.toHaveBeenCalled();
+    expect(draft.warning?.limit).toBe('time');
   });
 
   it('calls the model no more once the deadline passed while it was answering', async () => {
@@ -853,6 +943,58 @@ describe('the time limit: 90 s over the whole run', () => {
     expect(result.trace.toolCalls[0]?.durationMs).toBe(5_000);
     expect(result.usage.elapsedMs).toBe(8_000);
     expect(result.warning?.limit).toBe('time');
+  });
+});
+
+describe('a stalled model call: cut at 30 s and asked again, within the run’s time', () => {
+  it('asks again, with the same request, when a call has not answered in 30 s', async () => {
+    const clock = new FakeClock();
+    const { service, model } = setup([hangAndAdvance(clock, 30_000), answer(proposalJson())], {
+      clock,
+    });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]).toEqual(model.requests[0]);
+    expect(result.candidates).toHaveLength(8);
+    expect(result.warning).toBeUndefined();
+    // The time lost waiting is the run's: never taken off what it logs.
+    expect(result.usage.elapsedMs).toBe(30_000);
+    expect(result.usage.inputTokens).toBe(TOKENS.inputTokens);
+  });
+
+  it('waits for a call that answers just inside 30 s', async () => {
+    const clock = new FakeClock();
+    const { service, model } = setup(
+      [
+        () => {
+          clock.advance(29_999);
+          return answer(proposalJson());
+        },
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(1);
+    expect(result.candidates).toHaveLength(8);
+  });
+
+  it('still stops the run at 88 s when the call asked again stalls too', async () => {
+    const clock = new FakeClock();
+    // Stage 2 starts at 50 s: the first call is cut at 80 s, the second stalls to the 88 s stop.
+    const { service, model } = setup(
+      [hangAndAdvance(clock, 30_000), hangAndAdvance(clock, 8_000)],
+      { clock },
+    );
+
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 50_000 }));
+
+    expect(model.requests).toHaveLength(2);
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.usage.elapsedMs).toBe(88_000);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   AgentFailure,
   type AgentLimit,
   type AgentSession,
+  type AgentTrace,
   type AgentUsage,
   type Proposal,
   type ToolCallRecord,
@@ -208,12 +209,27 @@ interface RunLine {
   warning: AgentLimit | null;
   /** What is still wrong with the draft written, in our rule codes. */
   violations: Violation[];
+  /**
+   * Every answer the checks refused, in order, with its problems: why the run used its repair
+   * rounds. The answer that ended a stage at a limit is included (AgentTrace.blocked).
+   */
+  blocked: Blocked[];
   failure: {
     stage: 'propose' | 'build';
     /** The model's error kind, `weather`, or `bug` for an error in our own code. */
     kind: string;
     status?: number;
   } | null;
+}
+
+interface Blocked {
+  stage: 'propose' | 'build';
+  problems: (string | Violation)[];
+}
+
+/** A stage's refused answers, each with the stage it was given in. */
+function blockedIn(stage: Blocked['stage'], trace: Pick<AgentTrace, 'blocked'>): Blocked[] {
+  return trace.blocked.map((problems) => ({ stage, problems }));
 }
 
 interface RequestResult {
@@ -262,7 +278,7 @@ async function runRequest(kit: KitRequest, deps: RunDeps): Promise<RequestResult
     });
   const runLine = (
     usage: AgentUsage,
-    rest: Pick<RunLine, 'warning' | 'violations' | 'failure'>,
+    rest: Pick<RunLine, 'warning' | 'violations' | 'blocked' | 'failure'>,
   ): RunLine => ({
     requestId: kit.id,
     inputTokens: usage.inputTokens,
@@ -294,6 +310,7 @@ async function runRequest(kit: KitRequest, deps: RunDeps): Promise<RequestResult
         run: runLine(draft.usage, {
           warning: draft.warning?.limit ?? null,
           violations: draft.violations,
+          blocked: [...blockedIn('propose', proposal.trace), ...blockedIn('build', draft.trace)],
           failure: null,
         }),
         exitCode: 0,
@@ -305,6 +322,10 @@ async function runRequest(kit: KitRequest, deps: RunDeps): Promise<RequestResult
         error.stage === 'build'
           ? [...proposal!.trace.toolCalls, ...error.trace.toolCalls]
           : error.trace.toolCalls;
+      const blocked = [
+        ...(error.stage === 'build' ? blockedIn('propose', proposal!.trace) : []),
+        ...blockedIn(error.stage, error.trace),
+      ];
       const cause = error.cause;
       return {
         plan: empty(records, error.usage),
@@ -312,6 +333,7 @@ async function runRequest(kit: KitRequest, deps: RunDeps): Promise<RequestResult
         run: runLine(error.usage, {
           warning: null,
           violations: [],
+          blocked,
           failure: {
             stage: error.stage,
             kind: cause instanceof ModelError ? cause.kind : 'weather',
@@ -342,6 +364,7 @@ async function runRequest(kit: KitRequest, deps: RunDeps): Promise<RequestResult
       run: runLine(usage, {
         warning: null,
         violations: [],
+        blocked: proposal ? blockedIn('propose', proposal.trace) : [],
         failure: { stage: proposal ? 'build' : 'propose', kind: 'bug' },
       }),
       exitCode: 3,
