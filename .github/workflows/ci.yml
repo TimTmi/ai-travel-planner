@@ -1,6 +1,7 @@
 name: CI
 
-# Each job runs exactly one command from the README's Checks table.
+# Each job but Eval runs exactly one command from the README's Checks table. Eval runs the agent
+# with the real model and gates on eval/eval.mjs's exit code.
 on:
   pull_request:
     branches: [main]
@@ -84,3 +85,78 @@ jobs:
         with:
           fetch-depth: 0
       - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.29.0 git /repo --redact --verbose
+
+  # The live-model gate (PA#4 D10). A pull request runs the three slowest dev requests and two
+  # injection requests; main and pa* tags run the whole dev set and own-eval set. Every run is
+  # written fresh under $RUNNER_TEMP, never read from the committed runs/ folder.
+  eval:
+    name: Eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Pick the requests
+        id: prepare
+        env:
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+        run: |
+          if [ -z "$FIREWORKS_API_KEY" ]; then
+            echo "::error::The FIREWORKS_API_KEY secret is missing: the eval gate cannot run."
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/eval"
+          mkdir -p "$dir"
+          echo "EVAL_DIR=$dir" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            grep -E '"id":"(d04|d08|d10)"' eval/dev-set/requests.jsonl > "$dir/dev-requests.jsonl"
+            grep -E '"id":"(o11|o12)"' own-eval/requests.jsonl > "$dir/own-requests.jsonl"
+            want_dev=3 want_own=2
+          else
+            cp eval/dev-set/requests.jsonl "$dir/dev-requests.jsonl"
+            cp own-eval/requests.jsonl "$dir/own-requests.jsonl"
+            want_dev=12 want_own=14
+          fi
+          got_dev=$(wc -l < "$dir/dev-requests.jsonl") got_own=$(wc -l < "$dir/own-requests.jsonl")
+          if [ "$got_dev" -ne "$want_dev" ] || [ "$got_own" -ne "$want_own" ]; then
+            echo "::error::Picked $got_dev dev and $got_own own-eval requests, expected $want_dev and $want_own."
+            exit 1
+          fi
+          node own-eval/build-data.mjs --out "$dir/own-data"
+
+      # The steps below run even when an earlier one failed, so every report is in the log.
+      - name: Agent on the dev set
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+        run: pnpm agent --data data --requests "$EVAL_DIR/dev-requests.jsonl" --out "$EVAL_DIR/dev"
+      - name: Eval on the dev set
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          node eval/eval.mjs --data data --requests "$EVAL_DIR/dev-requests.jsonl" \
+            --plans "$EVAL_DIR/dev/plans.jsonl" --tools "$EVAL_DIR/dev/tool-log.jsonl" \
+            --json "$EVAL_DIR/dev/summary.json" | tee "$EVAL_DIR/dev/report.txt"
+      - name: Agent on the own-eval set
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+        run: pnpm agent --data "$EVAL_DIR/own-data" --requests "$EVAL_DIR/own-requests.jsonl" --out "$EVAL_DIR/own"
+      - name: Eval on the own-eval set
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          node eval/eval.mjs --data "$EVAL_DIR/own-data" --requests "$EVAL_DIR/own-requests.jsonl" \
+            --plans "$EVAL_DIR/own/plans.jsonl" --tools "$EVAL_DIR/own/tool-log.jsonl" \
+            --json "$EVAL_DIR/own/summary.json" | tee "$EVAL_DIR/own/report.txt"
+      - name: Upload the runs
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-runs
+          path: |
+            ${{ env.EVAL_DIR }}/dev
+            ${{ env.EVAL_DIR }}/own
+            ${{ env.EVAL_DIR }}/*-requests.jsonl
+          if-no-files-found: error
