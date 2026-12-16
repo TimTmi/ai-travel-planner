@@ -1167,3 +1167,12 @@ Kept: `SELF_ASSESSMENT_REPORT.md` (7 PA#3 rubric criteria totaling `95 / 100` wi
 Changed: verified every cited backend path on disk before writing (`apps/api/src/domain/cost.ts`, `apps/api/src/domain/schedule.schema.ts`, `apps/api/src/agent/command/main.ts`, and `model-agent.service.spec.ts` / `call-budget.spec.ts` / `run-clock.spec.ts` instead of guessed filenames from an earlier draft).
 Rejected: claiming `100 / 100` without deducting for deferred `T2.4`, Render free-tier cold start, non-independent I2 checks on Track A's criteria, and multi-screen commits in PR #62; editing `PA3.md` (already completed and merged in PRs #63–#64).
 By hand: agreeing on `95 / 100` as a team, recording and uploading the demo video (`https://youtu.be/rtzcTPVabbQ`), committing, pushing, tagging `pa3`, repeating the offline marking run on the tag, and zipping `23127228-23127395_95.zip`.
+
+## 2026-12-16 — PA#4 plan
+
+Tool: Antigravity.
+Asked for: auditing our PA#3 codebase (`.github/workflows/ci.yml`, `own-eval/requests.jsonl`, `runs/2026-12-12-dev/runs.jsonl`, `model-agent.service.spec.ts`) against the PA#4 rubric and drafting bilingual `docs/PAs/PA4/pa4-plan.md` and `docs/PAs/PA4/pa4-plan-vi.md` in the same two-track format as PA#2/PA#3.
+Kept: `docs/PAs/PA4/pa4-plan.md` and `docs/PAs/PA4/pa4-plan-vi.md` (with decisions `D10`–`D13`, dependency graph, Track A/B task breakdown, mutation-test requirement for `B2`, Rules of Engagement for `B3` red-team, `Where we stop it` outline, 31-hour schedule, and risk table) plus Prettier-formatted `docs/PAs/PA4/Requirement.md` and the PA#4 rubric copy.
+Changed: placed `B1` (`own-eval/` injection & honest-budget requests `o11`–`o14`) ahead of `A1`/`A2` so every injection case lands before any prompt/agent change handling it (criterion 1); formatted the two copied PA#4 course docs after `prettier --check` flagged them so CI `Format check` stays green.
+Rejected: running the full 26-request eval on every PR (opted for a 5-request PR subset + full run on `main` and `pa*` tags per rubric criterion 1 to protect Fireworks quota), and building the PA#5 Posts feature early just to test the promotional-posts rule (proved structurally via strict 7-tool allowlist and catalog/prompt field allowlist tests instead).
+By hand: adding the PA#4 rubric and requirement files, approving decisions `D10`–`D13`, committing and opening the `docs/pa4-plan` PR for Khoa's review.
