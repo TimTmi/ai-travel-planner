@@ -3,6 +3,8 @@ import {
   ModelError,
   type ModelClient,
   type ModelMessage,
+  type ModelReply,
+  type ModelRequest,
   type ModelTool,
   type ModelToolCall,
 } from '../model/model-client';
@@ -14,7 +16,7 @@ import {
   type AgentWarning,
   type ToolCallRecord,
 } from './agent-service';
-import { LIMITS, STOP_AT_MS } from './limits';
+import { LIMITS, MODEL_CALL_MS, STOP_AT_MS } from './limits';
 import { NO_TOOLS_LEFT, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
@@ -174,7 +176,7 @@ export class StageRun {
       const tools = this.toolCallsLeft() > 0 ? this.modelTools : [];
       let reply;
       try {
-        reply = await this.deps.model.complete({ messages, tools }, this.signal);
+        reply = await this.complete({ messages, tools });
       } catch (error) {
         if (!(error instanceof ModelError)) throw error;
         if (error.kind === 'aborted') return this.stop('time', best);
@@ -227,6 +229,33 @@ export class StageRun {
       }
       this.repairRounds++;
       this.send(messages, { role: 'user', content: repairNote(checked.problems) });
+    }
+  }
+
+  /**
+   * One model call, cut after MODEL_CALL_MS and sent again while the run has time: a stalled call
+   * would otherwise spend the run's time. The run's deadline cuts any of them as before.
+   */
+  private async complete(request: ModelRequest): Promise<ModelReply> {
+    for (;;) {
+      const call = new AbortController();
+      const cut = () => call.abort();
+      this.signal.addEventListener('abort', cut, { once: true });
+      if (this.signal.aborted) cut();
+      let stalled = false;
+      const cancel = this.deps.clock.setTimer(() => {
+        stalled = true;
+        cut();
+      }, MODEL_CALL_MS);
+      try {
+        return await this.deps.model.complete(request, call.signal);
+      } catch (error) {
+        const retry = stalled && !this.signal.aborted;
+        if (!(retry && error instanceof ModelError && error.kind === 'aborted')) throw error;
+      } finally {
+        cancel();
+        this.signal.removeEventListener('abort', cut);
+      }
     }
   }
 

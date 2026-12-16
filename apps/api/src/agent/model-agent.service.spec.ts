@@ -946,6 +946,58 @@ describe('the time limit: 90 s over the whole run', () => {
   });
 });
 
+describe('a stalled model call: cut at 30 s and asked again, within the run’s time', () => {
+  it('asks again, with the same request, when a call has not answered in 30 s', async () => {
+    const clock = new FakeClock();
+    const { service, model } = setup([hangAndAdvance(clock, 30_000), answer(proposalJson())], {
+      clock,
+    });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]).toEqual(model.requests[0]);
+    expect(result.candidates).toHaveLength(8);
+    expect(result.warning).toBeUndefined();
+    // The time lost waiting is the run's: never taken off what it logs.
+    expect(result.usage.elapsedMs).toBe(30_000);
+    expect(result.usage.inputTokens).toBe(TOKENS.inputTokens);
+  });
+
+  it('waits for a call that answers just inside 30 s', async () => {
+    const clock = new FakeClock();
+    const { service, model } = setup(
+      [
+        () => {
+          clock.advance(29_999);
+          return answer(proposalJson());
+        },
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(1);
+    expect(result.candidates).toHaveLength(8);
+  });
+
+  it('still stops the run at 88 s when the call asked again stalls too', async () => {
+    const clock = new FakeClock();
+    // Stage 2 starts at 50 s: the first call is cut at 80 s, the second stalls to the 88 s stop.
+    const { service, model } = setup(
+      [hangAndAdvance(clock, 30_000), hangAndAdvance(clock, 8_000)],
+      { clock },
+    );
+
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 50_000 }));
+
+    expect(model.requests).toHaveLength(2);
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.usage.elapsedMs).toBe(88_000);
+  });
+});
+
 describe('records: every tool call as the model made it', () => {
   it('keeps the raw arguments and the rejected calls, each with its error', async () => {
     const failing = defineTool({
