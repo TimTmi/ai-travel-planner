@@ -27,8 +27,8 @@ Ba câu hỏi của chủ đề 10 xuyên suốt toàn bộ kế hoạch này:
 | ------------------------------------------------------------------------------------- | ------ | ---------- |
 | S0 · Chốt quyết định (`D10`–`D13`) & thêm GitHub Secret `FIREWORKS_API_KEY`           | cả hai | ⬜         |
 | B1 · Thêm các ca injection & honest-budget vào `own-eval/`                            | B      | ✅         |
-| A2 · Dựng job CI `Eval` chạy model thật + bật required check trên `main`              | A      | ⬜         |
-| A1 · Tối ưu tốc độ & độ ổn định agent (`T2.4`: mục tiêu `p90 < 40 s`)                 | A      | ⬜         |
+| A2 · Dựng job CI `Eval` chạy model thật + bật required check trên `main`              | A      | ✅         |
+| A1 · Tối ưu tốc độ & độ ổn định agent (`T2.4`: mục tiêu `p90 < 40 s`)                 | A      | ✅         |
 | A3 · PR bị `Eval` chặn đỏ + commit sửa agent chuyển xanh                              | A      | ⬜         |
 | B2 · Bổ sung test guardrail, injection, quảng cáo & human gate (+ mutation)           | B      | ⬜         |
 | A4 · Chạy lặp 3 lần cùng 1 commit + tính chi phí 1 lần chạy CI                        | A      | ⬜         |
