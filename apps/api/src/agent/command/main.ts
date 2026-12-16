@@ -2,10 +2,11 @@ import { fireworksFromEnv } from '../../model/fireworks';
 import { systemClock } from '../run-clock';
 import { parseCommandArgs, runAgentCommand } from './agent-command';
 
-// The agent command (T2.1) with the real model. Never run by a test or CI. From the repository root:
+// The agent command (T2.1) with the real model. Never run by a unit or contract test; the CI Eval
+// job runs it (.github/workflows/ci.yml). From the repository root:
 //   pnpm agent --data data --requests eval/dev-set/requests.jsonl --out runs/<date>-dev
 // which builds apps/api and runs this file, so the paths are the root's. The key comes from the
-// root .env (env.ts). Exit codes: agent-command.ts, ExitCode.
+// root .env if it exists, else from the environment (env.ts). Exit codes: agent-command.ts, ExitCode.
 
 async function main(): Promise<void> {
   const args = parseCommandArgs(process.argv.slice(2));
