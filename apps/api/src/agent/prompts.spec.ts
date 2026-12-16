@@ -10,12 +10,15 @@ import {
   ANSWER_TOOL,
   BUILD_SYSTEM,
   NO_MONEY,
+  NO_REPEAT,
+  ONE_REPLY,
   PROPOSE_SYSTEM,
   PROPOSE_TOOL_CALLS,
   REGULAR_TICKET,
   TOOLS_ONLY,
   VALIDATED_IS_ANSWER,
   buildOpening,
+  proposeOpening,
 } from './prompts';
 import { agentTools } from './tools';
 import { WEATHER_UNAVAILABLE } from './tools/read-weather';
@@ -189,6 +192,54 @@ describe('BUILD_SYSTEM', () => {
   it('mentions the menus’ `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
+  });
+});
+
+describe('the turns a run takes', () => {
+  // Each reply of the model costs seconds, whatever it holds (AI-LOG, PA#4 A1): both stages ask
+  // for their calls together and never for the same call twice.
+  it('asks both stages for their calls in one reply, and never the same call twice', () => {
+    for (const prompt of [PROPOSE_SYSTEM, BUILD_SYSTEM]) {
+      expect(prompt.split('\n')).toEqual(expect.arrayContaining([ONE_REPLY, NO_REPEAT]));
+    }
+  });
+
+  it('asks stage 1 to skip get_profile, which adds nothing the request does not give', () => {
+    expect(planOfCalls(PROPOSE_SYSTEM)[0]).toBe('search_places');
+    expect(PROPOSE_SYSTEM).toMatch(/^Skip get_profile/m);
+  });
+
+  it('asks stage 2 for the search and the weather in one reply, and the cost with the check', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    const together = (a: string, b: string) =>
+      lines.some((l) => l.startsWith('- ') && l.includes(a) && l.includes(b));
+    expect(together('search_places', 'get_weather')).toBe(true);
+    expect(together('compute_cost', 'validate_plan')).toBe(true);
+  });
+
+  it('says every stop ends after it starts, the mistake behind the wrong-structure calls', () => {
+    expect(BUILD_SYSTEM).toMatch(/- each stop ends after it starts/);
+  });
+});
+
+describe('proposeOpening', () => {
+  const request: PlanRequest = {
+    dates: ['2027-01-01'],
+    dayStart: '09:00',
+    dayEnd: '18:00',
+    start: { placeId: 'p016' },
+    groupTotalVnd: 1_000_000,
+    members: [{ label: 'm1', capVnd: null, interests: ['history'] }],
+  };
+
+  it('names the start place and keeps it out of the frame unless it is a candidate', () => {
+    const lines = proposeOpening(request).split('\n');
+    expect(lines.filter((l) => l.includes('p016') && l.includes('frame'))).toHaveLength(1);
+  });
+
+  it('says nothing of a start that is a point, not a place', () => {
+    const opening = proposeOpening({ ...request, start: { lat: 10.77, lon: 106.7 } });
+    expect(opening).not.toMatch(/frame/);
   });
 });
 
