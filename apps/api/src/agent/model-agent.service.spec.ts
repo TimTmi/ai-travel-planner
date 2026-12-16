@@ -17,6 +17,7 @@ import {
 } from './agent-service';
 import { ModelAgentService } from './model-agent.service';
 import { ToolError, defineTool, type AgentTool, type ToolContext } from './tool';
+import { validatePlanTool } from './tools/validate-plan';
 
 // The agent loop and its limits (A5), with FakeModel, fake tools and a fake clock: no network, no
 // model. Every FakeModel script is exact: a loop that calls the model once too often gets the
@@ -593,6 +594,74 @@ describe('stage 2: build, repair rounds and the best draft', () => {
 
     expect(draft.trace.repairRounds).toBe(1);
     expect(draft.schedule).toEqual(asSchedule(day()));
+  });
+
+  it('ends at a validate_plan whose stops pass the answer’s checks: they are the answer', async () => {
+    const run = vi.fn();
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())], look())],
+      { weather, tools: [validatePlanTool(catalog, weather), lookTool([], run)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p098'] }));
+
+    expect(model.requests).toHaveLength(1);
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.violations).toEqual([]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.cost).toEqual(computeCost(asSchedule(day()), LABELS, catalog));
+    // The rest of the reply is neither run nor recorded: the stage has its answer.
+    expect(run).not.toHaveBeenCalled();
+    expect(draft.trace.toolCalls.map((c) => c.tool)).toEqual(['validate_plan']);
+    expect(draft.trace.repairRounds).toBe(0);
+  });
+
+  it('goes on after a validate_plan whose stops break a rule: no answer, no repair round', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day('p001'))]), answer(day())],
+      { weather, tools: [validatePlanTool(catalog, weather)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ pins: ['p098'] }));
+
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]?.messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: expect.stringContaining('"rule":"pin-missing"') as unknown,
+    });
+    expect(draft.schedule).toEqual(asSchedule(day()));
+    expect(draft.trace.repairRounds).toBe(0);
+    expect(draft.trace.blocked).toEqual([]);
+  });
+
+  it('checks validate_plan’s stops with the stage’s own weather, whatever the tool said', async () => {
+    // The tool hears no rain; the stage's read has 90% at 18:00, where p098 is outdoor.
+    const stageWeather = weatherOf([{ date: SAT, hour: 18, rainChancePct: 90 }]);
+    const sunny = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())]), answer(day('p001', 'p128'))],
+      { weather: stageWeather, tools: [validatePlanTool(catalog, sunny)] },
+    );
+
+    const draft = await service.build(SESSION, buildInput());
+
+    expect(model.requests).toHaveLength(2);
+    expect(draft.schedule).toEqual(asSchedule(day('p001', 'p128')));
+  });
+
+  it('never ends stage 1 on a validate_plan call', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup(
+      [toolCalls(['validate_plan', JSON.stringify(day())]), answer(proposalJson())],
+      { weather, tools: [validatePlanTool(catalog, weather)] },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(2);
+    expect(result.candidates).toHaveLength(8);
   });
 
   it('validates with the weather source’s rows for the request’s dates', async () => {

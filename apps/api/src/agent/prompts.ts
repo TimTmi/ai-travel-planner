@@ -99,6 +99,14 @@ const SCHEDULE_EXAMPLE = {
   ],
 };
 
+/** Stage 2's answer tool (StageSpec.answerTool): stops it finds nothing wrong with are the answer. */
+export const ANSWER_TOOL = 'validate_plan';
+
+/** Tells the model what the loop does with a passing call of ANSWER_TOOL. */
+export const VALIDATED_IS_ANSWER =
+  `When ${ANSWER_TOOL} finds no problem, those stops are your answer and the stage ends: ` +
+  'so call it on the stops you would answer with.';
+
 export const BUILD_SYSTEM = [
   'You plan a group day out in Ho Chi Minh City. This is stage 2 of 2: you build the schedule from',
   'the candidates the user kept. Every pinned place must be in it, and no removed place.',
@@ -113,6 +121,7 @@ export const BUILD_SYSTEM = [
   '- compute_cost once on your stops, to see what they cost each member;',
   '- validate_plan once on them before you answer. If it names a problem, fix the stops and call',
   '  validate_plan again while calls are left.',
+  VALIDATED_IS_ANSWER,
   'Code still computes the cost and checks every answer.',
   '',
   'The stops:',

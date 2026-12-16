@@ -58,6 +58,13 @@ export interface StageSpec<T, P> {
   system: string;
   opening: string;
   check(text: string | null): Checked<T, P>;
+  /**
+   * A tool whose arguments are an answer in the stage's format (stage 2's validate_plan). Once a
+   * call of it has run, `check` reads its arguments as an answer: if they pass, they are the
+   * stage's answer and the stage ends, the rest of the reply not run. If not, nothing happens:
+   * the model hears the tool's result and goes on, with no repair round.
+   */
+  answerTool?: string;
 }
 
 export interface StageOutcome<T, P> {
@@ -148,7 +155,8 @@ export class StageRun {
 
   /**
    * Talks with the model until it gives an answer the stage accepts, or a limit is reached. A
-   * reply with tool calls runs them in order; a reply without any is an answer. The calls of a
+   * reply with tool calls runs them in order; a reply without any is an answer, and so are the
+   * arguments of a call of `answerTool` that pass the check. The calls of a
    * reply past the limit are answered "not run", never run nor recorded, and the model is asked
    * for its answer; a reply that still asks for tools when none are left ends the stage.
    */
@@ -186,6 +194,13 @@ export class StageRun {
             if (this.signal.aborted) return this.stop('time', best);
             content = await this.callTool(call);
             if (this.signal.aborted) return this.stop('time', best);
+            if (call.name === spec.answerTool) {
+              const checked = spec.check(call.arguments);
+              if (checked.result !== undefined && checked.problems.length === 0) {
+                const answer = { result: checked.result, problems: checked.problems };
+                return { best: answer, usage: this.usage(), trace: this.trace() };
+              }
+            }
           }
           // Every call id of the reply gets its tool message, as the model's API expects.
           this.send(messages, { role: 'tool', toolCallId: call.id, content });

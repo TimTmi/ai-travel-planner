@@ -7,12 +7,14 @@ import { TIMES_OF_DAY } from './agent-service';
 import { LIMITS } from './limits';
 import { MAX_CANDIDATES, MIN_CANDIDATES, proposalSchema } from './proposal.schema';
 import {
+  ANSWER_TOOL,
   BUILD_SYSTEM,
   NO_MONEY,
   PROPOSE_SYSTEM,
   PROPOSE_TOOL_CALLS,
   REGULAR_TICKET,
   TOOLS_ONLY,
+  VALIDATED_IS_ANSWER,
   buildOpening,
 } from './prompts';
 import { agentTools } from './tools';
@@ -169,6 +171,12 @@ describe('BUILD_SYSTEM', () => {
     expect(plan).toContain('compute_cost');
     expect(plan.indexOf('compute_cost')).toBeLessThan(plan.indexOf('validate_plan'));
     expect(BUILD_SYSTEM).not.toMatch(/optional/i);
+  });
+
+  it('says stops the answer tool finds nothing wrong with end the stage, as the loop does', () => {
+    expect(TOOL_NAMES).toContain(ANSWER_TOOL);
+    expect(VALIDATED_IS_ANSWER).toContain(ANSWER_TOOL);
+    expect(BUILD_SYSTEM).toContain(VALIDATED_IS_ANSWER);
   });
 
   it('repeats both checks next to the answer instruction, since a run answered without them', () => {

@@ -98,8 +98,8 @@ function k01Script(clock?: FakeClock): FakeModelEntry[] {
     },
     answer(proposal(['m1'], THU)),
     calls(['search_places', {}]),
+    // validate_plan finds nothing wrong with the stops: they are stage 2's answer.
     calls(['compute_cost', { stops: K01_STOPS }], ['validate_plan', { stops: K01_STOPS }]),
-    answer({ stops: K01_STOPS }),
   ];
 }
 function k02Script(): FakeModelEntry[] {
@@ -294,8 +294,8 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
     expect(runs(r)).toEqual([
       {
         requestId: 'k01',
-        inputTokens: 3 * 100 + 2 * 200,
-        outputTokens: 3 * 10 + 2 * 20,
+        inputTokens: 3 * 100 + 1 * 200,
+        outputTokens: 3 * 10 + 1 * 20,
         repairRounds: 0,
         elapsedMs: 1500,
         warning: null,
@@ -548,6 +548,15 @@ describe('the agent command reads the weather through each request’s forecast 
     const outdoor = [
       { date: FRI, place: 'p016', start: '14:00', end: '15:00', items: [{ item: 'p016-m1' }] },
     ];
+    // A second stop past the day's end, so validate_plan has a problem to name and the stage goes
+    // on: its result is sent to the model, and must name no rain at the first.
+    const late = {
+      date: FRI,
+      place: 'p016',
+      start: '18:30',
+      end: '19:00',
+      items: [{ item: 'p016-m1' }],
+    };
     const requests = requestsFile({
       ...k01,
       asOf: '2026-12-20',
@@ -558,7 +567,7 @@ describe('the agent command reads the weather through each request’s forecast 
       [
         calls(['get_weather', { date: FRI }]),
         answer(proposal(['m1'], FRI)),
-        calls(['validate_plan', { stops: outdoor }]),
+        calls(['validate_plan', { stops: [...outdoor, late] }]),
         answer({ stops: outdoor }),
       ],
       { requests },
@@ -573,7 +582,9 @@ describe('the agent command reads the weather through each request’s forecast 
       date: FRI,
       rainChancePct: Array.from({ length: 24 }, () => null),
     });
-    expect(told(3)).toEqual({ ok: true, violations: [] });
+    const checked = told(3) as { ok: boolean; violations: { rule: string; stopIndex?: number }[] };
+    expect(checked.ok).toBe(false);
+    expect(checked.violations.map((v) => [v.rule, v.stopIndex])).toEqual([['outside-request', 1]]);
     expect(r.exitCode).toBe(0);
     expect(runs(r)[0]).toMatchObject({ warning: null, violations: [], failure: null });
   });
