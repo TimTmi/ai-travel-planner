@@ -9,6 +9,7 @@ import { MAX_CANDIDATES, MIN_CANDIDATES, proposalSchema } from './proposal.schem
 import {
   ANSWER_TOOL,
   BUILD_SYSTEM,
+  COMPACT_DAY,
   FRAME_FROM_CANDIDATES,
   NO_MONEY,
   NO_REPEAT,
@@ -224,6 +225,13 @@ describe('the turns a run takes', () => {
       lines.some((l) => l.startsWith('- ') && l.includes(a) && l.includes(b));
     expect(together('search_places', 'get_weather')).toBe(true);
     expect(together('compute_cost', 'validate_plan')).toBe(true);
+  });
+
+  it('asks stage 2 for compact days, before the rules of the stops, and keeps one stop a date', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    expect(lines.indexOf(COMPACT_DAY)).toBeGreaterThan(-1);
+    expect(lines.indexOf(COMPACT_DAY)).toBeLessThan(lines.indexOf('The stops:'));
+    expect(BUILD_SYSTEM).toMatch(/at least one stop on every date/);
   });
 
   it('says every stop ends after it starts, the mistake behind the wrong-structure calls', () => {

@@ -127,6 +127,15 @@ export const VALIDATED_IS_ANSWER =
   `When ${ANSWER_TOOL} finds no problem, those stops are your answer and the stage ends: ` +
   'so call it on the stops you would answer with.';
 
+/**
+ * Stage 2's size of a day. Every extra stop is one more leg, opening period and cost to get
+ * right, and the A1 runs that used every call had packed their days (o10: 15 stops on two dates;
+ * AI-LOG, PA#4 A1). The checks still accept any number of stops from one a date.
+ */
+export const COMPACT_DAY =
+  'Keep each date compact: about 3 to 5 stops that fit with time to spare, not as many as the ' +
+  'hours hold. Fewer stops leave room for travel, opening hours and the caps.';
+
 export const BUILD_SYSTEM = [
   'You plan a group day out in Ho Chi Minh City. This is stage 2 of 2: you build the schedule from',
   'the candidates the user kept. Every pinned place must be in it, and no removed place.',
@@ -146,6 +155,7 @@ export const BUILD_SYSTEM = [
   NO_REPEAT,
   'Code still computes the cost and checks every answer.',
   '',
+  COMPACT_DAY,
   'The stops:',
   '- each stop ends after it starts: its end is its start plus the minutes you stay there;',
   '- every stop on a date of the request, within its dayStart and dayEnd, and within one opening',
