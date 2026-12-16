@@ -14,7 +14,7 @@ import {
   type AgentWarning,
   type ToolCallRecord,
 } from './agent-service';
-import { LIMITS } from './limits';
+import { LIMITS, STOP_AT_MS } from './limits';
 import { NO_TOOLS_LEFT, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
@@ -88,7 +88,7 @@ export class StageRun {
   ) {
     this.startedAt = deps.clock.now();
     this.modelTools = deps.tools.map(toModelTool);
-    const left = LIMITS.timeMs - start.elapsedMs;
+    const left = STOP_AT_MS - start.elapsedMs;
     if (left > 0) {
       this.cancelDeadline = deps.clock.setTimer(() => this.controller.abort(), left);
     } else {

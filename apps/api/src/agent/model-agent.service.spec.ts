@@ -683,11 +683,32 @@ describe('the time limit: 90 s over the whole run', () => {
       { clock },
     );
 
-    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 80_000 }));
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 78_000 }));
 
     expect(draft.warning?.limit).toBe('time');
-    expect(draft.usage.elapsedMs).toBe(90_000);
+    expect(draft.usage.elapsedMs).toBe(88_000);
     expect(draft.trace.toolCalls).toHaveLength(1);
+  });
+
+  it('stops itself at 88 s, so a run cut by the limit never logs more than 90 s', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 88_000)], { clock });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.warning?.limit).toBe('time');
+    expect(result.usage.elapsedMs).toBe(88_000);
+  });
+
+  it('starts no stage 2 when stage 1 ended at 88 s', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup([answer(day())], { weather });
+
+    const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 88_000 }));
+
+    expect(model.requests).toHaveLength(0);
+    expect(weather.hourly).not.toHaveBeenCalled();
+    expect(draft.warning?.limit).toBe('time');
   });
 
   it('calls the model no more once the deadline passed while it was answering', async () => {
