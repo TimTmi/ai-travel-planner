@@ -1,0 +1,12 @@
+{"requestId":"d01","inputTokens":26691,"outputTokens":1776,"repairRounds":0,"elapsedMs":19480,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d02","inputTokens":30070,"outputTokens":1459,"repairRounds":0,"elapsedMs":17704,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d03","inputTokens":41722,"outputTokens":4312,"repairRounds":0,"elapsedMs":31868,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d04","inputTokens":98045,"outputTokens":6137,"repairRounds":0,"elapsedMs":63196,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d05","inputTokens":65904,"outputTokens":2644,"repairRounds":1,"elapsedMs":30663,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["frame.0: p151 is not one of the candidates kept"]}],"failure":null}
+{"requestId":"d06","inputTokens":68879,"outputTokens":2231,"repairRounds":0,"elapsedMs":26366,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d07","inputTokens":39284,"outputTokens":1609,"repairRounds":0,"elapsedMs":20210,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d08","inputTokens":42373,"outputTokens":2987,"repairRounds":0,"elapsedMs":23539,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d09","inputTokens":61621,"outputTokens":1876,"repairRounds":0,"elapsedMs":21659,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d10","inputTokens":66109,"outputTokens":2538,"repairRounds":1,"elapsedMs":23964,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["frame.1: p015 is not one of the candidates kept","frame.3: p008 is not one of the candidates kept"]}],"failure":null}
+{"requestId":"d11","inputTokens":28881,"outputTokens":1876,"repairRounds":0,"elapsedMs":16425,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d12","inputTokens":47661,"outputTokens":2088,"repairRounds":0,"elapsedMs":22640,"warning":null,"violations":[],"blocked":[],"failure":null}
