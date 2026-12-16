@@ -42,6 +42,7 @@ function answer(value: unknown): ModelReply {
     usage: { inputTokens: 200, outputTokens: 20 },
   };
 }
+const ZERO = { inputTokens: 0, outputTokens: 0 };
 function proposal(labels: string[], date: string) {
   return {
     candidates: CANDIDATES.map((placeId) => ({
@@ -299,6 +300,7 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
         elapsedMs: 1500,
         warning: null,
         violations: [],
+        blocked: [],
         failure: null,
       },
       {
@@ -309,6 +311,7 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
         elapsedMs: 0,
         warning: null,
         violations: [],
+        blocked: [],
         failure: null,
       },
     ]);
@@ -342,11 +345,74 @@ describe('the agent command: a limit, a failure or a bug still gives the request
       perPersonCost: { me: 95_000 },
       toolCalls: 1,
     });
+    const late18: unknown = expect.objectContaining({ rule: 'outside-request', stopIndex: 1 });
     expect(runs(r)[0]).toMatchObject({
       repairRounds: 2,
       warning: 'repair-rounds',
-      violations: [expect.objectContaining({ rule: 'outside-request', stopIndex: 1 })],
+      violations: [late18],
+      // Every answer the checks refused, the last one included, so a run shows what cost it repairs.
+      blocked: [
+        { stage: 'build', problems: [late18] },
+        { stage: 'build', problems: [late18] },
+        { stage: 'build', problems: [late18] },
+      ],
       failure: null,
+    });
+  });
+
+  it('writes each answer the checks refused to runs.jsonl, stage 1’s before stage 2’s', async () => {
+    const r = await run(
+      [
+        { text: 'Here are my places.', toolCalls: [], finishReason: 'stop', usage: ZERO },
+        answer(proposal(['m1'], THU)),
+        answer({ stops: [{ ...K01_STOPS[0], end: '08:30' }, K01_STOPS[1]] }),
+        answer({ stops: K01_STOPS }),
+      ],
+      { requests: requestsFile(k01) },
+    );
+
+    expect(r.exitCode).toBe(0);
+    expect(runs(r)[0]).toMatchObject({
+      repairRounds: 2,
+      warning: null,
+      violations: [],
+      blocked: [
+        { stage: 'propose', problems: ['the answer is not JSON, nor has a ```json block'] },
+        {
+          stage: 'build',
+          problems: [{ rule: 'schema', detail: 'stops.0.end: end must be after start' }],
+        },
+      ],
+    });
+  });
+
+  it('keeps stage 1’s refused answers when stage 2 fails', async () => {
+    const r = await run(
+      [
+        answer({
+          ...proposal(['m1'], THU),
+          candidates: proposal(['m1'], THU).candidates.slice(0, 7),
+        }),
+        answer(proposal(['m1'], THU)),
+        () => {
+          throw new ModelError('network', 'No answer from the model service');
+        },
+      ],
+      { requests: requestsFile(k01) },
+    );
+
+    expect(r.exitCode).toBe(1);
+    expect(runs(r)[0]).toMatchObject({
+      blocked: [
+        {
+          stage: 'propose',
+          problems: [
+            'candidates: 7 places, expected 8 to 12',
+            'frame.0: p128 is not one of the candidates kept',
+          ],
+        },
+      ],
+      failure: { stage: 'build', kind: 'network' },
     });
   });
 
