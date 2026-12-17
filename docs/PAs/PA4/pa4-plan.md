@@ -25,7 +25,7 @@ Three questions from Topic 10 run through every part of this plan:
 
 | Task                                                                    | Track | Status |
 | ----------------------------------------------------------------------- | ----- | ------ |
-| S0 · Decisions (`D10`–`D13`) & GitHub Secret `FIREWORKS_API_KEY`        | both  | ⬜     |
+| S0 · Decisions (`D10`–`D13`) & GitHub Secret `FIREWORKS_API_KEY`        | both  | ✅     |
 | B1 · Add injection & honest-budget requests to `own-eval/`              | B     | ✅     |
 | A2 · Live-model `Eval` CI job + required check on `main`                | A     | ✅     |
 | A1 · Agent speed & reliability polish (`T2.4`: `p90 < 40 s`)            | A     | ✅     |

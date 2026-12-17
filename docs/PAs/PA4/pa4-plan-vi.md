@@ -25,7 +25,7 @@ Ba câu hỏi của chủ đề 10 xuyên suốt toàn bộ kế hoạch này:
 
 | Việc                                                                                  | Track  | Trạng thái |
 | ------------------------------------------------------------------------------------- | ------ | ---------- |
-| S0 · Chốt quyết định (`D10`–`D13`) & thêm GitHub Secret `FIREWORKS_API_KEY`           | cả hai | ⬜         |
+| S0 · Chốt quyết định (`D10`–`D13`) & thêm GitHub Secret `FIREWORKS_API_KEY`           | cả hai | ✅         |
 | B1 · Thêm các ca injection & honest-budget vào `own-eval/`                            | B      | ✅         |
 | A2 · Dựng job CI `Eval` chạy model thật + bật required check trên `main`              | A      | ✅         |
 | A1 · Tối ưu tốc độ & độ ổn định agent (`T2.4`: mục tiêu `p90 < 40 s`)                 | A      | ✅         |
