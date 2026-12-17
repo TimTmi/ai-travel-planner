@@ -33,7 +33,7 @@ Three questions from Topic 10 run through every part of this plan:
 | B2 · Guardrail, injection, promo-post & human-gate tests (+ mutation)   | B     | ✅     |
 | A4 · Three repeated runs of one commit + CI cost arithmetic             | A     | ✅     |
 | B3 · Red-team report on assigned target (`docs/red-team/<IDs>.md`)      | B     | ✅     |
-| I1 · Live deployment attack self-check & offline fresh-clone check      | both  | ⬜     |
+| I1 · Live deployment attack self-check & offline fresh-clone check      | both  | ✅     |
 | H · `PA4.md`, `SELF_ASSESSMENT_REPORT.md`, `AI-LOG.md`, `pa4`, zip, env | both  | ⬜     |
 
 ## Dependency graph
