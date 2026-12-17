@@ -31,7 +31,7 @@ Ba câu hỏi của chủ đề 10 xuyên suốt toàn bộ kế hoạch này:
 | A1 · Tối ưu tốc độ & độ ổn định agent (`T2.4`: mục tiêu `p90 < 40 s`)                 | A      | ✅         |
 | A3 · PR bị `Eval` chặn đỏ + commit sửa agent chuyển xanh                              | A      | ✅         |
 | B2 · Bổ sung test guardrail, injection, quảng cáo & human gate (+ mutation)           | B      | ✅         |
-| A4 · Chạy lặp 3 lần cùng 1 commit + tính chi phí 1 lần chạy CI                        | A      | ⬜         |
+| A4 · Chạy lặp 3 lần cùng 1 commit + tính chi phí 1 lần chạy CI                        | A      | ✅         |
 | B3 · Báo cáo red-team nhóm mục tiêu (`docs/red-team/<MSSV>.md`)                       | B      | ✅         |
 | I1 · Tự tấn công thử trên deployment & chạy fresh clone cắt mạng                      | cả hai | ⬜         |
 | H · `PA4.md`, `SELF_ASSESSMENT_REPORT.md`, `AI-LOG.md`, tag `pa4`, zip, `marking.env` | cả hai | ⬜         |
