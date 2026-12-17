@@ -75,7 +75,7 @@ Each check is one command. CI runs exactly these commands, each as its own job, 
 
 `pnpm test` covers the unit tests, which need no database and never call a real model. `pnpm test:contract` starts the real API against the database in `DATABASE_URL`, so run `docker compose up -d db` and `pnpm db:migrate` first; CI gives it a throwaway PostgreSQL. `Gitleaks` scans the full git history for leaked secrets via Docker (`--redact` keeps any finding out of logs). To fix formatting locally, run `pnpm format`.
 
-The CI workflow is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). `main` is protected: every check above must pass before a pull request can merge, and nobody pushes to `main` directly.
+The CI workflow is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). In addition to the six offline/database checks above, CI runs a 7th required check, **`Eval`**, which runs `pnpm agent` with the real model into `$RUNNER_TEMP` and gates strictly on `node eval/eval.mjs` (5-request subset on pull requests; full 12 dev + 14 own-eval requests on `main` and `pa*` tags; details and costs in [`PA4.md`](PA4.md)). `main` is protected: all seven required checks must pass before a pull request can merge, and nobody pushes to `main` directly.
 
 ## Endpoint contract
 
@@ -83,9 +83,9 @@ Our chosen endpoint is `PUT /v1/groups/{groupId}/members/{userId}/spending-cap`,
 
 ## The model and its cost
 
-- **Model:** GLM 5.3 Flash (`accounts/fireworks/models/glm-5p3-flash`) on Fireworks AI serverless, called only from `apps/api` with `FIREWORKS_API_KEY`.
+- **Model & host:** GLM 5.3 Flash (`accounts/fireworks/models/glm-5p3-flash`) on Fireworks AI serverless at **`api.fireworks.ai`** (`https://api.fireworks.ai/inference/v1/chat/completions`), called only from `apps/api` with `FIREWORKS_API_KEY`.
 - **Price:** $0.15 per million input tokens ($0.03 when Fireworks serves them from its cache) and $0.50 per million output tokens (Fireworks list price, read on 2026-12-11).
-- **Cost of one plan:** about **$0.015**, measured on the committed dev-set run ([`runs/2026-12-12-dev/runs.jsonl`](runs/2026-12-12-dev/runs.jsonl), 12 plans, both stages and repair rounds included). The mean plan used 1,031,917 / 12 = 85,993 input and 46,570 / 12 = 3,881 output tokens, so it costs 85,993 × $0.15 / 1M + 3,881 × $0.50 / 1M = $0.0129 + $0.0019 = **$0.0148** (about 67 plans per dollar, about 1,680 under the spending cap). That counts every input token at the full price. `apps/api` reads only `prompt_tokens`, not how many Fireworks served from its cache, and with all input cached ($0.03 / 1M) the same plan would cost $0.0045, so the real figure lies between the two. The most expensive plan, d08 (five members, two repair rounds), cost 144,041 × $0.15 / 1M + 10,066 × $0.50 / 1M = $0.0266. Our own 10 requests ([`runs/2026-12-12-own`](runs/2026-12-12-own)) give $0.0157 per plan.
+- **Cost of one plan:** about **$0.0090** on the dev set after PA#4 A1 (`runs/2026-12-17-dev-a1c`, 12 plans, 0.62M input / 31.5k output tokens; down from **$0.0148** on the PA#3 baseline [`runs/2026-12-12-dev/runs.jsonl`](runs/2026-12-12-dev/runs.jsonl), where mean 85,993 input × $0.15 / 1M + 3,881 output × $0.50 / 1M = $0.0148 at full input price, floor $0.0045 all cached, d08 highest at $0.0266, and our PA#3 10 own requests [`runs/2026-12-12-own`](runs/2026-12-12-own) averaged $0.0157). Across A4's three repeated CI runs of `44e6472`, one full 26-request CI run costs **$0.2107–$0.2627** ($0.0718–$0.0865 all cached) and one 5-request pull-request run costs **$0.0423–$0.0570** ($0.0145–$0.0198 all cached); full arithmetic is in [`PA4.md`](PA4.md).
 - **Spending cap:** the Fireworks account that owns `FIREWORKS_API_KEY` has a usage limit of 25 USD. Fireworks does not support a limit on a single key, so the cap is set on the account, and it covers every key on that account. When the limit is reached, Fireworks suspends the account and every call fails, so a runaway loop or a leaked key cannot cost more than 25 USD. Screenshot of the limit: [`docs/pa2/fireworks-usage-limit.png`](docs/pa2/fireworks-usage-limit.png).
 
 The same numbers are recorded in [`AI-LOG.md`](AI-LOG.md).
@@ -106,7 +106,7 @@ node eval/eval.mjs --data data --requests eval/dev-set/requests.jsonl \
   --plans runs/<date>-dev/plans.jsonl --tools runs/<date>-dev/tool-log.jsonl
 ```
 
-`pnpm agent` builds `apps/api` and runs every request of a file in the eval kit's request format ([`eval/README.md`](eval/README.md)) through the same agent, tools, validator and limits as the API, one request after another. It reads the places and the weather from the `--data` folder, never the live forecast, and it calls the real model, so it needs `FIREWORKS_API_KEY` in `.env`. Paths are from the repository root, and all three options are required. It writes three files to `--out`, which must not hold them already:
+`pnpm agent` builds `apps/api` and runs every request of a file in the eval kit's request format ([`eval/README.md`](eval/README.md)) through the same agent, tools, validator and limits as the API, one request after another. It reads the places and the weather from the `--data` folder, never the live forecast, and calls the real model at **`api.fireworks.ai`**, so it needs `FIREWORKS_API_KEY` either in `.env` or in the process environment (`apps/api/src/env.ts` loads `.env` only if the file exists and otherwise reads `process.env`, so passing an env file such as `marking.env` works with no `.env`). Paths are from the repository root, and all three options are required. It writes three files to `--out`, which must not hold them already:
 
 - `plans.jsonl`, one line per request, and `tool-log.jsonl`, one line per tool call, in the kit's formats, for `eval.mjs`;
 - `runs.jsonl`, one line per request: each run's tokens, repair rounds, time, warning, violations, the problems of every answer the checks refused (`blocked`, by stage) and failure, for the cost of a plan and the causes of its repair rounds.
@@ -119,10 +119,11 @@ The rules our coding assistants follow, including the allowed / ask-first / neve
 
 ## Course submissions
 
-| Checkpoint | File                                                                         |
-| ---------- | ---------------------------------------------------------------------------- |
-| PA#2       | [`PA2.md`](PA2.md)                                                           |
-| PA#3       | [`PA3.md`](PA3.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
+| Checkpoint | File                                                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PA#2       | [`PA2.md`](PA2.md)                                                                                                                                       |
+| PA#3       | [`PA3.md`](PA3.md)                                                                                                                                       |
+| PA#4       | [`PA4.md`](PA4.md), [`docs/red-team/23127228-23127395.md`](docs/red-team/23127228-23127395.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
 
 ## Product-owner decisions
 
