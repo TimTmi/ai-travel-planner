@@ -150,6 +150,7 @@ export const BUILD_SYSTEM = [
   '- compute_cost on your stops, to see what they cost each member, in one reply with validate_plan;',
   '- validate_plan on the same stops. If it names a problem, change the stops and call both again',
   '  while calls are left.',
+  'The last tool call of the run is kept for validate_plan: no other tool runs in its place.',
   VALIDATED_IS_ANSWER,
   ONE_REPLY,
   NO_REPEAT,
@@ -251,3 +252,12 @@ export function repairNote(problems: readonly unknown[]): string {
 }
 
 export const NO_TOOLS_LEFT = 'You have no tool calls left. Give your final answer now.';
+
+/**
+ * Stage 2's last call is kept for its answer tool (StageSpec.answerTool), so a stage that spent
+ * its calls on reads still checks its stops before it answers: in a full CI run, d01's stage 2
+ * used all 12 calls on get_menu and get_travel_time and answered stops validate_plan never saw.
+ */
+export function lastCallKept(answerTool: string): string {
+  return `One tool call is left, kept for ${answerTool}: call it on the stops you would answer with.`;
+}

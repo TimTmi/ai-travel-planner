@@ -17,7 +17,7 @@ import {
   type ToolCallRecord,
 } from './agent-service';
 import { LIMITS, MODEL_CALL_MS, STOP_AT_MS } from './limits';
-import { NO_TOOLS_LEFT, repairNote } from './prompts';
+import { NO_TOOLS_LEFT, lastCallKept, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
   CUT,
@@ -160,7 +160,9 @@ export class StageRun {
    * reply with tool calls runs them in order; a reply without any is an answer, and so are the
    * arguments of a call of `answerTool` that pass the check. The calls of a
    * reply past the limit are answered "not run", never run nor recorded, and the model is asked
-   * for its answer; a reply that still asks for tools when none are left ends the stage.
+   * for its answer; a reply that still asks for tools when none are left ends the stage. With an
+   * `answerTool`, the run's last call is kept for it: other calls are answered "kept", and a reply
+   * that asks only for them when that one call is left ends the stage too.
    */
   async converse<T, P extends string | Violation>(
     spec: StageSpec<T, P>,
@@ -168,12 +170,18 @@ export class StageRun {
     const messages: ModelMessage[] = [];
     this.send(messages, { role: 'system', content: spec.system });
     this.send(messages, { role: 'user', content: spec.opening });
-    if (this.toolCallsLeft() === 0) this.send(messages, { role: 'user', content: NO_TOOLS_LEFT });
+    this.sayCallsLeft(messages, spec.answerTool);
     let best: { result: T; problems: P[] } | undefined;
 
     for (;;) {
       if (this.signal.aborted) return this.stop('time', best);
-      const tools = this.toolCallsLeft() > 0 ? this.modelTools : [];
+      const onlyAnswerTool = this.lastCallKeptFor(spec.answerTool);
+      const tools =
+        this.toolCallsLeft() === 0
+          ? []
+          : onlyAnswerTool
+            ? this.modelTools.filter((tool) => tool.name === spec.answerTool)
+            : this.modelTools;
       let reply;
       try {
         reply = await this.complete({ messages, tools });
@@ -186,13 +194,18 @@ export class StageRun {
       this.outputTokens += reply.usage.outputTokens;
 
       if (reply.toolCalls.length > 0) {
-        if (this.toolCallsLeft() === 0) {
+        const asksAnswerTool = reply.toolCalls.some((call) => call.name === spec.answerTool);
+        if (this.toolCallsLeft() === 0 || (onlyAnswerTool && !asksAnswerTool)) {
           return this.stop('tool-calls', best, reply.toolCalls.length);
         }
         messages.push({ role: 'assistant', content: reply.text, toolCalls: reply.toolCalls });
         for (const call of reply.toolCalls) {
           let content = NOT_RUN;
-          if (this.toolCallsLeft() > 0) {
+          if (this.lastCallKeptFor(spec.answerTool) && call.name !== spec.answerTool) {
+            content = JSON.stringify({
+              error: `not run: the last tool call is kept for ${spec.answerTool}`,
+            });
+          } else if (this.toolCallsLeft() > 0) {
             if (this.signal.aborted) return this.stop('time', best);
             content = await this.callTool(call);
             if (this.signal.aborted) return this.stop('time', best);
@@ -207,8 +220,7 @@ export class StageRun {
           // Every call id of the reply gets its tool message, as the model's API expects.
           this.send(messages, { role: 'tool', toolCallId: call.id, content });
         }
-        if (this.toolCallsLeft() === 0)
-          this.send(messages, { role: 'user', content: NO_TOOLS_LEFT });
+        this.sayCallsLeft(messages, spec.answerTool);
         continue;
       }
 
@@ -275,6 +287,18 @@ export class StageRun {
       durationMs: Math.round(this.deps.clock.now() - started),
     });
     return outcome.ok ? outcome.content : JSON.stringify({ error: outcome.error });
+  }
+
+  /** Whether the one call left is kept for the stage's answer tool (stage 2's validate_plan). */
+  private lastCallKeptFor(answerTool: string | undefined): answerTool is string {
+    return answerTool !== undefined && this.toolCallsLeft() === 1;
+  }
+
+  /** Tells the model when it has no call left, or only the one kept for the answer tool. */
+  private sayCallsLeft(messages: ModelMessage[], answerTool: string | undefined): void {
+    if (this.toolCallsLeft() === 0) this.send(messages, { role: 'user', content: NO_TOOLS_LEFT });
+    else if (this.lastCallKeptFor(answerTool))
+      this.send(messages, { role: 'user', content: lastCallKept(answerTool) });
   }
 
   private toolCallsLeft(): number {

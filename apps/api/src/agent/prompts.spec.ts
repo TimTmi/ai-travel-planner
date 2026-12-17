@@ -19,6 +19,7 @@ import {
   REGULAR_TICKET,
   TOOLS_ONLY,
   VALIDATED_IS_ANSWER,
+  lastCallKept,
   buildOpening,
   proposeOpening,
 } from './prompts';
@@ -190,6 +191,15 @@ describe('BUILD_SYSTEM', () => {
     expect(TOOL_NAMES).toContain(ANSWER_TOOL);
     expect(VALIDATED_IS_ANSWER).toContain(ANSWER_TOOL);
     expect(BUILD_SYSTEM).toContain(VALIDATED_IS_ANSWER);
+  });
+
+  it('says the last tool call is kept for the answer tool, as the loop does; stage 1 keeps none', () => {
+    const kept = `The last tool call of the run is kept for ${ANSWER_TOOL}`;
+    expect(BUILD_SYSTEM).toContain(kept);
+    expect(PROPOSE_SYSTEM).not.toContain('kept for');
+    expect(lastCallKept(ANSWER_TOOL)).toBe(
+      `One tool call is left, kept for ${ANSWER_TOOL}: call it on the stops you would answer with.`,
+    );
   });
 
   it('repeats both checks next to the answer instruction, since a run answered without them', () => {
