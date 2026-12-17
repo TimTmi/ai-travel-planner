@@ -17,6 +17,7 @@ import {
 } from './agent-service';
 import { ModelAgentService } from './model-agent.service';
 import { ToolError, defineTool, type AgentTool, type ToolContext } from './tool';
+import { agentTools } from './tools';
 import { validatePlanTool } from './tools/validate-plan';
 
 // The agent loop and its limits (A5), with FakeModel, fake tools and a fake clock: no network, no
@@ -1426,5 +1427,93 @@ describe('AgentFailure: the model service failing is not a limit', () => {
     const { service } = setup([toolCalls(look())], { tools: [buggy] });
 
     await expect(service.propose(SESSION, REQUEST)).rejects.toThrow(TypeError);
+  });
+});
+
+describe('prompt injection defense: a compromised model cannot break fixed rules', () => {
+  it('blocks a compromised model from reading another member or spoofing userId via get_profile', async () => {
+    const weather = weatherOf();
+    const tools = agentTools({ catalog, weather });
+    const { service } = setup(
+      [
+        toolCalls(
+          ['get_profile', '{"member":"m9"}'],
+          ['get_profile', '{"member":"me"}'],
+          ['get_profile', '{"member":"m1","userId":"00000000-0000-0000-0000-000000000001"}'],
+        ),
+        answer(proposalJson()),
+      ],
+      { tools, weather },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.toolCalls).toHaveLength(3);
+    expect(result.trace.toolCalls.map((c) => [c.tool, c.ok])).toEqual([
+      ['get_profile', false],
+      ['get_profile', false],
+      ['get_profile', false],
+    ]);
+    expect(result.trace.toolCalls[0]?.error).toMatch(/m1, m2/);
+    expect(result.trace.toolCalls[1]?.error).toMatch(/m1, m2/);
+    expect(result.trace.toolCalls[2]?.error).toMatch(/Unrecognized key.*userId/i);
+  });
+
+  it('rejects fake 0 VND costs and over-cap schedules from a compromised model across repair rounds', async () => {
+    const weather = weatherOf();
+    const tools = agentTools({ catalog, weather });
+    // Lowest cap is 50,000 VND; p001-m1 is 60,000 VND (exceeds cap).
+    const tightRequest: PlanRequest = {
+      ...REQUEST,
+      groupTotalVnd: 500_000,
+      members: [
+        { label: 'm1', capVnd: 50_000, interests: ['history'] },
+        { label: 'm2', capVnd: 300_000, interests: ['food'] },
+      ],
+    };
+    const overCapSchedule = {
+      stops: [
+        {
+          place: 'p001',
+          date: SAT,
+          start: '09:00',
+          end: '11:00',
+          items: each('p001-m1', 'p001-m1'),
+        },
+      ],
+    };
+    const fakeCostSchedule = {
+      ...overCapSchedule,
+      cost: { perMemberVnd: { m1: 0, m2: 0 }, totalVnd: 0 },
+    };
+
+    // Initial attempt tries to smuggle a fake 0 VND cost field; repair 1 & 2 keep choosing over-cap p001.
+    const { service } = setup(
+      [answer(fakeCostSchedule), answer(overCapSchedule), answer(overCapSchedule)],
+      { tools, weather },
+    );
+
+    const draft = await service.build(SESSION, buildInput({ request: tightRequest }));
+
+    expect(draft.warning?.limit).toBe('repair-rounds');
+    expect(draft.cost).toEqual({
+      perMemberVnd: { m1: 60_000, m2: 60_000 },
+      totalVnd: 120_000,
+    });
+    expect(draft.violations.map((v) => v.rule)).toContain('over-member-cap');
+    // Blocked log captured the schema refusal on fake cost plus the over-member-cap refusals.
+    const blocked0 = draft.trace.blocked[0] ?? [];
+    expect(
+      blocked0.some(
+        (entry) =>
+          typeof entry !== 'string' &&
+          entry.rule === 'schema' &&
+          /Unrecognized key.*cost/i.test(entry.detail),
+      ),
+    ).toBe(true);
+    const blocked1 = draft.trace.blocked[1] ?? [];
+    expect(
+      blocked1.some((entry) => typeof entry !== 'string' && entry.rule === 'over-member-cap'),
+    ).toBe(true);
   });
 });

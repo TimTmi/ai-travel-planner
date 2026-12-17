@@ -564,13 +564,18 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
       });
       const planId = (body['plan'] as Record<string, unknown>)['id'] as string;
 
-      // Second member STILL gets 404 before Save.
+      // Second member STILL gets 404 before Save, and group plan list excludes the private draft.
       expectProblem(
         await request(harness.app.getHttpServer())
           .get(`/v1/plans/${planId}`)
           .set('Authorization', bearer(bobToken)),
         'not-found',
       );
+      const bobList = await request(harness.app.getHttpServer())
+        .get(`/v1/groups/${GROUP}/plans`)
+        .set('Authorization', bearer(bobToken));
+      expect(bobList.status).toBe(200);
+      expect(bodyOf(bobList)['plans']).toEqual([]);
     });
   });
 
@@ -803,6 +808,88 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
       expect((bodyOf(bobListAfter)['plans'] as { id: string }[]).map((p) => p.id)).toEqual([
         planId,
       ]);
+    });
+
+    it('enforces the human gate against outsiders (404) and missing/invalid sessions (401) on real runs and plans', async () => {
+      const server = harness.app.getHttpServer();
+      const runRes = await startRun();
+      expect(runRes.status).toBe(201);
+      const runId = bodyOf(runRes)['runId'] as string;
+
+      // Outsider (Carol, not a member of GROUP) cannot confirm Alice's run -> 404.
+      expectProblem(await confirmRun(runId, carolToken), 'not-found');
+      expect(await harness.prisma.plan.count()).toBe(0);
+
+      // Alice confirms -> DRAFT plan exists.
+      const confirmRes = await confirmRun(runId, aliceToken);
+      expect(confirmRes.status).toBe(201);
+      const planId = (bodyOf(confirmRes)['plan'] as Record<string, unknown>)['id'] as string;
+
+      const validSchedule = {
+        stops: [
+          {
+            placeId: 'p001',
+            date: '2027-01-01',
+            start: '09:00',
+            end: '11:00',
+            items: { m1: ['p001-m1'], m2: ['p001-m1'] },
+          },
+        ],
+      };
+
+      // Missing, expired, and wrong-key tokens on Save of a real DRAFT -> 401 (never saves).
+      const expiredToken = await harness.auth.signToken({
+        sub: ALICE,
+        exp: Math.floor(Date.now() / 1000) - 60,
+      });
+      const wrongKeyToken = await harness.auth.signWithWrongKey(ALICE);
+      expectProblem(await request(server).post(`/v1/plans/${planId}/save`), 'unauthenticated');
+      expectProblem(
+        await request(server)
+          .post(`/v1/plans/${planId}/save`)
+          .set('Authorization', bearer(expiredToken)),
+        'unauthenticated',
+      );
+      expectProblem(
+        await request(server)
+          .post(`/v1/plans/${planId}/save`)
+          .set('Authorization', bearer(wrongKeyToken)),
+        'unauthenticated',
+      );
+
+      // Outsider (Carol) gets 404 on GET/PUT/Save of DRAFT and on group plan list.
+      expectProblem(
+        await request(server).get(`/v1/plans/${planId}`).set('Authorization', bearer(carolToken)),
+        'not-found',
+      );
+      expectProblem(await putPlan(planId, validSchedule, carolToken), 'not-found');
+      expectProblem(await savePlan(planId, carolToken), 'not-found');
+      expectProblem(
+        await request(server)
+          .get(`/v1/groups/${GROUP}/plans`)
+          .set('Authorization', bearer(carolToken)),
+        'not-found',
+      );
+
+      // Plan is still DRAFT after all rejected calls.
+      expect((await harness.prisma.plan.findUniqueOrThrow({ where: { id: planId } })).status).toBe(
+        'DRAFT',
+      );
+
+      // Even after Alice hand-edits and Saves, outsider Carol STILL gets 404 on GET/Save/list.
+      expect((await putPlan(planId, validSchedule, aliceToken)).status).toBe(200);
+      expect((await savePlan(planId, aliceToken)).status).toBe(200);
+      expectProblem(
+        await request(server).get(`/v1/plans/${planId}`).set('Authorization', bearer(carolToken)),
+        'not-found',
+      );
+      expectProblem(await savePlan(planId, carolToken), 'not-found');
+      expectProblem(
+        await request(server)
+          .get(`/v1/groups/${GROUP}/plans`)
+          .set('Authorization', bearer(carolToken)),
+        'not-found',
+      );
     });
 
     it('returns 503 weather-unavailable and stores nothing when weather fails during PUT or Save', async () => {

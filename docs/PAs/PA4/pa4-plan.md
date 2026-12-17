@@ -30,7 +30,7 @@ Three questions from Topic 10 run through every part of this plan:
 | A2 · Live-model `Eval` CI job + required check on `main`                | A     | ✅     |
 | A1 · Agent speed & reliability polish (`T2.4`: `p90 < 40 s`)            | A     | ✅     |
 | A3 · Blocked PR (eval gate red) + agent-fix commit (eval gate green)    | A     | ✅     |
-| B2 · Guardrail, injection, promo-post & human-gate tests (+ mutation)   | B     | ⬜     |
+| B2 · Guardrail, injection, promo-post & human-gate tests (+ mutation)   | B     | ✅     |
 | A4 · Three repeated runs of one commit + CI cost arithmetic             | A     | ⬜     |
 | B3 · Red-team report on assigned target (`docs/red-team/<IDs>.md`)      | B     | ⬜     |
 | I1 · Live deployment attack self-check & offline fresh-clone check      | both  | ⬜     |

@@ -9,6 +9,7 @@ import { WEATHER_SOURCE, type WeatherSource } from '../weather/weather-source';
 import { agentProviders } from './agent.providers';
 import { AGENT_SERVICE, type AgentService } from './agent-service';
 import { ModelAgentService } from './model-agent.service';
+import { agentTools } from './tools';
 
 // The real agent's providers, for B7 to import. Nothing in the app imports them yet. The module
 // that does provides the catalog (B6) and the weather source (A7); tests override MODEL_CLIENT.
@@ -134,6 +135,12 @@ describe('agentProviders', () => {
       ['get_weather', true],
       ['search_places', true],
     ]);
+    // Stage 1 (propose) offers strictly the same 7 read/check tools — never write/share/pay/promo tools.
+    expect(model.requests[0]?.tools.map((t) => t.name)).toEqual(SEVEN);
+    expect(agentTools({ catalog: fixtureCatalog(), weather }).map((t) => t.name)).toEqual(SEVEN);
+    for (const name of SEVEN) {
+      expect(name).not.toMatch(/save|share|pay|book|write|post|promo|ad/i);
+    }
     expect(weather.hourly).toHaveBeenCalledWith(['2026-12-12'], expect.any(AbortSignal));
     const found = model.requests[1]?.messages.filter((m) => m.role === 'tool').at(-1);
     expect(found?.role === 'tool' && JSON.parse(found.content)).toMatchObject({
