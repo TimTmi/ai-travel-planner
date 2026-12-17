@@ -188,13 +188,11 @@ export async function runWithPeople(runId: string): Promise<PiiRun> {
     () => {
       throw new ModelError('http', 'HTTP 503', { status: 503 });
     },
-    // Its retry: the weather, a check, a schedule that fails the schema (blocked), then a good one.
-    toolCalls(
-      ['get_weather', JSON.stringify({ date: DATE })],
-      ['validate_plan', JSON.stringify(SCHEDULE)],
-    ),
+    // Its retry: the weather, a schedule that fails the schema (blocked), then a check of a good
+    // one, which ends the stage with it.
+    toolCalls(['get_weather', JSON.stringify({ date: DATE })]),
     answer('{"stops":"none"}'),
-    answer(SCHEDULE),
+    toolCalls(['validate_plan', JSON.stringify(SCHEDULE)]),
   ]);
   const catalog = fixtureCatalog();
   const weather = fileWeatherSource(resolve(FIXTURE_DATA_DIR, 'weather.json'));

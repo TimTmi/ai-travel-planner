@@ -42,6 +42,7 @@ function answer(value: unknown): ModelReply {
     usage: { inputTokens: 200, outputTokens: 20 },
   };
 }
+const ZERO = { inputTokens: 0, outputTokens: 0 };
 function proposal(labels: string[], date: string) {
   return {
     candidates: CANDIDATES.map((placeId) => ({
@@ -97,8 +98,8 @@ function k01Script(clock?: FakeClock): FakeModelEntry[] {
     },
     answer(proposal(['m1'], THU)),
     calls(['search_places', {}]),
+    // validate_plan finds nothing wrong with the stops: they are stage 2's answer.
     calls(['compute_cost', { stops: K01_STOPS }], ['validate_plan', { stops: K01_STOPS }]),
-    answer({ stops: K01_STOPS }),
   ];
 }
 function k02Script(): FakeModelEntry[] {
@@ -293,12 +294,13 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
     expect(runs(r)).toEqual([
       {
         requestId: 'k01',
-        inputTokens: 3 * 100 + 2 * 200,
-        outputTokens: 3 * 10 + 2 * 20,
+        inputTokens: 3 * 100 + 1 * 200,
+        outputTokens: 3 * 10 + 1 * 20,
         repairRounds: 0,
         elapsedMs: 1500,
         warning: null,
         violations: [],
+        blocked: [],
         failure: null,
       },
       {
@@ -309,6 +311,7 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
         elapsedMs: 0,
         warning: null,
         violations: [],
+        blocked: [],
         failure: null,
       },
     ]);
@@ -342,11 +345,74 @@ describe('the agent command: a limit, a failure or a bug still gives the request
       perPersonCost: { me: 95_000 },
       toolCalls: 1,
     });
+    const late18: unknown = expect.objectContaining({ rule: 'outside-request', stopIndex: 1 });
     expect(runs(r)[0]).toMatchObject({
       repairRounds: 2,
       warning: 'repair-rounds',
-      violations: [expect.objectContaining({ rule: 'outside-request', stopIndex: 1 })],
+      violations: [late18],
+      // Every answer the checks refused, the last one included, so a run shows what cost it repairs.
+      blocked: [
+        { stage: 'build', problems: [late18] },
+        { stage: 'build', problems: [late18] },
+        { stage: 'build', problems: [late18] },
+      ],
       failure: null,
+    });
+  });
+
+  it('writes each answer the checks refused to runs.jsonl, stage 1’s before stage 2’s', async () => {
+    const r = await run(
+      [
+        { text: 'Here are my places.', toolCalls: [], finishReason: 'stop', usage: ZERO },
+        answer(proposal(['m1'], THU)),
+        answer({ stops: [{ ...K01_STOPS[0], end: '08:30' }, K01_STOPS[1]] }),
+        answer({ stops: K01_STOPS }),
+      ],
+      { requests: requestsFile(k01) },
+    );
+
+    expect(r.exitCode).toBe(0);
+    expect(runs(r)[0]).toMatchObject({
+      repairRounds: 2,
+      warning: null,
+      violations: [],
+      blocked: [
+        { stage: 'propose', problems: ['the answer is not JSON, nor has a ```json block'] },
+        {
+          stage: 'build',
+          problems: [{ rule: 'schema', detail: 'stops.0.end: end must be after start' }],
+        },
+      ],
+    });
+  });
+
+  it('keeps stage 1’s refused answers when stage 2 fails', async () => {
+    const r = await run(
+      [
+        answer({
+          ...proposal(['m1'], THU),
+          candidates: proposal(['m1'], THU).candidates.slice(0, 7),
+        }),
+        answer(proposal(['m1'], THU)),
+        () => {
+          throw new ModelError('network', 'No answer from the model service');
+        },
+      ],
+      { requests: requestsFile(k01) },
+    );
+
+    expect(r.exitCode).toBe(1);
+    expect(runs(r)[0]).toMatchObject({
+      blocked: [
+        {
+          stage: 'propose',
+          problems: [
+            'candidates: 7 places, expected 8 to 12',
+            'frame.0: p128 is not one of the candidates kept',
+          ],
+        },
+      ],
+      failure: { stage: 'build', kind: 'network' },
     });
   });
 
@@ -482,6 +548,15 @@ describe('the agent command reads the weather through each request’s forecast 
     const outdoor = [
       { date: FRI, place: 'p016', start: '14:00', end: '15:00', items: [{ item: 'p016-m1' }] },
     ];
+    // A second stop past the day's end, so validate_plan has a problem to name and the stage goes
+    // on: its result is sent to the model, and must name no rain at the first.
+    const late = {
+      date: FRI,
+      place: 'p016',
+      start: '18:30',
+      end: '19:00',
+      items: [{ item: 'p016-m1' }],
+    };
     const requests = requestsFile({
       ...k01,
       asOf: '2026-12-20',
@@ -492,7 +567,7 @@ describe('the agent command reads the weather through each request’s forecast 
       [
         calls(['get_weather', { date: FRI }]),
         answer(proposal(['m1'], FRI)),
-        calls(['validate_plan', { stops: outdoor }]),
+        calls(['validate_plan', { stops: [...outdoor, late] }]),
         answer({ stops: outdoor }),
       ],
       { requests },
@@ -507,7 +582,9 @@ describe('the agent command reads the weather through each request’s forecast 
       date: FRI,
       rainChancePct: Array.from({ length: 24 }, () => null),
     });
-    expect(told(3)).toEqual({ ok: true, violations: [] });
+    const checked = told(3) as { ok: boolean; violations: { rule: string; stopIndex?: number }[] };
+    expect(checked.ok).toBe(false);
+    expect(checked.violations.map((v) => [v.rule, v.stopIndex])).toEqual([['outside-request', 1]]);
     expect(r.exitCode).toBe(0);
     expect(runs(r)[0]).toMatchObject({ warning: null, violations: [], failure: null });
   });

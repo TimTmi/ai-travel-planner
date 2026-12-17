@@ -1,0 +1,12 @@
+{"requestId":"d01","inputTokens":88143,"outputTokens":2477,"repairRounds":0,"elapsedMs":26053,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d02","inputTokens":105883,"outputTokens":3537,"repairRounds":0,"elapsedMs":30876,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d03","inputTokens":139606,"outputTokens":5045,"repairRounds":1,"elapsedMs":60442,"warning":null,"violations":[],"blocked":[{"stage":"build","problems":[{"rule":"over-member-cap","member":"m2","detail":"m2 spends 270000 VND, above lowest cap 200000 VND"}]}],"failure":null}
+{"requestId":"d04","inputTokens":120198,"outputTokens":8550,"repairRounds":1,"elapsedMs":65463,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["the answer is not JSON, nor has a ```json block"]}],"failure":null}
+{"requestId":"d05","inputTokens":54055,"outputTokens":1551,"repairRounds":0,"elapsedMs":28032,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d06","inputTokens":52754,"outputTokens":1764,"repairRounds":0,"elapsedMs":19191,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d07","inputTokens":60032,"outputTokens":1758,"repairRounds":1,"elapsedMs":19305,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["the answer is not JSON, nor has a ```json block"]}],"failure":null}
+{"requestId":"d08","inputTokens":156042,"outputTokens":6084,"repairRounds":1,"elapsedMs":49677,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["frame.1: p095 is not one of the candidates kept"]}],"failure":null}
+{"requestId":"d09","inputTokens":63323,"outputTokens":2532,"repairRounds":0,"elapsedMs":53407,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d10","inputTokens":48957,"outputTokens":2473,"repairRounds":0,"elapsedMs":22956,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d11","inputTokens":64595,"outputTokens":2074,"repairRounds":0,"elapsedMs":23551,"warning":null,"violations":[],"blocked":[],"failure":null}
+{"requestId":"d12","inputTokens":65114,"outputTokens":2575,"repairRounds":1,"elapsedMs":22517,"warning":null,"violations":[],"blocked":[{"stage":"propose","problems":["frame.0: p030 is not one of the candidates kept"]}],"failure":null}

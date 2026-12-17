@@ -7,13 +7,20 @@ import { TIMES_OF_DAY } from './agent-service';
 import { LIMITS } from './limits';
 import { MAX_CANDIDATES, MIN_CANDIDATES, proposalSchema } from './proposal.schema';
 import {
+  ANSWER_TOOL,
   BUILD_SYSTEM,
+  COMPACT_DAY,
+  FRAME_FROM_CANDIDATES,
   NO_MONEY,
+  NO_REPEAT,
+  ONE_REPLY,
   PROPOSE_SYSTEM,
   PROPOSE_TOOL_CALLS,
   REGULAR_TICKET,
   TOOLS_ONLY,
+  VALIDATED_IS_ANSWER,
   buildOpening,
+  proposeOpening,
 } from './prompts';
 import { agentTools } from './tools';
 import { WEATHER_UNAVAILABLE } from './tools/read-weather';
@@ -89,6 +96,14 @@ describe('PROPOSE_SYSTEM', () => {
   it('asks for as many candidates as the check accepts, in every time of day it accepts', () => {
     expect(PROPOSE_SYSTEM).toContain(`${MIN_CANDIDATES} to ${MAX_CANDIDATES} places`);
     expect(PROPOSE_SYSTEM).toContain(TIMES_OF_DAY.join(', '));
+  });
+
+  it('repeats that the frame names only candidates next to the answer instruction, since frames named others', () => {
+    const lines = PROPOSE_SYSTEM.split('\n');
+    const answerAt = lines.findIndex((line) => line.startsWith('When you are done, answer'));
+    expect(lines.slice(answerAt - 2, answerAt)).toContain(FRAME_FROM_CANDIDATES);
+    expect(FRAME_FROM_CANDIDATES).toMatch(/frame/);
+    expect(FRAME_FROM_CANDIDATES).toMatch(/candidates/);
   });
 
   it('states the run’s limit of tool calls, and leaves stage 2 most of it', () => {
@@ -171,6 +186,12 @@ describe('BUILD_SYSTEM', () => {
     expect(BUILD_SYSTEM).not.toMatch(/optional/i);
   });
 
+  it('says stops the answer tool finds nothing wrong with end the stage, as the loop does', () => {
+    expect(TOOL_NAMES).toContain(ANSWER_TOOL);
+    expect(VALIDATED_IS_ANSWER).toContain(ANSWER_TOOL);
+    expect(BUILD_SYSTEM).toContain(VALIDATED_IS_ANSWER);
+  });
+
   it('repeats both checks next to the answer instruction, since a run answered without them', () => {
     const lines = BUILD_SYSTEM.split('\n');
     const answerAt = lines.findIndex((line) => line.startsWith('When you are done, answer'));
@@ -181,6 +202,61 @@ describe('BUILD_SYSTEM', () => {
   it('mentions the menus’ `entry` and quotes the weather tools’ failure text (their meaning is wording, not tested)', () => {
     expect(BUILD_SYSTEM).toContain('`entry`');
     expect(BUILD_SYSTEM).toContain(`"${WEATHER_UNAVAILABLE}"`);
+  });
+});
+
+describe('the turns a run takes', () => {
+  // Each reply of the model costs seconds, whatever it holds (AI-LOG, PA#4 A1): both stages ask
+  // for their calls together and never for the same call twice.
+  it('asks both stages for their calls in one reply, and never the same call twice', () => {
+    for (const prompt of [PROPOSE_SYSTEM, BUILD_SYSTEM]) {
+      expect(prompt.split('\n')).toEqual(expect.arrayContaining([ONE_REPLY, NO_REPEAT]));
+    }
+  });
+
+  it('asks stage 1 to skip get_profile, which adds nothing the request does not give', () => {
+    expect(planOfCalls(PROPOSE_SYSTEM)[0]).toBe('search_places');
+    expect(PROPOSE_SYSTEM).toMatch(/^Skip get_profile/m);
+  });
+
+  it('asks stage 2 for the search and the weather in one reply, and the cost with the check', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    const together = (a: string, b: string) =>
+      lines.some((l) => l.startsWith('- ') && l.includes(a) && l.includes(b));
+    expect(together('search_places', 'get_weather')).toBe(true);
+    expect(together('compute_cost', 'validate_plan')).toBe(true);
+  });
+
+  it('asks stage 2 for compact days, before the rules of the stops, and keeps one stop a date', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    expect(lines.indexOf(COMPACT_DAY)).toBeGreaterThan(-1);
+    expect(lines.indexOf(COMPACT_DAY)).toBeLessThan(lines.indexOf('The stops:'));
+    expect(BUILD_SYSTEM).toMatch(/at least one stop on every date/);
+  });
+
+  it('says every stop ends after it starts, the mistake behind the wrong-structure calls', () => {
+    expect(BUILD_SYSTEM).toMatch(/- each stop ends after it starts/);
+  });
+});
+
+describe('proposeOpening', () => {
+  const request: PlanRequest = {
+    dates: ['2027-01-01'],
+    dayStart: '09:00',
+    dayEnd: '18:00',
+    start: { placeId: 'p016' },
+    groupTotalVnd: 1_000_000,
+    members: [{ label: 'm1', capVnd: null, interests: ['history'] }],
+  };
+
+  it('names the start place and keeps it out of the frame unless it is a candidate', () => {
+    const lines = proposeOpening(request).split('\n');
+    expect(lines.filter((l) => l.includes('p016') && l.includes('frame'))).toHaveLength(1);
+  });
+
+  it('says nothing of a start that is a point, not a place', () => {
+    const opening = proposeOpening({ ...request, start: { lat: 10.77, lon: 106.7 } });
+    expect(opening).not.toMatch(/frame/);
   });
 });
 

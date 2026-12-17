@@ -1,0 +1,38 @@
+AI Travel Planner eval · data /home/tmi/projects/awad/ai-travel-planner/repo/data · AI Travel Planner shared data (product owners)
+requests /home/tmi/projects/awad/ai-travel-planner/repo/eval/dev-set/requests.jsonl · plans /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-16-dev-base/plans.jsonl · tool log /home/tmi/projects/awad/ai-travel-planner/repo/runs/2026-12-16-dev-base/tool-log.jsonl · cap reading: lowest
+
+12 requests, 12 plans read
+
+Plans
+  request      stops calls  seconds violations  cost per person, from the data
+  d01              5     9   26.053          0  me 230,000
+  d02              8     9   30.876          0  me 111,000
+  d03              4    12   60.442          0  m1 100,000, m2 135,000, m3 100,000
+  d04             11    12   65.463          0  m1 433,000, m2 385,000, m3 405,000, m4 221,000
+  d05              2    10   28.032          0  me 229,000
+  d06              3     6   19.191          0  m1 68,000, m2 63,000
+  d07              4     6   19.305          0  me 60,000
+  d08              6    12   49.677          0  m1 88,000, m2 88,000, m3 88,000, m4 88,000, m5 88,000
+  d09              7     6   53.407          0  me 192,000
+  d10              7     7   22.956          0  me 530,000
+  d11              4     7   23.551          0  m1 359,000, m2 369,000
+  d12              5     7   22.517          0  me 0
+
+Violations (0)
+
+Tool calls with the wrong structure (1 of 103)
+  d12 call 6 [TOOL_STRUCTURE] validate_plan: argument "stops" has the wrong type or format: [{"date":"2026-12-18","end":"08:15","items":[{"item":"p030-m
+
+The bar
+  plans over a cap or the group total  0                  ok    (target = 0)
+  plans with any violation             0                  ok    (target = 0)
+  tool calls with correct structure    99.0% (102/103)    ok    (target >= 80.0%)
+  time for one plan, p90               60.442 s           FAIL  (target < 60 s)
+  slowest plan                         65.463 s           ok    (target <= 90 s)
+  most tool calls in a plan            12                 ok    (target <= 12)
+
+Not scored here
+  time to a saved schedule against doing it by hand: you measure and report this in PA#5
+  fit to interests, variety, how many stops beyond one a day: this eval only says a plan is valid, not that it is good
+
+FAIL (P90_TIME: 60.442 s is not below 60 s)
