@@ -143,6 +143,8 @@ The JavaScript the deployment sends to the browser: 18 chunks, from all 9 routes
 
 `data/` and `eval/` match their `SHA256SUMS`. Gitleaks v8.29.0 with `--network none` scanned 340 commits and found no leaks.
 
+**Repeated on the hand-in commit.** The same check on `a388a6b` (the merge of #80, cloned from GitHub; its code is the same as `b8335a5`'s and `44e6472`'s, only documents changed): install 202 s, then with the network cut `lint` 17 s, `format:check` 9 s, `typecheck` 8 s, `test` 8 s (917 API and 94 web tests), `db:migrate` 2 s, `test:contract` 19 s (170 tests), 63 s in all, every exit 0; `data/` and `eval/` match their `SHA256SUMS`; Gitleaks scanned 341 commits and found no leaks. CI run [50001723077](https://github.com/TimTmi/ai-travel-planner/actions/runs/50001723077) on the same commit passed all seven jobs, the full 26-request `Eval` included.
+
 **`marking.env`.** In the same clone (still no `.env`), with the network back on, `docker exec --env-file marking.env` and `pnpm agent` on dev request `d01`: 5 stops, 5 tool calls, 14.27 s; `eval.mjs` PASS, 0 violations, 5 of 5 tool calls with correct structure. The key in `marking.env` works with nothing else, as the marker passes it.
 
 ## Where we stop it
