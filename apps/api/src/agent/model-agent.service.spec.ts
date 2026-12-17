@@ -351,19 +351,103 @@ describe('the tool-call limit: 12 over the whole run', () => {
     ]);
   });
 
-  it('does the same in stage 2, from the calls stage 1 left', async () => {
+  it('does the same in stage 2, from the calls stage 1 left, keeping the last for validate_plan', async () => {
     const run = vi.fn();
     const { service, model } = setup([toolCalls(...looks(3)), answer(day())], {
       tools: [lookTool([], run)],
     });
 
-    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 10 }));
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 9 }));
 
     expect(run).toHaveBeenCalledTimes(2);
-    expect(draft.trace.toolCalls.map((r) => r.seq)).toEqual([11, 12]);
+    expect(draft.trace.toolCalls.map((r) => r.seq)).toEqual([10, 11]);
     expect(draft.warning).toBeUndefined();
     expect(draft.schedule).toEqual(asSchedule(day()));
     expect(model.requests[1]?.tools).toEqual([]);
+  });
+
+  it('keeps stage 2’s last call for validate_plan: other calls past the 11th are answered unrun', async () => {
+    const run = vi.fn();
+    const weather = weatherOf();
+    const first = toolCalls(...looks(3));
+    const { service, model } = setup([first, toolCalls(['validate_plan', JSON.stringify(day())])], {
+      weather,
+      tools: [validatePlanTool(catalog, weather), lookTool([], run)],
+    });
+
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 9 }));
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(draft.trace.toolCalls.map((r) => [r.seq, r.tool])).toEqual([
+      [10, 'look'],
+      [11, 'look'],
+      [12, 'validate_plan'],
+    ]);
+    const second = model.requests[1];
+    expect(second?.tools.map((t) => t.name)).toEqual(['validate_plan']);
+    expect(second?.messages.slice(-2)).toEqual([
+      {
+        role: 'tool',
+        toolCallId: first.toolCalls[2]?.id,
+        content: JSON.stringify({ error: 'not run: the last tool call is kept for validate_plan' }),
+      },
+      {
+        role: 'user',
+        content:
+          'One tool call is left, kept for validate_plan: call it on the stops you would answer with.',
+      },
+    ]);
+    expect(draft.warning).toBeUndefined();
+    expect(draft.schedule).toEqual(asSchedule(day()));
+  });
+
+  it('tells stage 2 at its start when its one call left is kept for validate_plan', async () => {
+    const weather = weatherOf();
+    const { service, model } = setup([answer(day())], {
+      weather,
+      tools: [validatePlanTool(catalog, weather), lookTool()],
+    });
+
+    await service.build(SESSION, buildInput({}, { toolCalls: 11 }));
+
+    expect(model.requests[0]?.tools.map((t) => t.name)).toEqual(['validate_plan']);
+    expect(model.requests[0]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content:
+        'One tool call is left, kept for validate_plan: call it on the stops you would answer with.',
+    });
+  });
+
+  it('ends stage 2 when only validate_plan is left and the reply asks for other tools only', async () => {
+    const run = vi.fn();
+    const weather = weatherOf();
+    const { service } = setup([toolCalls(look(), look())], {
+      weather,
+      tools: [validatePlanTool(catalog, weather), lookTool([], run)],
+    });
+
+    const draft = await service.build(SESSION, buildInput({}, { toolCalls: 11 }));
+
+    expect(run).not.toHaveBeenCalled();
+    expect(draft.usage.toolCalls).toBe(11);
+    expect(draft.warning).toEqual({
+      limit: 'tool-calls',
+      message:
+        'The agent reached its limit of 12 tool calls; 2 more were not made. This is the best result so far, still a draft.',
+    });
+  });
+
+  it('keeps no call in stage 1: it runs any tool up to the 12th', async () => {
+    const run = vi.fn();
+    const weather = weatherOf();
+    const { service } = setup([toolCalls(...looks(12)), answer(proposalJson())], {
+      weather,
+      tools: [validatePlanTool(catalog, weather), lookTool([], run)],
+    });
+
+    await service.propose(SESSION, REQUEST);
+
+    expect(run).toHaveBeenCalledTimes(12);
   });
 
   it('records a call to a tool that is not there, even when the run has no tools at all', async () => {

@@ -19,6 +19,8 @@ import {
   REGULAR_TICKET,
   TOOLS_ONLY,
   VALIDATED_IS_ANSWER,
+  QTY_PER_MEMBER,
+  lastCallKept,
   buildOpening,
   proposeOpening,
 } from './prompts';
@@ -190,6 +192,24 @@ describe('BUILD_SYSTEM', () => {
     expect(TOOL_NAMES).toContain(ANSWER_TOOL);
     expect(VALIDATED_IS_ANSWER).toContain(ANSWER_TOOL);
     expect(BUILD_SYSTEM).toContain(VALIDATED_IS_ANSWER);
+  });
+
+  it('says qty is per member and never the group’s count, next to the items rule', () => {
+    const lines = BUILD_SYSTEM.split('\n');
+    const at = lines.indexOf(QTY_PER_MEMBER);
+    expect(at).toBeGreaterThan(0);
+    expect(lines.slice(at - 4, at).join(' ')).toContain('how many each member in `for` has');
+    // The example it gives is valid: one ticket each is qty left out, which the schema reads as 1.
+    expect(QTY_PER_MEMBER).toContain('leave `qty` out');
+  });
+
+  it('says the last tool call is kept for the answer tool, as the loop does; stage 1 keeps none', () => {
+    const kept = `The last tool call of the run is kept for ${ANSWER_TOOL}`;
+    expect(BUILD_SYSTEM).toContain(kept);
+    expect(PROPOSE_SYSTEM).not.toContain('kept for');
+    expect(lastCallKept(ANSWER_TOOL)).toBe(
+      `One tool call is left, kept for ${ANSWER_TOOL}: call it on the stops you would answer with.`,
+    );
   });
 
   it('repeats both checks next to the answer instruction, since a run answered without them', () => {
