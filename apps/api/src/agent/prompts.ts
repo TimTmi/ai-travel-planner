@@ -136,6 +136,14 @@ export const COMPACT_DAY =
   'Keep each date compact: about 3 to 5 stops that fit with time to spare, not as many as the ' +
   'hours hold. Fewer stops leave room for travel, opening hours and the caps.';
 
+/**
+ * `qty` is per member. In a full CI run d04 gave every ticket `qty: 4` in a group of 4, so each
+ * member had 4 tickets a stop and the group went over its total in every repair round, the model
+ * changing the stops but never `qty` (AI-LOG, PA#4).
+ */
+export const QTY_PER_MEMBER =
+  '  `qty` is never the number of members: when each of 4 members has one ticket, leave `qty` out.';
+
 export const BUILD_SYSTEM = [
   'You plan a group day out in Ho Chi Minh City. This is stage 2 of 2: you build the schedule from',
   'the candidates the user kept. Every pinned place must be in it, and no removed place.',
@@ -174,6 +182,7 @@ export const BUILD_SYSTEM = [
   '  have it, every member if left out); every member has at least one item at every stop, a',
   '  0 VND item included. Where the menu’s `entry` is "ticket", one of them is a ticket item;',
   '  where it is "any-item", any item will do.',
+  QTY_PER_MEMBER,
   REGULAR_TICKET,
   '- every member within the lowest cap of the group, and the group within its total: when',
   '  validate_plan says a member is over, choose cheaper items or fewer stops.',
