@@ -3,3 +3,5 @@ b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key
 b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key:105
 # False positive: a made-up test key in the Fireworks client spec (A4), replaced by a low-entropy one in the next commit.
 4fb32667830674868f93138f073fd3113098ea4c:apps/api/src/model/fireworks.spec.ts:generic-api-key:8
+# False positive: a forged, unsigned (alg "none") JWT used as attack input in the red-team report (RT-07); the target rejected it with 401. Not a credential.
+034200ce461f2367e6e4ec76af00b4d65a2d4c6d:docs/red-team/23127376-23127503.md:jwt:181
