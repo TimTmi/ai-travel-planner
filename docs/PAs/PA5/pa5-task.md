@@ -1,0 +1,3 @@
+Due Thursday, December 24, 2026, 22:00. Tag the commit you submit pa5 and push the tag; the repository stays public. PA5.md at the root (public URL and version endpoint, deploy and roll back, parts the product owners cut with the link to their decision, observability, SLO and alert, links to docs/manual-vs-agent.md and the post-mortem, and the link to your walkthrough recording), ACCESS.md in the zip but never committed, AI-LOG.md and SELF_ASSESSMENT_REPORT.md, in English.
+
+Marking window: Friday, December 25 to Thursday, December 31, 2026, 22:00. Keep the deployment up and running the commit tagged pa5 until the window closes.
