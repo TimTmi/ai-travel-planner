@@ -22,9 +22,37 @@ export const INTEREST_OPTIONS = [
 
 export type InterestTag = (typeof INTEREST_OPTIONS)[number]['id'];
 
+export type UserRole = 'MEMBER' | 'BUSINESS' | 'ADMIN';
+
 export interface UserProfile {
   userId: string;
   interests: InterestTag[];
+  /** Shown to other people; never sent to the model (docs/contract/profile.md section 3). */
+  displayName: string | null;
+  /** Read-only: set only by our seed script. */
+  role: UserRole;
+}
+
+export interface ProfileUpdate {
+  interests: InterestTag[];
+  /** Omit to keep the stored name; null or a blank string clears it. */
+  displayName?: string | null;
+}
+
+interface ProfileWire {
+  userId: string;
+  interests: string[];
+  displayName: string | null;
+  role: UserRole;
+}
+
+function fromWire(data: ProfileWire): UserProfile {
+  return {
+    userId: data.userId,
+    interests: data.interests.filter(isInterestTag),
+    displayName: data.displayName,
+    role: data.role,
+  };
 }
 
 export type ProfileApiConfig = Pick<ApiFetchOptions, 'baseUrl' | 'fetchImpl'>;
@@ -46,31 +74,31 @@ export async function getMyProfile(
   accessToken: string,
   config?: ProfileApiConfig,
 ): Promise<UserProfile> {
-  const data = await apiFetch<{ userId: string; interests: string[] }>('/v1/me/profile', {
+  const data = await apiFetch<ProfileWire>('/v1/me/profile', {
     method: 'GET',
     accessToken,
     ...config,
   });
-  return {
-    userId: data.userId,
-    interests: data.interests.filter(isInterestTag),
-  };
+  return fromWire(data);
 }
 
 export async function updateMyProfile(
   accessToken: string,
-  interests: InterestTag[],
+  update: ProfileUpdate,
   config?: ProfileApiConfig,
 ): Promise<UserProfile> {
-  const unique = Array.from(new Set(interests));
-  const data = await apiFetch<{ userId: string; interests: string[] }>('/v1/me/profile', {
+  const body: { interests: InterestTag[]; displayName?: string | null } = {
+    interests: Array.from(new Set(update.interests)),
+  };
+  if (update.displayName !== undefined) {
+    const trimmed = update.displayName?.trim() ?? '';
+    body.displayName = trimmed === '' ? null : trimmed;
+  }
+  const data = await apiFetch<ProfileWire>('/v1/me/profile', {
     method: 'PUT',
     accessToken,
-    body: { interests: unique },
+    body,
     ...config,
   });
-  return {
-    userId: data.userId,
-    interests: data.interests.filter(isInterestTag),
-  };
+  return fromWire(data);
 }

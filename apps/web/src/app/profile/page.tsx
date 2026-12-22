@@ -21,6 +21,7 @@ export default function ProfilePage() {
   const { user, accessToken, loading: authLoading } = useAuth();
 
   const [selected, setSelected] = useState<InterestTag[] | null>(null);
+  const [displayName, setDisplayName] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export default function ProfilePage() {
       .then((profile) => {
         if (!active) return;
         setSelected(profile.interests);
+        setDisplayName(profile.displayName ?? '');
         setLoadError(null);
       })
       .catch((err: unknown) => {
@@ -74,15 +76,16 @@ export default function ProfilePage() {
     setSaveSuccess(null);
 
     try {
-      const updated = await updateMyProfile(accessToken, selected);
+      const updated = await updateMyProfile(accessToken, { interests: selected, displayName });
       setSelected(updated.interests);
+      setDisplayName(updated.displayName ?? '');
       setSaveSuccess(
         updated.interests.length === 0
           ? 'Đã lưu hồ sơ (chưa chọn sở thích nào).'
           : `Đã lưu ${updated.interests.length} sở thích du lịch của bạn.`,
       );
     } catch (err) {
-      setSaveError(formatProblemMessage(err, 'Không thể lưu hồ sơ sở thích. Vui lòng thử lại.'));
+      setSaveError(formatProblemMessage(err, 'Không thể lưu hồ sơ. Vui lòng thử lại.'));
     } finally {
       setSaving(false);
     }
@@ -144,7 +147,7 @@ export default function ProfilePage() {
           <span className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-stone-800 ring-1 ring-stone-200">
             m1, m2
           </span>
-          ) được gửi tới AI. Tên và email tài khoản không bao giờ được gửi lên mô hình.
+          ) được gửi tới AI. Tên hiển thị và email tài khoản không bao giờ được gửi lên mô hình.
         </div>
       </div>
 
@@ -164,6 +167,30 @@ export default function ProfilePage() {
           onSubmit={(e) => void handleSave(e)}
           className="space-y-6 rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs"
         >
+          <div className="max-w-md">
+            <label htmlFor="display-name" className="block text-sm font-bold text-stone-900">
+              Tên hiển thị
+            </label>
+            <input
+              id="display-name"
+              type="text"
+              value={displayName}
+              autoComplete="nickname"
+              aria-describedby="display-name-hint"
+              onChange={(e) => {
+                setSaveError(null);
+                setSaveSuccess(null);
+                setDisplayName(e.target.value);
+              }}
+              className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-[#0D6E5B] focus:ring-2 focus:ring-[#0D6E5B]/20 focus:outline-none"
+              placeholder="Ví dụ: Lan"
+            />
+            <p id="display-name-hint" className="mt-1 text-xs text-stone-500">
+              Tối đa 40 ký tự. Người khác thấy tên này trên bài đăng, bình luận và lời mời đi cùng.
+              Để trống nếu không muốn đặt tên.
+            </p>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {INTEREST_OPTIONS.map((option) => {
               const active = currentSelection.includes(option.id);
@@ -253,7 +280,7 @@ export default function ProfilePage() {
               className="inline-flex items-center gap-2 rounded-xl bg-[#0D6E5B] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#095244] hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
-              <span>{saving ? 'Đang lưu…' : 'Lưu sở thích'}</span>
+              <span>{saving ? 'Đang lưu…' : 'Lưu hồ sơ'}</span>
             </button>
           </div>
         </form>
