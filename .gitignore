@@ -10,6 +10,10 @@ node_modules/
 *.pem
 *.key
 
+# Marking hand-in files (passwords and keys, sent outside the repo)
+ACCESS.md
+marking.env
+
 # Next.js
 .next/
 out/
