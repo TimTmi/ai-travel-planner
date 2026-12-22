@@ -7,6 +7,10 @@ import type { NextConfig } from 'next';
 const rootEnv = resolve(__dirname, '../../.env');
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-const nextConfig: NextConfig = {};
+// The footer shows the deployed commit (PA#5 criterion 1). Vercel sets VERCEL_GIT_COMMIT_SHA at build
+// time; apps/web/src reads only the public copy, never the server name.
+const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_APP_COMMIT: process.env.VERCEL_GIT_COMMIT_SHA ?? '' },
+};
 
 export default nextConfig;
