@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { systemClock, type RunClock } from '../agent/run-clock';
 import { CUT, untilAborted } from '../agent/tool';
@@ -7,6 +6,7 @@ import { holidaysOn, type PublicHoliday } from '../domain/holidays';
 import type { HourlyWeather } from '../domain/types';
 import type { Fetch } from '../model/fireworks';
 import { WeatherError, type WeatherSource } from './weather-source';
+import { logger } from '../observability/logger';
 
 // Open-Meteo's hourly answer (https://open-meteo.com/en/docs), read by the live weather source of
 // the deployment. Only the fields used here are checked; anything else in the answer is ignored.
@@ -236,15 +236,14 @@ export class OpenMeteoWeatherSource implements WeatherSource {
 
 /**
  * The source the app uses: the URL from the environment, the global fetch, looked up on each call,
- * the system clock, Vietnam's date from the wall clock, and Nest's logger.
+ * the system clock, Vietnam's date from the wall clock, and the JSON logger.
  */
 export function openMeteoWeatherSource(): OpenMeteoWeatherSource {
-  const logger = new Logger(OpenMeteoWeatherSource.name);
   return new OpenMeteoWeatherSource({
     url: resolveOpenMeteoUrl(),
     fetch: (url, init) => fetch(url, init),
     clock: systemClock,
     today: () => vietnamDate(Date.now()),
-    warn: (message) => logger.warn(message),
+    warn: (message) => logger.warn('weather.fetch_failed', { message }),
   });
 }

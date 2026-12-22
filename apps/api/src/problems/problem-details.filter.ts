@@ -5,6 +5,7 @@ import {
   MethodNotAllowedException,
   NotFoundException,
 } from '@nestjs/common';
+import { errorFields, logger } from '../observability/logger';
 import { ProblemException } from './problem.exception';
 
 interface HttpResponse {
@@ -31,6 +32,11 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<HttpResponse>();
     const problem = toProblemException(exception);
+
+    // The client gets a generic detail; the log keeps the error's name and message (scrubbed).
+    if (problem.status >= 500 && !(exception instanceof ProblemException)) {
+      logger.error('http.unhandled_error', { error: errorFields(exception) });
+    }
 
     if (problem.status === 401) {
       response.setHeader('WWW-Authenticate', 'Bearer');
