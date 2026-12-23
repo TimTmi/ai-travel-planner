@@ -14,6 +14,8 @@ import { PlacesController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlanRunsController } from './plans/plan-runs.controller';
 import { PlanRunsService } from './plans/plan-runs.service';
+import { PostsController } from './posts/posts.controller';
+import { PostsService } from './posts/posts.service';
 import { PrismaService } from './prisma.service';
 import { ProblemDetailsFilter } from './problems/problem-details.filter';
 import { ProfileController } from './profile/profile.controller';
@@ -32,6 +34,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     ProfileController,
     PlacesController,
     PlanRunsController,
+    PostsController,
     YourPlacesController,
   ],
   providers: [
@@ -47,6 +50,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     ProfileService,
     PlacesService,
     PlanRunsService,
+    PostsService,
     YourPlacesService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],

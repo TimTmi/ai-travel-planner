@@ -23,6 +23,18 @@ enum PlanStatus {
   SAVED
 }
 
+enum PostKind {
+  MOMENT
+  PROMO
+}
+
+enum PostStatus {
+  PUBLISHED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 /// PROPOSING → PROPOSED (stage 1 done, waiting for the first confirmation) → BUILDING → BUILT.
 /// Moving to the next stage is one conditional update, so confirming twice never builds twice.
 enum AgentRunStage {
@@ -47,6 +59,10 @@ model User {
   wantToGo      WantToGo[]
   checkIns      CheckIn[]
   reviews       Review[]
+  postsAuthored Post[]        @relation("PostAuthor")
+  postsReviewed Post[]        @relation("PostReviewer")
+  postLikes     PostLike[]
+  postComments  PostComment[]
 
   @@map("users")
 }
@@ -219,4 +235,54 @@ model Review {
   @@unique([userId, placeId])
   @@index([placeId, updatedAt])
   @@map("reviews")
+}
+
+/// Community moment post (published immediately) or BUSINESS promotional post (pending until ADMIN approves).
+/// Promotional posts never reach or influence the AI planning agent (rule P3).
+model Post {
+  id         String     @id @default(uuid()) @db.Uuid
+  authorId   String     @map("author_id") @db.Uuid
+  kind       PostKind
+  status     PostStatus
+  text       String
+  placeId    String?    @map("place_id")
+  reviewedBy String?    @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime?  @map("reviewed_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  author   User          @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  reviewer User?         @relation("PostReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  likes    PostLike[]
+  comments PostComment[]
+
+  @@index([status, createdAt])
+  @@index([authorId, createdAt])
+  @@map("posts")
+}
+
+model PostLike {
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@map("post_likes")
+}
+
+model PostComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  text      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+  @@map("post_comments")
 }
