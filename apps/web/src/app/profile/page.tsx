@@ -1,6 +1,14 @@
 'use client';
 
-import { Check, Heart, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Heart,
+  HeartHandshake,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -284,6 +292,35 @@ export default function ProfilePage() {
             </button>
           </div>
         </form>
+      )}
+
+      {!isLoadingProfile && (
+        <section className="rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E6F4F1] text-[#0D6E5B]">
+                <HeartHandshake className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold text-stone-900">
+                  Tìm bạn đồng hành du lịch
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-stone-600">
+                  Bật tham gia ở trang Đồng hành để khám phá thành viên chung sở thích kèm điểm hợp
+                  gu AI (0–100). Chỉ danh sách thẻ sở thích được gửi cho AI.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/companions"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0D6E5B] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#095244]"
+            >
+              <span>Mở trang Đồng hành</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </section>
       )}
     </div>
   );
