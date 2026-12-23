@@ -325,9 +325,12 @@ export class StageRun {
    */
   async callTool(call: ModelToolCall): Promise<string> {
     const started = this.deps.clock.now();
+    // A tool we have, by its name, or `unknown`: the name is the model's text, which can hold
+    // anything (an email it read, say), and the run log keeps it as written anyway.
+    const tool = this.deps.tools.some((t) => t.name === call.name) ? call.name : 'unknown';
     const span = tracer().startSpan(
       'tool_call',
-      { attributes: { stage: this.stage, 'tool.name': call.name } },
+      { attributes: { stage: this.stage, 'tool.name': tool } },
       this.parent(),
     );
     const outcome = await dispatchToolCall(this.deps.tools, call, this.ctx, this.signal);
@@ -351,8 +354,7 @@ export class StageRun {
     });
     if (code) span.setStatus({ code: SpanStatusCode.ERROR, message: code });
     span.end();
-    const known = this.deps.tools.some((tool) => tool.name === call.name);
-    metrics.toolCall(known ? call.name : 'unknown', structureOk(code));
+    metrics.toolCall(tool, structureOk(code));
     return outcome.ok ? outcome.content : JSON.stringify({ error: outcome.error });
   }
 

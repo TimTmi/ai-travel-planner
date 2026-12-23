@@ -14,6 +14,7 @@ import { createTestApp, type TestAppHarness } from '../helpers/test-app';
 
 const ALICE = '7d2f9c41-8a3b-4e6d-b5c0-1e9f2a7d4c68';
 const GROUP = '0b6c3a2e-5d1f-4c8a-9e7b-2f4d6a8c0e13';
+const DISPLAY_NAME = 'Trần Thị Bích Ngọc';
 const VALID_STOP = {
   placeId: 'p001',
   date: '2027-01-01',
@@ -40,7 +41,9 @@ describe('One trace per plan run (PA#5 D15)', () => {
 
   beforeEach(async () => {
     await harness.resetDatabase();
-    await harness.prisma.user.create({ data: { id: ALICE, interests: ['history'] } });
+    await harness.prisma.user.create({
+      data: { id: ALICE, interests: ['history'], displayName: DISPLAY_NAME },
+    });
     await harness.prisma.group.create({
       data: { id: GROUP, totalVnd: 500_000n, createdBy: ALICE },
     });
@@ -140,7 +143,18 @@ describe('One trace per plan run (PA#5 D15)', () => {
     ]);
     for (const line of runLines) {
       expect(line).toMatchObject({ level: 'info', service: 'api', groupId: GROUP, traceId });
-      expect(JSON.stringify(line)).not.toContain(ALICE);
     }
+
+    // D15: no user id or display name in any span or log record of the run's requests.
+    const sent = [
+      ...telemetry.spans
+        .getFinishedSpans()
+        .map((s) => `${s.name} ${JSON.stringify(s.attributes)} ${s.status.message ?? ''}`),
+      ...telemetry.logs
+        .getFinishedLogRecords()
+        .map((r) => `${String(r.body)} ${JSON.stringify(r.attributes)}`),
+    ].join('\n');
+    expect(sent).not.toContain(ALICE);
+    expect(sent).not.toContain(DISPLAY_NAME);
   });
 });
