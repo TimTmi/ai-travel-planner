@@ -65,11 +65,19 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
   });
 
   afterAll(async () => {
-    await harness?.close();
+    if (harness) {
+      await harness.prisma.review.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
+      await harness.prisma.checkIn.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
+      await harness.prisma.wantToGo.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
+      await harness.prisma.user.deleteMany({ where: { id: { in: [ALICE, BOB] } } });
+      await harness.close();
+    }
   });
 
   beforeEach(async () => {
-    await harness.prisma.review.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
+    await harness.prisma.review.deleteMany({
+      where: { OR: [{ userId: { in: [ALICE, BOB] } }, { placeId: 'p003' }] },
+    });
     await harness.prisma.checkIn.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
     await harness.prisma.wantToGo.deleteMany({ where: { userId: { in: [ALICE, BOB] } } });
     await harness.prisma.user.deleteMany({ where: { id: { in: [ALICE, BOB] } } });
@@ -304,9 +312,9 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
       const server = harness.app.getHttpServer();
 
       // Empty review list is public and returns averageStars: null.
-      const emptyRes = await request(server).get('/v1/places/p001/reviews').expect(200);
+      const emptyRes = await request(server).get('/v1/places/p003/reviews').expect(200);
       expect(bodyOf(emptyRes)).toEqual({
-        placeId: 'p001',
+        placeId: 'p003',
         averageStars: null,
         count: 0,
         reviews: [],
@@ -324,28 +332,28 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
 
       // Both Alice and Bob check in and submit reviews.
       await request(server)
-        .post('/v1/places/p001/check-in')
+        .post('/v1/places/p003/check-in')
         .set('Authorization', `Bearer ${aliceToken}`)
         .expect(201);
       await request(server)
-        .post('/v1/places/p001/check-in')
+        .post('/v1/places/p003/check-in')
         .set('Authorization', `Bearer ${bobToken}`)
         .expect(201);
 
       const aliceReview = await request(server)
-        .post('/v1/places/p001/review')
+        .post('/v1/places/p003/review')
         .set('Authorization', `Bearer ${aliceToken}`)
         .send({ stars: 4, text: '  Rất đáng đi!  ' })
         .expect(201);
       expect(bodyOf(aliceReview)).toMatchObject({
-        placeId: 'p001',
+        placeId: 'p003',
         stars: 4,
         text: 'Rất đáng đi!',
       });
 
       // Updating Alice's review keeps one review in place with the same id.
       const updated = await request(server)
-        .post('/v1/places/p001/review')
+        .post('/v1/places/p003/review')
         .set('Authorization', `Bearer ${aliceToken}`)
         .send({ stars: 5, text: 'Cập nhật 5 sao!' })
         .expect(201);
@@ -353,13 +361,13 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
       expect(bodyOf(updated)['stars']).toBe(5);
 
       await request(server)
-        .post('/v1/places/p001/review')
+        .post('/v1/places/p003/review')
         .set('Authorization', `Bearer ${bobToken}`)
         .send({ stars: 4, text: 'Không gian rộng.' })
         .expect(201);
 
       // Public anonymous GET exposes no userId/email and computes averageStars = 4.5.
-      const anonList = await request(server).get('/v1/places/p001/reviews').expect(200);
+      const anonList = await request(server).get('/v1/places/p003/reviews').expect(200);
       const anonBody = bodyOf(anonList);
       expect(anonBody['count']).toBe(2);
       expect(anonBody['averageStars']).toBe(4.5);
@@ -372,7 +380,7 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
 
       // Signed-in Alice sees isMine: true on her own review only.
       const aliceList = await request(server)
-        .get('/v1/places/p001/reviews')
+        .get('/v1/places/p003/reviews')
         .set('Authorization', `Bearer ${aliceToken}`)
         .expect(200);
       const aliceReviews = bodyOf(aliceList)['reviews'] as Record<string, unknown>[];
@@ -381,7 +389,7 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
 
       // Invalid Bearer header on public GET falls back cleanly to anonymous (200, never 401).
       const badAuthList = await request(server)
-        .get('/v1/places/p001/reviews')
+        .get('/v1/places/p003/reviews')
         .set('Authorization', 'Bearer invalid-token')
         .expect(200);
       expect(bodyOf(badAuthList)['count']).toBe(2);
