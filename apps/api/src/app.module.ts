@@ -20,6 +20,8 @@ import { ProfileController } from './profile/profile.controller';
 import { ProfileService } from './profile/profile.service';
 import { RunLogService } from './run-log/run-log.service';
 import { liveWeatherProvider } from './weather/weather.providers';
+import { YourPlacesController } from './your-places/your-places.controller';
+import { YourPlacesService } from './your-places/your-places.service';
 
 @Module({
   controllers: [
@@ -30,6 +32,7 @@ import { liveWeatherProvider } from './weather/weather.providers';
     ProfileController,
     PlacesController,
     PlanRunsController,
+    YourPlacesController,
   ],
   providers: [
     PrismaService,
@@ -44,6 +47,7 @@ import { liveWeatherProvider } from './weather/weather.providers';
     ProfileService,
     PlacesService,
     PlanRunsService,
+    YourPlacesService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })

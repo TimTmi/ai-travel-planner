@@ -44,6 +44,9 @@ model User {
   groupsCreated Group[]
   plansCreated  Plan[]
   runs          AgentRun[]
+  wantToGo      WantToGo[]
+  checkIns      CheckIn[]
+  reviews       Review[]
 
   @@map("users")
 }
@@ -172,4 +175,48 @@ model ModelPrompt {
 
   @@id([runId, seq])
   @@map("model_prompts")
+}
+
+/// A user's private want-to-go bookmark for a catalog place.
+model WantToGo {
+  userId    String   @map("user_id") @db.Uuid
+  placeId   String   @map("place_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, placeId])
+  @@index([userId, createdAt])
+  @@map("want_to_go")
+}
+
+/// A user's private check-in at a catalog place (enables the visits map and review gate P2).
+model CheckIn {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  placeId     String   @map("place_id")
+  checkedInAt DateTime @default(now()) @map("checked_in_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, placeId])
+  @@index([userId, checkedInAt])
+  @@map("check_ins")
+}
+
+/// One 1–5 star review per user per place; requires at least one prior check-in (rule P2).
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  placeId   String   @map("place_id")
+  stars     Int
+  text      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeId])
+  @@index([placeId, updatedAt])
+  @@map("reviews")
 }

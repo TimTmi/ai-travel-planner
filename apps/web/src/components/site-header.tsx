@@ -1,6 +1,16 @@
 'use client';
 
-import { Compass, LogIn, LogOut, Menu, SlidersHorizontal, User, Users, X } from 'lucide-react';
+import {
+  Bookmark,
+  Compass,
+  LogIn,
+  LogOut,
+  Menu,
+  SlidersHorizontal,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -9,6 +19,7 @@ import { BrandLogo } from './ui/brand-logo';
 
 const NAV_LINKS = [
   { href: '/places', label: 'Địa điểm', icon: Compass },
+  { href: '/my-places', label: 'Của tôi', icon: Bookmark },
   { href: '/groups', label: 'Nhóm', icon: Users },
   { href: '/profile', label: 'Hồ sơ', icon: SlidersHorizontal },
 ] as const;

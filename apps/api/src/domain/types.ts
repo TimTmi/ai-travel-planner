@@ -65,6 +65,14 @@ export interface PlaceSource {
   covers: string[];
 }
 
+export interface PlaceImage {
+  url: string;
+  author: string;
+  license: string;
+  licenseUrl: string | null;
+  page: string;
+}
+
 export interface Place {
   id: string;
   name: string;
@@ -84,6 +92,7 @@ export interface Place {
   openingHours: WeeklyHours;
   openingHoursNote: string | null;
   interests: Interest[];
+  images: PlaceImage[];
   sources: PlaceSource[];
 }
 

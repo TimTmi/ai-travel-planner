@@ -9,6 +9,7 @@ import {
   type Interest,
   type MenuItemKind,
   type Place,
+  type PlaceImage,
   type PlaceSource,
   type PriceLevel,
   type Weekday,
@@ -46,6 +47,7 @@ export interface PlaceMenuItemResponse {
 export interface PlaceDetailResponse extends PlaceSummaryResponse {
   description: string;
   openingHoursNote: string | null;
+  images: PlaceImage[];
   sources: PlaceSource[];
   menu: PlaceMenuItemResponse[];
 }
@@ -100,6 +102,7 @@ export class PlacesService {
       ...this.toSummary(place),
       description: place.description,
       openingHoursNote: place.openingHoursNote,
+      images: place.images,
       sources: place.sources,
       menu,
     };

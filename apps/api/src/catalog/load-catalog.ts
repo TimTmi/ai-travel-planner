@@ -9,6 +9,7 @@ import {
   WEEKDAYS,
   type MenuItem,
   type Place,
+  type PlaceImage,
   type WeeklyHours,
 } from '../domain/types';
 import { InMemoryPlaceCatalog, type PlaceCatalog } from './place-catalog';
@@ -19,6 +20,17 @@ import { InMemoryPlaceCatalog, type PlaceCatalog } from './place-catalog';
 const clock = z.string().regex(/^\d{2}:\d{2}$/);
 const period = z.tuple([clock, clock]);
 const vnd = z.number().int().nonnegative();
+
+const COMMONS_FILE_PREFIX = 'https://commons.wikimedia.org/wiki/File:';
+const UNKNOWN_LICENSE_PATTERN = /^(chưa\s*rõ|unknown)/i;
+
+const publishedImage = z.object({
+  file: z.string().optional(),
+  author: z.string().nullable().optional().default(null),
+  license: z.string().nullable().optional().default(null),
+  license_url: z.string().nullable().optional().default(null),
+  page: z.string().nullable().optional().default(null),
+});
 
 const publishedPlace = z.object({
   id: z.string().min(1),
@@ -38,6 +50,7 @@ const publishedPlace = z.object({
   opening_hours: z.record(z.enum(WEEKDAYS), z.array(period)),
   opening_hours_note: z.string().nullable(),
   interests: z.array(z.enum(INTERESTS)),
+  images: z.array(publishedImage).optional().default([]),
   sources: z.array(z.object({ url: z.string(), covers: z.array(z.string()) })),
 });
 
@@ -77,6 +90,31 @@ function toHours(published: z.infer<typeof publishedPlace>['opening_hours']): We
   return hours;
 }
 
+export function toUsableImages(rawImages: z.infer<typeof publishedImage>[]): PlaceImage[] {
+  const usable: PlaceImage[] = [];
+  for (const image of rawImages) {
+    const page = image.page?.trim() ?? '';
+    const author = image.author?.trim() ?? '';
+    const license = image.license?.trim() ?? '';
+
+    if (!page.startsWith(COMMONS_FILE_PREFIX)) continue;
+    if (!author || !license || UNKNOWN_LICENSE_PATTERN.test(license)) continue;
+
+    const filePart = page.slice(COMMONS_FILE_PREFIX.length);
+    if (!filePart || filePart.includes('?') || filePart.includes('#')) continue;
+
+    const licenseUrl = image.license_url?.trim() || null;
+    usable.push({
+      url: `https://commons.wikimedia.org/wiki/Special:FilePath/${filePart}?width=800`,
+      author,
+      license,
+      licenseUrl,
+      page,
+    });
+  }
+  return usable;
+}
+
 function toPlace(p: z.infer<typeof publishedPlace>): Place {
   return {
     id: p.id,
@@ -96,6 +134,7 @@ function toPlace(p: z.infer<typeof publishedPlace>): Place {
     openingHours: toHours(p.opening_hours),
     openingHoursNote: p.opening_hours_note,
     interests: p.interests,
+    images: toUsableImages(p.images),
     sources: p.sources,
   };
 }

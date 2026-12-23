@@ -48,12 +48,15 @@ Opening hours are in Vietnam time (UTC+7). A closing time past `24:00` (e.g. `["
 
 **PlaceDetail** (returned by `GET /v1/places/{id}`): every field of `PlaceSummary`, plus:
 
-| Field              | Meaning                                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `description`      | short description of the place                                                                                       |
-| `openingHoursNote` | free-text note on holidays, last ticket time, etc., or `null`                                                        |
-| `sources`          | array of `{ "url": string, "covers": string[] }`                                                                     |
-| `menu`             | array of `{ "id": string, "name": string, "kind": "ticket" \| "food" \| "drink" \| "service", "priceVnd": integer }` |
+| Field              | Meaning                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `description`      | short description of the place                                                                                                                   |
+| `openingHoursNote` | free-text note on holidays, last ticket time, etc., or `null`                                                                                    |
+| `images`           | array of usable Wikimedia Commons photos: `{ "url": string, "author": string, "license": string, "licenseUrl": string \| null, "page": string }` |
+| `sources`          | array of `{ "url": string, "covers": string[] }`                                                                                                 |
+| `menu`             | array of `{ "id": string, "name": string, "kind": "ticket" \| "food" \| "drink" \| "service", "priceVnd": integer }`                             |
+
+**Photo licence rule.** Only entries from `data/places.json` whose `page` starts with `https://commons.wikimedia.org/wiki/File:`, whose `author` is non-empty, and whose `license` is known (non-empty and not starting with `chưa rõ` or `unknown`, case-insensitive) are returned in `images`. Because `data/images/` is not bundled in the repository, `url` is built from the Commons file name in `page`: `https://commons.wikimedia.org/wiki/Special:FilePath/<file>?width=800`. Places with no usable open-licensed Commons photo return `images: []`. `PlaceSummary` never includes `images`.
 
 **Candidate rule.** `ticketPriceVnd` is required when the catalog loads (`load-catalog.ts`), so no place without a ticket price is ever served, let alone offered as a candidate. Among loaded places, `isCandidate` is `true` only when the place has at least one opening period in the week and at least one menu item (product owners' decision 1). Places with `isCandidate: false` may still appear in user search results here, but the agent's `search_places` tool never returns them as candidates.
 
