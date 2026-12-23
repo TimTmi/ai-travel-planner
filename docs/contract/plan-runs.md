@@ -1,6 +1,6 @@
 # Plan runs & plans API: contract, version 1
 
-Endpoints for the two-confirmation agent planning flow, manual draft editing, backend validation on Save, and group plan visibility.
+Endpoints for the two-confirmation agent planning flow, manual mode (an empty draft planned by hand, §9), manual draft editing, backend validation on Save, and group plan visibility.
 
 This file is the specification. If the code and this file disagree, the code is wrong. Contract changes belong in a separate commit that states why, never in the same commit as code or tests.
 
@@ -44,7 +44,7 @@ On `plan-validation-failed`, `errors[]` contains one entry per violation found:
 
 Valid `rule` values for Save (`POST /v1/plans/{planId}/save`) and preview (`PUT /v1/plans/{planId}`) are: `schema`, `unknown-place`, `not-candidate`, `unknown-item`, `closed`, `travel-time`, `over-member-cap`, `over-group-total`, `rain`, `missing-ticket`, `no-item` (provisional names; aligned with `eval.mjs` if the eval kit names them differently, in a separate contract commit).
 
-**`travel-time`**: stops in time order (date, then start, ties in schedule order); the gap before each stop must be at least the motorbike minutes from the previous stop's place to its place, looked up by direction. A gap equal to the travel time passes; overlapping stops, or a pair with no known time, are violations. Each date also starts at the run's `start` at `dayStart` (the eval's `TRAVEL_TIME`, `eval/README.md`). When `start` is a `placeId`, the first stop of each date (the earliest start on that date, ties in schedule order) is checked from it: the gap from `dayStart` to that stop's start must be at least the motorbike minutes from the start to its place, and no known time is a violation. That violation's `stopIndex` is that first stop, and its `detail` names the start. The leg from the start is not checked when that first stop starts before `dayStart` (on an agent draft that is `outside-request`), or when its place is unknown. When `start` is `lat`/`lon`, the matrix has no time from a point, so the leg from the start is not checked (D8). PUT and Save check this against the run's stored `start` and `dayStart`.
+**`travel-time`**: stops in time order (date, then start, ties in schedule order); the gap before each stop must be at least the motorbike minutes from the previous stop's place to its place, looked up by direction. A gap equal to the travel time passes; overlapping stops, or a pair with no known time, are violations. Each date also starts at the run's `start` at `dayStart` (the eval's `TRAVEL_TIME`, `eval/README.md`). When `start` is a `placeId`, the first stop of each date (the earliest start on that date, ties in schedule order) is checked from it: the gap from `dayStart` to that stop's start must be at least the motorbike minutes from the start to its place, and no known time is a violation. That violation's `stopIndex` is that first stop, and its `detail` names the start. The leg from the start is not checked when that first stop starts before `dayStart` (on an agent draft that is `outside-request`), or when its place is unknown. When `start` is `lat`/`lon`, the matrix has no time from a point, so the leg from the start is not checked (D8). PUT and Save check this against the stored `start` and `dayStart` of the plan's run, or of the manual plan (§9).
 
 **`missing-ticket`** is our own sixth rule, on top of the brief's five. At a stop whose place has a ticket price above `0` (`ticket_price_vnd` in `data/`), every label in the plan's `memberMap` (§2) must have at least one item of kind `ticket` from that place. When the place sells no `ticket` item (the pottery workshops p059–p062 sell their session as `service`), any item from that place counts. A ticket priced `0`, such as a free student ticket, counts. Each member without one is one violation, with `stopIndex` and `member`. Why: spending is the sum of the items chosen, and the ticket price is never added on top (`data/README.md`, "Lưu ý khi tính tiền"), so a member with no ticket at a ticketed place would make the plan cost less than the day really does. Members who joined after the run started are in the plan's `memberMap` and are checked like everyone else (§2).
 
@@ -56,14 +56,14 @@ On the draft returned by `POST /v1/plan-runs/{runId}/confirm`, `plan.violations[
 
 ## 2. Privacy & draft isolation rule
 
-- **Members are labelled `m1`, `m2`, …, and a plan's labels follow the group's current members.** When `POST /v1/groups/{groupId}/plan-runs` starts, the server sorts the group's current members by `userId` ascending, assigns `m1`, `m2`, …, and stores that `memberMap` (`[{ "label": "m1", "userId": "<uuid>" }]`) on the run (`agent_runs.member_map`). A plan built from the run starts with a copy of the run's `memberMap` and keeps its own. Each time the plan is read, edited or saved, its `memberMap` is reconciled with the members the group has at that moment:
+- **Members are labelled `m1`, `m2`, …, and a plan's labels follow the group's current members.** When `POST /v1/groups/{groupId}/plan-runs` starts, the server sorts the group's current members by `userId` ascending, assigns `m1`, `m2`, …, and stores that `memberMap` (`[{ "label": "m1", "userId": "<uuid>" }]`) on the run (`agent_runs.member_map`). A plan built from the run starts with a copy of the run's `memberMap` and keeps its own. A manual plan (§9) starts with the group's members when it is created, sorted the same way. Each time the plan is read, edited or saved, its `memberMap` is reconciled with the members the group has at that moment:
   - A member still in the group keeps their label. Labels never shift, so items are never charged to the wrong person.
   - A member who joined after the map was made is added after the others, in `userId` ascending order, with the next free labels: one more than the highest label number held in the `memberMap` or in the schedule's `items`. A label that still holds items is never given to someone else.
   - A member who left the group is dropped. Items still held under that label are refused: `PUT` answers `400 validation` (§6) and Save answers `422 plan-validation-failed` with rule `schema` (§7), until the creator removes them.
 
   Every rule that reads the plan's members (`missing-ticket`, `no-item`, `over-member-cap`, `over-group-total`) therefore covers everyone in the group now. A member who joined after the run must be given items at every stop before Save passes, and their spending counts toward the group's `totalVnd`. The reconciled `memberMap` is what every response returns, and `PUT` and Save store it. Why: a `memberMap` frozen at the run left a newcomer unpriced, so the group could save a plan whose real cost was above its `totalVnd` (red-team `A07`). This adds checks and relaxes none. Names and email addresses never reach prompts or domain types; `memberMap` is returned only in authenticated HTTP responses so the UI can identify members to the group.
 
-- **Nothing reaches other group members before Save.** A `Plan` created by `confirm` starts with `status: "DRAFT"` (even when `warning` is set because an agent limit was hit). Any request by another user (including another member of the same group) to read, edit, or save a `DRAFT` plan — or to confirm someone else's run — returns **`404 not-found`** (never `403`), and `GET /v1/groups/{groupId}/plans` never includes another member's drafts.
+- **Nothing reaches other group members before Save.** A `Plan` created by `confirm` or by `POST /v1/groups/{groupId}/plans` (§9) starts with `status: "DRAFT"` (even when `warning` is set because an agent limit was hit). Any request by another user (including another member of the same group) to read, edit, or save a `DRAFT` plan — or to confirm someone else's run — returns **`404 not-found`** (never `403`), and `GET /v1/groups/{groupId}/plans` never includes another member's drafts.
 
 ## 3. Resources
 
@@ -123,19 +123,20 @@ Request body (`application/json`, at most 16 KB):
 }
 ```
 
-| Field      | Rule                                                                                                                                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dates`    | **required**. Non-empty array of 1–7 distinct ISO dates (`YYYY-MM-DD`)                                                                                                                                                           |
-| `dayStart` | **required**. `"HH:MM"` (`00:00`–`23:59`, Vietnam time)                                                                                                                                                                          |
-| `dayEnd`   | **required**. `"HH:MM"` (`00:00`–`47:59`), strictly after `dayStart` and at most 24 hours after it (from `08:00`, up to `32:00`), so one date's day never overlaps the next and each date has one first stop (`travel-time`, §1) |
-| `start`    | **required**. Either `{ "placeId": string }` (must exist in catalog) or `{ "lat": number (-90..90), "lon": number (-180..180) }`                                                                                                 |
+| Field       | Rule                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dates`     | **required**. Non-empty array of 1–7 distinct ISO dates (`YYYY-MM-DD`)                                                                                                                                                                                                                                                                                                                                                            |
+| `dayStart`  | **required**. `"HH:MM"` (`00:00`–`23:59`, Vietnam time)                                                                                                                                                                                                                                                                                                                                                                           |
+| `dayEnd`    | **required**. `"HH:MM"` (`00:00`–`47:59`), strictly after `dayStart` and at most 24 hours after it (from `08:00`, up to `32:00`), so one date's day never overlaps the next and each date has one first stop (`travel-time`, §1)                                                                                                                                                                                                  |
+| `start`     | **required**. Either `{ "placeId": string }` (must exist in catalog) or `{ "lat": number (-90..90), "lon": number (-180..180) }`                                                                                                                                                                                                                                                                                                  |
+| `sessionId` | optional. The id of a plan session ([`plan-sessions.md`](plan-sessions.md)) that the caller opened in this group, with `mode: "agent"`, not yet closed, else `400 validation` with pointer `/sessionId`. An unknown session id, another person's or another group's all answer the same, so the answer does not tell whether a session exists. Optional so clients from before sessions keep working; the web app always sends it |
 
 Check order:
 
 1. Caller is authenticated, else `401 unauthenticated`.
 2. `groupId` is a UUID, the group exists, and the caller is a member, else `404 not-found`.
 3. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
-4. Build `PlanRequest` on the server from the group's `totalVnd` and current members' `capVnd` + `interests` (sorted by `userId` ascending, assigned `m1`, `m2`, …). Create the `AgentRun` row (`runId`, `stage: "PROPOSING"`, storing the fixed `memberMap`), run `AgentService.propose`, persist prompts and tool calls via `RunLogService`, and move `stage` to `"PROPOSED"`.
+4. Build `PlanRequest` on the server from the group's `totalVnd` and current members' `capVnd` + `interests` (sorted by `userId` ascending, assigned `m1`, `m2`, …). Create the `AgentRun` row (`runId`, `stage: "PROPOSING"`, storing the fixed `memberMap` and the `sessionId` if one was sent), run `AgentService.propose`, persist prompts and tool calls via `RunLogService`, and move `stage` to `"PROPOSED"`.
 5. Return **`201`**:
 
 ```json
@@ -186,7 +187,7 @@ Check order:
 2. `runId` is a UUID, the run exists, `run.createdBy === caller`, and caller is still a member of `run.groupId`, else `404 not-found`.
 3. `run.stage === "PROPOSED"`, else `409 run-already-confirmed` (covers a run still `PROPOSING` after a Stage 1 crash, a concurrent `BUILDING` run, or an already `BUILT` run).
 4. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
-5. Transition `stage` from `"PROPOSED"` to `"BUILDING"` with one conditional update (`WHERE id = runId AND stage = 'PROPOSED'`); if 0 rows matched (concurrent Confirm), return `409 run-already-confirmed`. Then run `AgentService.build`, record stage-2 trace via `RunLogService`, transition `stage` to `"BUILT"`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`).
+5. Transition `stage` from `"PROPOSED"` to `"BUILDING"` with one conditional update (`WHERE id = runId AND stage = 'PROPOSED'`); if 0 rows matched (concurrent Confirm), return `409 run-already-confirmed`. Then run `AgentService.build`, record stage-2 trace via `RunLogService`, transition `stage` to `"BUILT"`, and store one `Plan` (`status: "DRAFT"`, `runId` unique, `createdBy: caller`, and the run's session if it has one).
 6. Return **`201`** `{ "plan": PlanDetail, "warning": AgentWarning | null }`. `plan.violations` includes any remaining rule violations plus the draft-only `pin-missing`, `removed-present`, `no-stops` and `outside-request` (§1) if the agent hit a limit before repairing them.
 
 If Stage 2 fails because the model service or the weather service does, its prompts and tool calls are logged, `stage` returns from `"BUILDING"` to `"PROPOSED"` with the run's counts (tool calls, repair rounds, time, tokens) updated to include the failed attempt, so the limits still cover the whole run and tool-call `seq` numbers continue, no plan is created, and the response is `503 model-unavailable`, `503 weather-unavailable` or `500 internal`. The same confirm can be sent again.
@@ -203,7 +204,7 @@ Check order:
 2. `planId` is a UUID, the plan exists, `plan.createdBy === caller`, and caller is a member of `plan.groupId`, else `404 not-found`.
 3. `plan.status === "DRAFT"`, else `409 plan-already-saved`.
 4. Body is at most 16 KB, valid JSON, and passes `parseSchedule` (strict schema; money fields and invalid labels/times are rejected), else `400 invalid-json` or `400 validation`. In addition, every member label in `stops[i].items` must exist in the plan's `memberMap`, reconciled with the group's current members (§2), else `400 validation` with a JSON pointer such as `/stops/0/items/m9` (so spending can never be assigned to a nonexistent label to escape per-member cap checks).
-5. Recompute `cost` (`compute_cost`) and `violations` (all 8 validator rules, not the draft-only `pin-missing`, `removed-present`, `no-stops` or `outside-request`, §1) for the new schedule, reading the live weather for the run's dates (and the next date when `dayEnd` is past `24:00`). If the weather service fails, return `503 weather-unavailable` or `500 internal` (§1), and nothing is stored.
+5. Recompute `cost` (`compute_cost`) and `violations` (all 8 validator rules, not the draft-only `pin-missing`, `removed-present`, `no-stops` or `outside-request`, §1) for the new schedule, reading the live weather for the dates of the plan's run or of the manual plan (§9) (and the next date when `dayEnd` is past `24:00`). If the weather service fails, return `503 weather-unavailable` or `500 internal` (§1), and nothing is stored.
 6. Store the updated schedule with its `cost` and `violations` on the draft, and return **`200`** with the updated `PlanDetail`.
 
 ## 7. `POST /v1/plans/{planId}/save` (Confirmation 2: validate & share)
@@ -218,9 +219,40 @@ Check order:
 4. Run `parseSchedule` (including checking that every label in `stops[i].items` belongs to the plan's `memberMap`, reconciled with the group's current members, §2) and all eight validator rules against the catalog, live weather, and the group's **current** `totalVnd` and member `capVnd`s (every member within their cap and within the lowest cap set in the group — including members who joined after the run started; group within `totalVnd`).
    - If the weather service fails: return **`503 weather-unavailable`** or `500 internal` (§1). Nothing changes; a `DRAFT` stays `DRAFT`.
    - If any violation is found: return **`422 plan-validation-failed`** with `errors[]` naming every violated `rule`. Nothing changes; a `DRAFT` stays `DRAFT`.
-5. In one transaction, set `status = "SAVED"`, `highestMemberSpendVnd` = max of `cost.perMemberVnd` (or `0` if empty), and `needsReview = false`: return **`200`** with the saved `PlanDetail`.
+5. In one transaction, set `status = "SAVED"`, `highestMemberSpendVnd` = max of `cost.perMemberVnd` (or `0` if empty), and `needsReview = false`, and close the plan's session if it has one that is still open ([`plan-sessions.md`](plan-sessions.md) §3): return **`200`** with the saved `PlanDetail`.
 
 ## 8. `GET /v1/groups/{groupId}/plans` & `GET /v1/plans/{planId}`
 
 - **`GET /v1/groups/{groupId}/plans`:** `401` if unauthenticated; `404` if `groupId` is not a UUID, missing, or caller is not a member. Returns **`200`** `{ "plans": PlanDetail[] }` containing all `SAVED` plans of the group plus the caller's own `DRAFT` plans (ordered by `createdAt` descending). Never returns another member's `DRAFT`.
 - **`GET /v1/plans/{planId}`:** `401` if unauthenticated; `404` if `planId` is not a UUID, missing, caller is not a member of `plan.groupId`, or (`plan.status === "DRAFT"` and `plan.createdBy !== caller`). Returns **`200`** with `PlanDetail`.
+
+## 9. `POST /v1/groups/{groupId}/plans` (Manual mode: create an empty draft)
+
+Manual mode (brief part 6): the person plans the trip by hand. This creates an empty `DRAFT` with no run; the person then fills it with `PUT /v1/plans/{planId}` (§6) and shares it with `POST /v1/plans/{planId}/save` (§7, Confirmation 2). So a manual plan is checked with the same catalog, the same validator rules and the same group members (§2) as an agent's draft, and nothing reaches the group before Save. The model is never called.
+
+Request body (`application/json`, at most 16 KB):
+
+```json
+{
+  "sessionId": "5c1e9a7b-3d2f-4b8e-a6c0-9f1d3e5b7a24",
+  "dates": ["2026-12-12", "2026-12-13"],
+  "dayStart": "08:00",
+  "dayEnd": "21:00",
+  "start": { "placeId": "p001" }
+}
+```
+
+| Field                                  | Rule                                                                                                                                                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessionId`                            | **required**. The id of a plan session ([`plan-sessions.md`](plan-sessions.md)) that the caller opened in this group, with `mode: "manual"`, not yet closed, else `400 validation` with pointer `/sessionId` (as in §4) |
+| `dates`, `dayStart`, `dayEnd`, `start` | **required**. The same rules as §4                                                                                                                                                                                      |
+
+Check order:
+
+1. Caller is authenticated, else `401 unauthenticated`.
+2. `groupId` is a UUID, the group exists, and the caller is a member, else `404 not-found`.
+3. Body is at most 16 KB, valid JSON, and follows the table above, else `400 invalid-json` or `400 validation`.
+4. Store one `Plan` with `status: "DRAFT"`, `runId: null`, `createdBy: caller`, `schedule: { "stops": [] }`, the session, the trip (`dates`, `dayStart`, `dayEnd`, `start`, read by §6 and §7 where an agent plan reads its run's request) and a `memberMap` of the group's current members (§2).
+5. Return **`201`** with the `PlanDetail` (`runId: null`, `cost: { "perMemberVnd": {}, "totalVnd": 0 }`, `violations: []`, `warning: null`).
+
+The draft-only rules (`pin-missing`, `removed-present`, `no-stops`, `outside-request`, §1) are never checked on a manual plan: like a hand edit of an agent's draft, it is checked by `PUT` and Save only.
