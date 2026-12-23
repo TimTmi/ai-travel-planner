@@ -10,6 +10,14 @@ export interface PlaceSource {
   covers: string[];
 }
 
+export interface PlaceImage {
+  url: string;
+  author: string;
+  license: string;
+  licenseUrl: string | null;
+  page: string;
+}
+
 export interface PlaceMenuItem {
   id: string;
   name: string;
@@ -39,6 +47,7 @@ export interface PlaceSummary {
 export interface PlaceDetail extends PlaceSummary {
   description: string;
   openingHoursNote: string | null;
+  images: PlaceImage[];
   sources: PlaceSource[];
   menu: PlaceMenuItem[];
 }
