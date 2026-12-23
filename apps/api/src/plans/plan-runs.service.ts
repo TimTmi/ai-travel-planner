@@ -32,6 +32,9 @@ import { validate, weatherDates } from '../domain/validate';
 import type { Prisma } from '../generated/prisma/client';
 import { isUuid } from '../groups/spending-cap.service';
 import { ModelError } from '../model/model-client';
+import { errorFields, logger } from '../observability/logger';
+import { metrics } from '../observability/metrics';
+import { inRunStage, problemRule, usageFields, validatePlanSpan } from '../observability/run-trace';
 import { PrismaService } from '../prisma.service';
 import { ProblemException, type ProblemErrorItem } from '../problems/problem.exception';
 import type { StageWarnings } from '../run-log/run-log-rows';
@@ -173,6 +176,7 @@ function mapAgentFailure(error: AgentFailure): never {
     throw new ProblemException('internal', 'An unexpected error occurred.');
   }
   if (error.retryable) {
+    metrics.weatherUnavailable(error.stage);
     throw new ProblemException(
       'weather-unavailable',
       'The weather service is temporarily unavailable. Please try again later.',
@@ -181,9 +185,22 @@ function mapAgentFailure(error: AgentFailure): never {
   throw new ProblemException('internal', 'An unexpected error occurred.');
 }
 
-function mapWeatherFailure(error: unknown): never {
+/** The run's line and metric for a failed stage: what failed, never the provider's detail. */
+function logAgentFailure(error: AgentFailure): void {
+  metrics.planRunEnded('failed', error.usage.elapsedMs);
+  logger.warn('plan_run.failed', {
+    ...usageFields(error.usage),
+    stage: error.stage,
+    cause: error.cause instanceof ModelError ? `model.${error.cause.kind}` : 'weather',
+    retryable: error.retryable,
+    error: errorFields(error),
+  });
+}
+
+function mapWeatherFailure(error: unknown, stage: 'edit' | 'save'): never {
   if (error instanceof WeatherError) {
     if (error.retryable) {
+      metrics.weatherUnavailable(stage);
       throw new ProblemException(
         'weather-unavailable',
         'The weather service is temporarily unavailable. Please try again later.',
@@ -490,6 +507,20 @@ export class PlanRunsService {
       memberMap,
     });
 
+    return inRunStage({ runId, groupId }, 'propose', () =>
+      this.propose(runId, groupId, callerId, request, memberMap),
+    );
+  }
+
+  private async propose(
+    runId: string,
+    groupId: string,
+    callerId: string,
+    request: PlanRequest,
+    memberMap: MemberMapEntry[],
+  ): Promise<PlanRunProposalResponse> {
+    metrics.planRunStarted();
+    logger.info('plan_run.started', { dates: request.dates.length, members: memberMap.length });
     try {
       const proposal = await this.agent.propose({ userId: callerId, groupId, runId }, request);
 
@@ -504,6 +535,11 @@ export class PlanRunsService {
         });
       });
 
+      logger.info('plan_run.proposed', {
+        ...usageFields(proposal.usage),
+        candidates: proposal.candidates.length,
+        warning: proposal.warning?.limit,
+      });
       return {
         runId: runId.toLowerCase(),
         groupId: groupId.toLowerCase(),
@@ -518,6 +554,7 @@ export class PlanRunsService {
         await this.prisma.$transaction(async (tx) => {
           await this.runLog.record(runId, 'propose', error, tx);
         });
+        logAgentFailure(error);
         mapAgentFailure(error);
       }
       throw error;
@@ -572,6 +609,17 @@ export class PlanRunsService {
   }
 
   async confirmRun(
+    run: { id: string; groupId: string },
+    callerId: string,
+    pins: string[],
+    removals: string[],
+  ): Promise<ConfirmRunResponse> {
+    return inRunStage({ runId: run.id, groupId: run.groupId }, 'build', () =>
+      this.build(run.id, callerId, pins, removals),
+    );
+  }
+
+  private async build(
     runId: string,
     callerId: string,
     pins: string[],
@@ -654,6 +702,17 @@ export class PlanRunsService {
         });
       });
 
+      metrics.planRunEnded(
+        draft.schedule.stops.length > 0 ? 'draft' : 'no_draft',
+        draft.usage.elapsedMs,
+      );
+      logger.info('plan_run.built', {
+        ...usageFields(draft.usage),
+        planId: createdPlan.id.toLowerCase(),
+        stops: draft.schedule.stops.length,
+        violations: draft.violations.length,
+        warning: draft.warning?.limit,
+      });
       return {
         plan: {
           id: createdPlan.id.toLowerCase(),
@@ -686,6 +745,7 @@ export class PlanRunsService {
           await this.releaseBuildingStage(runId);
           throw logError;
         }
+        logAgentFailure(error);
         mapAgentFailure(error);
       }
 
@@ -767,7 +827,10 @@ export class PlanRunsService {
     schedule: Schedule,
   ): Promise<PlanDetailResponse> {
     const labels = plan.memberMap.map((m) => m.label);
-    const weatherRows = await this.fetchWeather(collectWeatherDates(plan.runRequest, schedule));
+    const weatherRows = await this.fetchWeather(
+      collectWeatherDates(plan.runRequest, schedule),
+      'edit',
+    );
 
     const cost = computeCost(schedule, labels, this.catalog);
     const violations = validate(schedule, {
@@ -810,6 +873,12 @@ export class PlanRunsService {
 
   async savePlan(planId: string, callerId: string): Promise<PlanDetailResponse> {
     const plan = await this.loadPlanForMutation(planId, callerId, false);
+    return inRunStage({ runId: plan.runId, groupId: plan.groupId }, 'save', () => this.save(plan));
+  }
+
+  private async save(
+    plan: Awaited<ReturnType<PlanRunsService['loadPlanForMutation']>>,
+  ): Promise<PlanDetailResponse> {
     const labels = plan.memberMap.map((m) => m.label);
 
     if (plan.status === 'SAVED' && !plan.needsReview) {
@@ -853,19 +922,24 @@ export class PlanRunsService {
 
     const weatherRows = await this.fetchWeather(
       collectWeatherDates(plan.runRequest, parsed.schedule),
+      'save',
     );
 
-    const violations = validate(parsed.schedule, {
-      labels,
-      capsVnd: plan.currentCapsVnd,
-      groupTotalVnd: plan.groupTotalVnd,
-      catalog: this.catalog,
-      weather: weatherRows,
-      start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
-      dayStart: plan.runRequest?.dayStart ?? '00:00',
-    });
+    const { problems: violations } = validatePlanSpan('save', () => ({
+      problems: validate(parsed.schedule, {
+        labels,
+        capsVnd: plan.currentCapsVnd,
+        groupTotalVnd: plan.groupTotalVnd,
+        catalog: this.catalog,
+        weather: weatherRows,
+        start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
+        dayStart: plan.runRequest?.dayStart ?? '00:00',
+      }),
+    }));
 
     if (violations.length > 0) {
+      metrics.violationsBlocked('save', violations.map(problemRule));
+      logger.info('plan.save_refused', { planId: plan.id, violations: violations.length });
       throw new ProblemException(
         'plan-validation-failed',
         `Plan failed ${violations.length} validation ${violations.length === 1 ? 'rule' : 'rules'}`,
@@ -888,6 +962,8 @@ export class PlanRunsService {
       }),
     );
 
+    metrics.planSaved();
+    logger.info('plan.saved', { planId: plan.id, stops: parsed.schedule.stops.length });
     return {
       id: saved.id.toLowerCase(),
       groupId: saved.groupId.toLowerCase(),
@@ -1030,12 +1106,15 @@ export class PlanRunsService {
     };
   }
 
-  private async fetchWeather(dates: readonly string[]): Promise<HourlyWeather[]> {
+  private async fetchWeather(
+    dates: readonly string[],
+    stage: 'edit' | 'save',
+  ): Promise<HourlyWeather[]> {
     if (dates.length === 0) return [];
     try {
       return await this.weather.hourly(dates, AbortSignal.timeout(WEATHER_TIMEOUT_MS));
     } catch (error) {
-      mapWeatherFailure(error);
+      mapWeatherFailure(error, stage);
     }
   }
 

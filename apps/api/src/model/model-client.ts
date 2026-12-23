@@ -48,6 +48,8 @@ export interface ModelReply {
 }
 
 export interface ModelClient {
+  /** The model's id, as traces and the spend metric name it. */
+  readonly modelId: string;
   /**
    * One chat completion. Rejects with a ModelError: `aborted` as soon as `signal` fires, even in
    * the middle of the call, which is how the agent's 90 s limit cuts a call in flight.

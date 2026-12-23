@@ -23,6 +23,7 @@ import { PrismaService } from './prisma.service';
 import { ProblemDetailsFilter } from './problems/problem-details.filter';
 import { ProfileController } from './profile/profile.controller';
 import { ProfileService } from './profile/profile.service';
+import { TelemetryShutdown } from './observability/telemetry';
 import { RunLogService } from './run-log/run-log.service';
 import { liveWeatherProvider } from './weather/weather.providers';
 import { YourPlacesController } from './your-places/your-places.controller';
@@ -43,6 +44,7 @@ import { YourPlacesService } from './your-places/your-places.service';
   ],
   providers: [
     PrismaService,
+    TelemetryShutdown,
     SupabaseAuthService,
     SupabaseAuthGuard,
     catalogProvider,

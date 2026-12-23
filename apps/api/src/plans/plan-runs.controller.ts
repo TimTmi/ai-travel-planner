@@ -59,7 +59,7 @@ export class PlanRunsController {
     const candidateIds = new Set((run.proposal?.candidates ?? []).map((c) => c.placeId));
     const { pins, removals } = validateConfirmBody(body, candidateIds);
 
-    return this.planRuns.confirmRun(run.id, callerId, pins, removals);
+    return this.planRuns.confirmRun(run, callerId, pins, removals);
   }
 
   @Put('plans/:planId')

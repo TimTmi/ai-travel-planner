@@ -90,6 +90,30 @@ export type ToolOutcome = { ok: true; content: string } | { ok: false; error: st
 
 export const CUT_BY_TIME_LIMIT = 'cut by the time limit';
 
+const UNKNOWN_TOOL = 'unknown tool "';
+const NOT_JSON = 'the arguments are not JSON';
+const INVALID_ARGUMENTS = 'invalid arguments: ';
+
+/**
+ * A failed call's error as a short code for traces and metrics, never the message itself (it can
+ * quote what the model wrote). The first three are calls whose structure was wrong.
+ */
+export type ToolErrorCode =
+  'unknown-tool' | 'not-json' | 'invalid-arguments' | 'time-limit' | 'tool-error';
+
+export function toolErrorCode(error: string): ToolErrorCode {
+  if (error.startsWith(UNKNOWN_TOOL)) return 'unknown-tool';
+  if (error === NOT_JSON) return 'not-json';
+  if (error.startsWith(INVALID_ARGUMENTS)) return 'invalid-arguments';
+  if (error === CUT_BY_TIME_LIMIT) return 'time-limit';
+  return 'tool-error';
+}
+
+/** Whether a call was well formed: a known tool, JSON arguments that pass its schema. */
+export function structureOk(code: ToolErrorCode | undefined): boolean {
+  return code !== 'unknown-tool' && code !== 'not-json' && code !== 'invalid-arguments';
+}
+
 /**
  * Runs one tool call as the model made it: find the tool, parse the raw arguments, check them,
  * run the handler. Each failure is a tool error for the model, and the handler never runs on bad
@@ -104,18 +128,18 @@ export async function dispatchToolCall(
   const tool = tools.find((t) => t.name === call.name);
   if (!tool) {
     const names = tools.map((t) => t.name).join(', ') || 'none';
-    return { ok: false, error: `unknown tool "${call.name}"; the tools are: ${names}` };
+    return { ok: false, error: `${UNKNOWN_TOOL}${call.name}"; the tools are: ${names}` };
   }
   let raw: unknown;
   try {
     raw = JSON.parse(call.arguments);
   } catch {
-    return { ok: false, error: 'the arguments are not JSON' };
+    return { ok: false, error: NOT_JSON };
   }
   const args = tool.args.safeParse(raw);
   if (!args.success) {
     const issues = args.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
-    return { ok: false, error: `invalid arguments: ${issues.join('; ')}` };
+    return { ok: false, error: `${INVALID_ARGUMENTS}${issues.join('; ')}` };
   }
   if (signal.aborted) return { ok: false, error: CUT_BY_TIME_LIMIT };
   const work = Promise.resolve().then(() => tool.run(args.data, ctx, signal));
