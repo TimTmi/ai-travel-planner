@@ -394,5 +394,61 @@ describe('Your Places API (docs/contract/your-places.md)', () => {
         .expect(200);
       expect(bodyOf(badAuthList)['count']).toBe(2);
     });
+
+    it('uses trimmed users.display_name for authorLabel when set and falls back when unset', async () => {
+      const server = harness.app.getHttpServer();
+
+      await request(server)
+        .put('/v1/me/profile')
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .send({ interests: ['history'], displayName: '  Minh Anh  ' })
+        .expect(200);
+
+      await request(server)
+        .post('/v1/places/p003/check-in')
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .expect(201);
+      await request(server)
+        .post('/v1/places/p003/check-in')
+        .set('Authorization', `Bearer ${bobToken}`)
+        .expect(201);
+
+      await request(server)
+        .post('/v1/places/p003/review')
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .send({ stars: 5, text: 'Rất đáng ghé!' })
+        .expect(201);
+      await request(server)
+        .post('/v1/places/p003/review')
+        .set('Authorization', `Bearer ${bobToken}`)
+        .send({ stars: 4, text: 'Không gian thoáng.' })
+        .expect(201);
+
+      // Anonymous caller sees Alice's displayName and Bob's fallback "Thành viên" (no userId/email).
+      const anonList = await request(server).get('/v1/places/p003/reviews').expect(200);
+      const anonReviews = bodyOf(anonList)['reviews'] as Record<string, unknown>[];
+      expect(anonReviews).toHaveLength(2);
+      const anonAlice = anonReviews.find((r) => r['text'] === 'Rất đáng ghé!');
+      const anonBob = anonReviews.find((r) => r['text'] === 'Không gian thoáng.');
+      expect(anonAlice?.['authorLabel']).toBe('Minh Anh');
+      expect(anonAlice).not.toHaveProperty('userId');
+      expect(anonBob?.['authorLabel']).toBe('Thành viên');
+
+      // Signed-in Alice sees her own displayName with isMine: true; Bob (unset) sees "Bạn" on his own.
+      const aliceList = await request(server)
+        .get('/v1/places/p003/reviews')
+        .set('Authorization', `Bearer ${aliceToken}`)
+        .expect(200);
+      const aliceReviews = bodyOf(aliceList)['reviews'] as Record<string, unknown>[];
+      expect(aliceReviews.find((r) => r['isMine'] === true)?.['authorLabel']).toBe('Minh Anh');
+
+      const bobList = await request(server)
+        .get('/v1/places/p003/reviews')
+        .set('Authorization', `Bearer ${bobToken}`)
+        .expect(200);
+      const bobReviews = bodyOf(bobList)['reviews'] as Record<string, unknown>[];
+      expect(bobReviews.find((r) => r['isMine'] === true)?.['authorLabel']).toBe('Bạn');
+      expect(bobReviews.find((r) => r['isMine'] === false)?.['authorLabel']).toBe('Minh Anh');
+    });
   });
 });

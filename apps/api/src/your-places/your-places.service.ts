@@ -80,6 +80,12 @@ function toPlaceRef(place: Place): PlaceRefResponse {
   };
 }
 
+function formatReviewAuthorLabel(displayName: string | null, isMine: boolean): string {
+  const trimmed = displayName?.trim() ?? '';
+  if (trimmed.length > 0) return trimmed;
+  return isMine ? 'Bạn' : 'Thành viên';
+}
+
 @Injectable()
 export class YourPlacesService {
   constructor(
@@ -202,6 +208,7 @@ export class YourPlacesService {
     const rows = await this.prisma.review.findMany({
       where: { placeId },
       orderBy: { updatedAt: 'desc' },
+      include: { user: { select: { displayName: true } } },
     });
 
     const count = rows.length;
@@ -219,7 +226,7 @@ export class YourPlacesService {
         return {
           id: row.id,
           placeId: row.placeId,
-          authorLabel: isMine ? 'Bạn' : 'Thành viên',
+          authorLabel: formatReviewAuthorLabel(row.user.displayName, isMine),
           isMine,
           stars: row.stars,
           text: row.text,
