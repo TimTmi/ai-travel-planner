@@ -117,6 +117,7 @@ describe('Places API on published data/ (docs/contract/places.md)', () => {
       // Detail-only fields stay off PlaceSummary.
       expect(p001).not.toHaveProperty('menu');
       expect(p001).not.toHaveProperty('description');
+      expect(p001).not.toHaveProperty('images');
       expect(p001).not.toHaveProperty('sources');
       expect(p001).not.toHaveProperty('openingHoursNote');
 
@@ -266,6 +267,22 @@ describe('Places API on published data/ (docs/contract/places.md)', () => {
       expect(Array.isArray(body['sources'])).toBe(true);
       expect((body['sources'] as unknown[]).length).toBeGreaterThan(0);
 
+      const images = body['images'] as Record<string, unknown>[];
+      expect(Array.isArray(images)).toBe(true);
+      expect(images.length).toBeGreaterThan(0);
+      for (const img of images) {
+        expect(typeof img['url']).toBe('string');
+        expect(img['url']).toMatch(
+          /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/.+\?width=800$/,
+        );
+        expect(typeof img['author']).toBe('string');
+        expect((img['author'] as string).length).toBeGreaterThan(0);
+        expect(typeof img['license']).toBe('string');
+        expect(img['license']).not.toMatch(/chưa rõ|unknown/i);
+        expect(img['licenseUrl'] === null || typeof img['licenseUrl'] === 'string').toBe(true);
+        expect(img['page']).toMatch(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:.+$/);
+      }
+
       const menu = body['menu'] as Record<string, unknown>[];
       expect(Array.isArray(menu)).toBe(true);
       expect(menu.length).toBeGreaterThan(0);
@@ -278,6 +295,12 @@ describe('Places API on published data/ (docs/contract/places.md)', () => {
         });
         expect(item).not.toHaveProperty('placeId');
       }
+    });
+
+    it('never exposes unknown-licence photos (e.g. p006 returns empty images)', async () => {
+      const res = await request(harness.app.getHttpServer()).get('/v1/places/p006');
+      expect(res.status).toBe(200);
+      expect(bodyOf(res)['images']).toEqual([]);
     });
 
     it('matches id case-sensitively and returns 404 not-found for missing ids', async () => {
