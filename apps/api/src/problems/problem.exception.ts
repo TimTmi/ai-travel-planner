@@ -8,6 +8,7 @@ export const PROBLEM_DEFINITIONS = {
   'not-found': { status: 404, title: 'Not found' },
   'run-already-confirmed': { status: 409, title: 'Run already confirmed' },
   'plan-already-saved': { status: 409, title: 'Plan already saved' },
+  'check-in-required': { status: 409, title: 'Check-in required' },
   'cap-above-group-total': { status: 422, title: 'Cap above group total' },
   'plan-validation-failed': { status: 422, title: 'Plan violates rules' },
   'model-unavailable': { status: 503, title: 'Planning service unavailable' },
