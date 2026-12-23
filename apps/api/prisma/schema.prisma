@@ -10,6 +10,14 @@ datasource db {
   provider = "postgresql"
 }
 
+/// MEMBER by default. BUSINESS may create promotional posts; ADMIN approves them and sees every problem report.
+/// Set only by our seed script, never by an endpoint.
+enum UserRole {
+  MEMBER
+  BUSINESS
+  ADMIN
+}
+
 enum PlanStatus {
   DRAFT
   SAVED
@@ -28,6 +36,9 @@ model User {
   id            String        @id @db.Uuid
   /// Tags from the data's fixed list of 17 (data/README.md), checked by the API.
   interests     String[]      @default([])
+  role          UserRole      @default(MEMBER)
+  /// Shown to other people (post authors, commenters, companions). Never sent to the model or written to a log.
+  displayName   String?       @map("display_name")
   createdAt     DateTime      @default(now()) @map("created_at")
   members       GroupMember[]
   groupsCreated Group[]

@@ -44,6 +44,16 @@ const BOB = '1f0e5b2a-6c4d-4e8f-9a1b-3c5d7e9f0a2b';
 
 const ANY_STRING: unknown = expect.any(String);
 
+// Section 3: a profile no one has changed has displayName null and role MEMBER.
+function profileOf(
+  userId: string,
+  interests: readonly string[],
+  displayName: string | null = null,
+  role: 'MEMBER' | 'BUSINESS' | 'ADMIN' = 'MEMBER',
+): Record<string, unknown> {
+  return { userId, interests: [...interests], displayName, role };
+}
+
 function bearer(token: string): string {
   return `Bearer ${token}`;
 }
@@ -195,7 +205,7 @@ describe('Profile API (docs/contract/profile.md)', () => {
       const res = await getProfile(bearer(aliceUpperToken));
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/^application\/json(;|$)/);
-      expect(res.body).toEqual({ userId: ALICE, interests: [] });
+      expect(res.body).toEqual(profileOf(ALICE, []));
 
       const stored = await harness.prisma.user.findUnique({ where: { id: ALICE } });
       expect(stored?.id).toBe(ALICE);
@@ -212,11 +222,11 @@ describe('Profile API (docs/contract/profile.md)', () => {
 
       const aliceRes = await getProfile(bearer(aliceToken));
       expect(aliceRes.status).toBe(200);
-      expect(aliceRes.body).toEqual({ userId: ALICE, interests: ['food', 'cafe', 'history'] });
+      expect(aliceRes.body).toEqual(profileOf(ALICE, ['food', 'cafe', 'history']));
 
       const bobRes = await getProfile(bearer(bobToken));
       expect(bobRes.status).toBe(200);
-      expect(bobRes.body).toEqual({ userId: BOB, interests: ['nightlife'] });
+      expect(bobRes.body).toEqual(profileOf(BOB, ['nightlife']));
     });
   });
 
@@ -229,7 +239,7 @@ describe('Profile API (docs/contract/profile.md)', () => {
       });
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toMatch(/^application\/json(;|$)/);
-      expect(res.body).toEqual({ userId: ALICE, interests: ['food', 'cafe', 'history'] });
+      expect(res.body).toEqual(profileOf(ALICE, ['food', 'cafe', 'history']));
 
       const stored = await harness.prisma.user.findUniqueOrThrow({ where: { id: ALICE } });
       expect(stored.interests).toEqual(['food', 'cafe', 'history']);
@@ -238,19 +248,19 @@ describe('Profile API (docs/contract/profile.md)', () => {
     it('accepts all 17 allowed tags, supports replacing with empty array, and is idempotent', async () => {
       const allRes = await putProfile({ json: { interests: [...ALLOWED_INTERESTS] } });
       expect(allRes.status).toBe(200);
-      expect(allRes.body).toEqual({ userId: ALICE, interests: [...ALLOWED_INTERESTS] });
+      expect(allRes.body).toEqual(profileOf(ALICE, [...ALLOWED_INTERESTS]));
 
       const repeatRes = await putProfile({ json: { interests: [...ALLOWED_INTERESTS] } });
       expect(repeatRes.status).toBe(200);
-      expect(repeatRes.body).toEqual({ userId: ALICE, interests: [...ALLOWED_INTERESTS] });
+      expect(repeatRes.body).toEqual(profileOf(ALICE, [...ALLOWED_INTERESTS]));
 
       const clearRes = await putProfile({ json: { interests: [] } });
       expect(clearRes.status).toBe(200);
-      expect(clearRes.body).toEqual({ userId: ALICE, interests: [] });
+      expect(clearRes.body).toEqual(profileOf(ALICE, []));
 
       const readBack = await getProfile(bearer(aliceToken));
       expect(readBack.status).toBe(200);
-      expect(readBack.body).toEqual({ userId: ALICE, interests: [] });
+      expect(readBack.body).toEqual(profileOf(ALICE, []));
     });
 
     it('checks auth before body parsing (401 beats malformed or oversized body)', async () => {
@@ -331,6 +341,93 @@ describe('Profile API (docs/contract/profile.md)', () => {
 
       const after = await harness.prisma.user.findUniqueOrThrow({ where: { id: ALICE } });
       expect(after.interests).toEqual(['food', 'cafe']);
+    });
+  });
+
+  describe('sections 3 and 5: displayName and role', () => {
+    it('sets displayName with surrounding white space trimmed, persists it, and GET returns it', async () => {
+      const res = await putProfile({
+        json: { interests: ['food'], displayName: '  Lan Nguyễn \t' },
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(profileOf(ALICE, ['food'], 'Lan Nguyễn'));
+
+      const stored = await harness.prisma.user.findUniqueOrThrow({ where: { id: ALICE } });
+      expect(stored.displayName).toBe('Lan Nguyễn');
+
+      const readBack = await getProfile(bearer(aliceToken));
+      expect(readBack.body).toEqual(profileOf(ALICE, ['food'], 'Lan Nguyễn'));
+    });
+
+    it('keeps displayName when the field is absent and clears it with null', async () => {
+      await putProfile({ json: { interests: [], displayName: 'Lan' } });
+
+      const kept = await putProfile({ json: { interests: ['cafe'] } });
+      expect(kept.status).toBe(200);
+      expect(kept.body).toEqual(profileOf(ALICE, ['cafe'], 'Lan'));
+
+      const cleared = await putProfile({ json: { interests: ['cafe'], displayName: null } });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual(profileOf(ALICE, ['cafe'], null));
+    });
+
+    it('accepts exactly 40 code points, counting an emoji or a precomposed Vietnamese letter as one', async () => {
+      const forty = 'Ữ'.repeat(38) + '😀😀';
+      const res = await putProfile({ json: { interests: [], displayName: forty } });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(profileOf(ALICE, [], forty));
+    });
+
+    it('rejects an empty, blank, too long, control-character or non-string displayName with pointer /displayName and changes nothing', async () => {
+      await putProfile({ json: { interests: ['food'], displayName: 'Lan' } });
+
+      for (const bad of [
+        '',
+        '   ',
+        'a'.repeat(41),
+        '😀'.repeat(41),
+        'Lan\nAdmin',
+        'Lan\u0000',
+        42,
+        true,
+        ['Lan'],
+        { name: 'Lan' },
+      ]) {
+        expectValidation(await putProfile({ json: { interests: ['cafe'], displayName: bad } }), [
+          '/displayName',
+        ]);
+      }
+
+      const after = await harness.prisma.user.findUniqueOrThrow({ where: { id: ALICE } });
+      expect(after.interests).toEqual(['food']);
+      expect(after.displayName).toBe('Lan');
+    });
+
+    it('reports /interests and /displayName errors together', async () => {
+      expectValidation(await putProfile({ json: { interests: ['skydiving'], displayName: '' } }), [
+        '/interests/0',
+        '/displayName',
+      ]);
+    });
+
+    it('ignores role in the PUT body: the stored role never changes', async () => {
+      const res = await putProfile({ json: { interests: [], role: 'ADMIN' } });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(profileOf(ALICE, [], null, 'MEMBER'));
+      expect((await harness.prisma.user.findUniqueOrThrow({ where: { id: ALICE } })).role).toBe(
+        'MEMBER',
+      );
+
+      await harness.prisma.user.update({ where: { id: ALICE }, data: { role: 'BUSINESS' } });
+      const demote = await putProfile({ json: { interests: [], role: 'MEMBER' } });
+      expect(demote.body).toEqual(profileOf(ALICE, [], null, 'BUSINESS'));
+    });
+
+    it('returns a role set outside the API (the seed script) on GET', async () => {
+      await harness.prisma.user.create({ data: { id: BOB, role: 'ADMIN', displayName: 'Admin' } });
+      const res = await getProfile(bearer(bobToken));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(profileOf(BOB, [], 'Admin', 'ADMIN'));
     });
   });
 

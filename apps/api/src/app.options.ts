@@ -1,5 +1,6 @@
 import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import { createCorsOptions } from './http/cors';
+import { requestIdMiddleware } from './observability/request-id';
 
 // Shared by main.ts and the test app, so the contract tests run the API exactly as production does.
 // bodyParser is off: Nest's parser runs as middleware, before guards, and would answer
@@ -12,4 +13,5 @@ export function configureApp(
   corsOrigin: string | undefined = process.env['CORS_ORIGIN'],
 ): void {
   app.enableCors(createCorsOptions(corsOrigin));
+  app.use(requestIdMiddleware);
 }

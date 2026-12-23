@@ -9,6 +9,7 @@ import { GroupsService } from './groups/groups.service';
 import { SpendingCapController } from './groups/spending-cap.controller';
 import { SpendingCapService } from './groups/spending-cap.service';
 import { HealthController } from './health.controller';
+import { VersionController } from './version.controller';
 import { PlacesController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlanRunsController } from './plans/plan-runs.controller';
@@ -25,6 +26,7 @@ import { YourPlacesService } from './your-places/your-places.service';
 @Module({
   controllers: [
     HealthController,
+    VersionController,
     GroupsController,
     SpendingCapController,
     ProfileController,

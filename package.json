@@ -14,7 +14,8 @@
     "test": "pnpm -r test",
     "test:contract": "pnpm --filter api test:contract",
     "db:migrate": "pnpm --filter api db:migrate",
-    "agent": "pnpm --filter api build && node apps/api/dist/agent/command/main.js"
+    "agent": "pnpm --filter api build && node apps/api/dist/agent/command/main.js",
+    "set-role": "pnpm --filter api build && node apps/api/dist/admin/set-role/main.js"
   },
   "devDependencies": {
     "prettier": "3.10.1"
