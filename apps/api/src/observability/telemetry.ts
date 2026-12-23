@@ -23,6 +23,7 @@ import {
   type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
 import { currentLogContext, logger } from './logger';
+import { metrics as appMetrics } from './metrics';
 
 // Traces, metrics and logs to Grafana Cloud over OTLP/HTTP (PA#5 D14). Off unless
 // OTEL_EXPORTER_OTLP_ENDPOINT is set: then nothing is registered, every span, metric and log record
@@ -112,6 +113,7 @@ export function startTelemetry(env: NodeJS.ProcessEnv = process.env): boolean {
     logs: new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() }),
     version: env.RENDER_GIT_COMMIT,
   });
+  appMetrics.startAtZero();
   logger.info('telemetry.started');
   return true;
 }

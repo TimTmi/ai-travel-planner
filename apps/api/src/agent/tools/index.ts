@@ -9,6 +9,17 @@ import { getWeatherTool } from './get-weather';
 import { searchPlacesTool } from './search-places';
 import { validatePlanTool } from './validate-plan';
 
+/** The seven tools' names, in agentTools' order: the metrics start a series for each (A1b). */
+export const AGENT_TOOL_NAMES = [
+  'get_profile',
+  'search_places',
+  'get_menu',
+  'get_travel_time',
+  'get_weather',
+  'compute_cost',
+  'validate_plan',
+] as const;
+
 /**
  * The agent's seven tools (A6), the only way the model reaches data: built once, over the one
  * catalog and weather source the API also reads. The eval reads these names.
