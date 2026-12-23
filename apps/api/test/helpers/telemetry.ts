@@ -1,5 +1,5 @@
 import { InMemoryLogRecordExporter, SimpleLogRecordProcessor } from '@opentelemetry/sdk-logs';
-import { MetricReader } from '@opentelemetry/sdk-metrics';
+import { MetricReader, type DataPoint, type Histogram } from '@opentelemetry/sdk-metrics';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace';
 import { installTelemetry } from '../../src/observability/telemetry';
 
@@ -17,6 +17,8 @@ export interface TestTelemetry {
   spans: InMemorySpanExporter;
   logs: InMemoryLogRecordExporter;
   metrics: TestMetricReader;
+  /** Every data point of a metric so far, by name: a counter's sum or a histogram. */
+  points(name: string): Promise<DataPoint<number | Histogram>[]>;
   /** Empties the span and log exporters (metrics are cumulative). */
   reset(): void;
   uninstall(): Promise<void>;
@@ -35,6 +37,13 @@ export function installTestTelemetry(): TestTelemetry {
     spans,
     logs,
     metrics,
+    points: async (name) => {
+      const { resourceMetrics } = await metrics.collect();
+      return resourceMetrics.scopeMetrics
+        .flatMap((scope) => scope.metrics)
+        .filter((metric) => metric.descriptor.name === name)
+        .flatMap((metric) => metric.dataPoints as DataPoint<number | Histogram>[]);
+    },
     reset: () => {
       spans.reset();
       logs.reset();

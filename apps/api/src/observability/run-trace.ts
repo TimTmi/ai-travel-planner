@@ -77,7 +77,12 @@ export function errorType(error: unknown): string {
 
 /** The rules of a check's problems, each once: stage 1's issues (strings) are rule `proposal`. */
 export function problemRules(problems: readonly (string | Violation)[]): string[] {
-  return [...new Set(problems.map((p) => (typeof p === 'string' ? 'proposal' : p.rule)))];
+  return [...new Set(problems.map(problemRule))];
+}
+
+/** A problem's rule: a violation's own, or `proposal` for an issue of stage 1. */
+export function problemRule(problem: string | Violation): string {
+  return typeof problem === 'string' ? 'proposal' : problem.rule;
 }
 
 /**

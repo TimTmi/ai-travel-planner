@@ -218,3 +218,57 @@ describe('the spans of a stage', () => {
     expect(call?.status).toEqual({ code: SpanStatusCode.ERROR, message: 'model.http' });
   });
 });
+
+describe('the metrics of a stage', () => {
+  /** Each data point as `attributes → value`, for a counter. */
+  async function counts(name: string) {
+    const points = await telemetry.points(name);
+    return Object.fromEntries(points.map((p) => [JSON.stringify(p.attributes), p.value]));
+  }
+
+  it('counts the tool calls by structure, the repair round, the problems blocked and each model call', async () => {
+    await build([
+      toolCall('look', '{"placeId":'),
+      toolCall('look', '{"placeId":"p001"}'),
+      toolCall('get_secrets', '{}'), // a tool that is not there: counted as unknown
+      answer(day('p001', 'p128')),
+      answer(day('p001', 'p128', 'p098')),
+    ]);
+
+    expect(await counts('agent_tool_calls')).toEqual({
+      '{"tool":"look","structure_ok":false}': 1,
+      '{"tool":"look","structure_ok":true}': 1,
+      '{"tool":"unknown","structure_ok":false}': 1,
+    });
+    expect(await counts('agent_repair_rounds')).toEqual({ '{"stage":"build"}': 1 });
+    expect(await counts('validator_violations_blocked')).toEqual({
+      '{"stage":"build","rule":"pin-missing"}': 1,
+    });
+    expect(await counts('model_calls')).toEqual({ '{"outcome":"ok"}': 5 });
+    expect(await counts('model_tokens')).toEqual({
+      '{"direction":"input"}': 500,
+      '{"direction":"output"}': 50,
+    });
+    const [spend] = await telemetry.points('model_spend');
+    expect(spend?.value).toBeCloseTo((5 * (100 * 0.15 + 10 * 0.5)) / 1_000_000, 12);
+    expect(await counts('agent_runs_stopped_by_limit')).toEqual({});
+  });
+
+  it('counts a stage stopped by a limit, by the limit, and a failed model call as an error', async () => {
+    await build([
+      answer(day('p001')),
+      answer(day('p001', 'p128')),
+      answer(day('p001', 'p128')), // still breaks a rule after 2 repair rounds
+    ]);
+    expect(await counts('agent_runs_stopped_by_limit')).toEqual({ '{"limit":"repair_rounds"}': 1 });
+
+    await expect(
+      build([
+        () => {
+          throw new ModelError('http', 'The model service answered 503', { status: 503 });
+        },
+      ]),
+    ).rejects.toBeInstanceOf(AgentFailure);
+    expect((await counts('model_calls'))['{"outcome":"error"}']).toBe(1);
+  });
+});

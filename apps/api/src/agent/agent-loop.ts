@@ -11,7 +11,8 @@ import {
   type ModelUsage,
 } from '../model/model-client';
 import { modelCostUsd } from '../model/price';
-import { problemRules, tracer } from '../observability/run-trace';
+import { metrics, type ModelCallOutcome } from '../observability/metrics';
+import { problemRule, problemRules, tracer } from '../observability/run-trace';
 import {
   AgentFailure,
   type AgentLimit,
@@ -259,10 +260,12 @@ export class StageRun {
         return { best, usage: this.usage(), trace: this.trace() };
       }
       this.blocked.push([...checked.problems]);
+      metrics.violationsBlocked(this.stage, checked.problems.map(problemRule));
       if (this.start.repairRounds + this.repairRounds >= LIMITS.repairRounds) {
         return this.stop('repair-rounds', best);
       }
       this.repairRounds++;
+      metrics.repairRound(this.stage);
       this.round = tracer().startSpan('repair_round', {
         attributes: {
           stage: this.stage,
@@ -348,6 +351,8 @@ export class StageRun {
     });
     if (code) span.setStatus({ code: SpanStatusCode.ERROR, message: code });
     span.end();
+    const known = this.deps.tools.some((tool) => tool.name === call.name);
+    metrics.toolCall(known ? call.name : 'unknown', structureOk(code));
     return outcome.ok ? outcome.content : JSON.stringify({ error: outcome.error });
   }
 
@@ -392,6 +397,7 @@ export class StageRun {
     best: { result: T; problems: P[] } | undefined,
     dropped = 0,
   ): StageOutcome<T, P> {
+    metrics.runStopped(limit);
     return {
       best,
       warning: { limit, message: warningMessage(limit, dropped) },
@@ -400,8 +406,6 @@ export class StageRun {
     };
   }
 }
-
-type ModelCallOutcome = 'ok' | 'retry' | 'timeout' | 'error';
 
 /**
  * Ends a model call's span. `retry`: stalled past MODEL_CALL_MS and sent again; `timeout`: cut by
@@ -413,6 +417,7 @@ function endModelCall(
   usage?: ModelUsage,
   error?: unknown,
 ): void {
+  metrics.modelCall(outcome, usage);
   span.setAttribute('outcome', outcome);
   if (usage) {
     span.setAttributes({

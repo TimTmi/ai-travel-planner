@@ -109,6 +109,17 @@ describe('One trace per plan run (PA#5 D15)', () => {
     expect(saveChecks[0]).toEqual([expect.any(Number)]);
     expect(saveChecks[0]?.[0]).toBeGreaterThan(0);
     expect(saveChecks[1]).toEqual([0]);
+
+    // The run's metrics: one start, one draft timed, the refused Save's violations, one Save.
+    const sum = async (name: string) =>
+      (await telemetry.points(name)).reduce((total, p) => total + Number(p.value), 0);
+    expect(await sum('plan_runs_started')).toBe(1);
+    expect(await sum('plans_saved')).toBe(1);
+    expect(await sum('validator_violations_blocked')).toBe(saveChecks[0]?.[0]);
+    const durations = await telemetry.points('plan_run_duration');
+    expect(
+      durations.map((p) => [p.attributes['outcome'], (p.value as { count: number }).count]),
+    ).toEqual([['draft', 1]]);
     for (const stage of stages) {
       expect(stage.spanContext().traceId).toBe(traceId);
       // Each request's stage is a root: nothing stays open across requests.
