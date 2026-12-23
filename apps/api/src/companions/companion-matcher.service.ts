@@ -94,7 +94,7 @@ export function buildCompanionMatchRequest(
     'Rules:',
     '- Return one entry for every pairId in candidates.',
     '- score must be an integer from 0 to 100 based strictly on overlapping or complementary travel interests.',
-    '- reason must be one concise natural Vietnamese sentence (<= 160 characters) referencing only the interest tags.',
+    '- reason must be one concise natural Vietnamese sentence (<= 160 characters) referencing only the interest concepts translated into natural Vietnamese (e.g., "ẩm thực đường phố", "cà phê", "chụp ảnh", "lịch sử"); never include raw English tag keys such as "street_food" or "cafe".',
   ].join('\n');
 
   const userPayload = {
