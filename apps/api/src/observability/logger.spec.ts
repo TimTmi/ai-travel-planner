@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createLogger, errorFields, NestJsonLogger, withLogContext } from './logger';
 import { requestIdMiddleware } from './request-id';
 
-const KEY = 'fw_live_0123456789abcdef0123456789abcdef';
+// Low entropy on purpose: a made-up key that secret scanners do not take for a real one.
+const KEY = 'test-key-test-key-test-key';
 const NOW = new Date('2026-12-22T09:30:00.000Z');
 
 function capture() {
@@ -138,7 +139,7 @@ describe('a log line never carries an email, a display name, a prompt or the mod
   it('scrubs Nest messages too', () => {
     const { log, lines } = capture();
     new NestJsonLogger(log).error(`boom for lan@example.com ${KEY}`, 'ExceptionsHandler');
-    expect(lines.join('\n')).not.toMatch(/lan@example\.com|fw_live_/);
+    expect(lines.join('\n')).not.toMatch(/lan@example\.com|test-key/);
   });
 });
 
