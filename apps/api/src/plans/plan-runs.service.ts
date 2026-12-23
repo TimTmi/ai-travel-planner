@@ -32,6 +32,8 @@ import { validate, weatherDates } from '../domain/validate';
 import type { Prisma } from '../generated/prisma/client';
 import { isUuid } from '../groups/spending-cap.service';
 import { ModelError } from '../model/model-client';
+import { errorFields, logger } from '../observability/logger';
+import { inRunStage, usageFields } from '../observability/run-trace';
 import { PrismaService } from '../prisma.service';
 import { ProblemException, type ProblemErrorItem } from '../problems/problem.exception';
 import type { StageWarnings } from '../run-log/run-log-rows';
@@ -179,6 +181,17 @@ function mapAgentFailure(error: AgentFailure): never {
     );
   }
   throw new ProblemException('internal', 'An unexpected error occurred.');
+}
+
+/** The run's line for a failed stage: what failed, never the provider's detail. */
+function logAgentFailure(error: AgentFailure): void {
+  logger.warn('plan_run.failed', {
+    ...usageFields(error.usage),
+    stage: error.stage,
+    cause: error.cause instanceof ModelError ? `model.${error.cause.kind}` : 'weather',
+    retryable: error.retryable,
+    error: errorFields(error),
+  });
 }
 
 function mapWeatherFailure(error: unknown): never {
@@ -490,6 +503,19 @@ export class PlanRunsService {
       memberMap,
     });
 
+    return inRunStage({ runId, groupId }, 'propose', () =>
+      this.propose(runId, groupId, callerId, request, memberMap),
+    );
+  }
+
+  private async propose(
+    runId: string,
+    groupId: string,
+    callerId: string,
+    request: PlanRequest,
+    memberMap: MemberMapEntry[],
+  ): Promise<PlanRunProposalResponse> {
+    logger.info('plan_run.started', { dates: request.dates.length, members: memberMap.length });
     try {
       const proposal = await this.agent.propose({ userId: callerId, groupId, runId }, request);
 
@@ -504,6 +530,11 @@ export class PlanRunsService {
         });
       });
 
+      logger.info('plan_run.proposed', {
+        ...usageFields(proposal.usage),
+        candidates: proposal.candidates.length,
+        warning: proposal.warning?.limit,
+      });
       return {
         runId: runId.toLowerCase(),
         groupId: groupId.toLowerCase(),
@@ -518,6 +549,7 @@ export class PlanRunsService {
         await this.prisma.$transaction(async (tx) => {
           await this.runLog.record(runId, 'propose', error, tx);
         });
+        logAgentFailure(error);
         mapAgentFailure(error);
       }
       throw error;
@@ -572,6 +604,17 @@ export class PlanRunsService {
   }
 
   async confirmRun(
+    run: { id: string; groupId: string },
+    callerId: string,
+    pins: string[],
+    removals: string[],
+  ): Promise<ConfirmRunResponse> {
+    return inRunStage({ runId: run.id, groupId: run.groupId }, 'build', () =>
+      this.build(run.id, callerId, pins, removals),
+    );
+  }
+
+  private async build(
     runId: string,
     callerId: string,
     pins: string[],
@@ -654,6 +697,13 @@ export class PlanRunsService {
         });
       });
 
+      logger.info('plan_run.built', {
+        ...usageFields(draft.usage),
+        planId: createdPlan.id.toLowerCase(),
+        stops: draft.schedule.stops.length,
+        violations: draft.violations.length,
+        warning: draft.warning?.limit,
+      });
       return {
         plan: {
           id: createdPlan.id.toLowerCase(),
@@ -686,6 +736,7 @@ export class PlanRunsService {
           await this.releaseBuildingStage(runId);
           throw logError;
         }
+        logAgentFailure(error);
         mapAgentFailure(error);
       }
 
@@ -810,6 +861,12 @@ export class PlanRunsService {
 
   async savePlan(planId: string, callerId: string): Promise<PlanDetailResponse> {
     const plan = await this.loadPlanForMutation(planId, callerId, false);
+    return inRunStage({ runId: plan.runId, groupId: plan.groupId }, 'save', () => this.save(plan));
+  }
+
+  private async save(
+    plan: Awaited<ReturnType<PlanRunsService['loadPlanForMutation']>>,
+  ): Promise<PlanDetailResponse> {
     const labels = plan.memberMap.map((m) => m.label);
 
     if (plan.status === 'SAVED' && !plan.needsReview) {
@@ -866,6 +923,7 @@ export class PlanRunsService {
     });
 
     if (violations.length > 0) {
+      logger.info('plan.save_refused', { planId: plan.id, violations: violations.length });
       throw new ProblemException(
         'plan-validation-failed',
         `Plan failed ${violations.length} validation ${violations.length === 1 ? 'rule' : 'rules'}`,
@@ -888,6 +946,7 @@ export class PlanRunsService {
       }),
     );
 
+    logger.info('plan.saved', { planId: plan.id, stops: parsed.schedule.stops.length });
     return {
       id: saved.id.toLowerCase(),
       groupId: saved.groupId.toLowerCase(),
