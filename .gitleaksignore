@@ -7,3 +7,5 @@ b19e3db0cd9667dd8a9c7d876bf9cfd4f5b8dfa7:docs/contract/groups.md:generic-api-key
 034200ce461f2367e6e4ec76af00b4d65a2d4c6d:docs/red-team/23127376-23127503.md:jwt:181
 # False positive: a made-up test key in the logger spec (PA#5 F1), replaced by a low-entropy one in the next commit.
 fb9755756bc24b0933d0067bbad516dd6f643ff2:apps/api/src/observability/logger.spec.ts:generic-api-key:5
+# False positive: a made-up Grafana token in the telemetry spec (PA#5 A1), replaced by a low-entropy one in the next commit.
+41db8acab4c766d0ee5ae85251ae797072e7bde4:apps/api/src/observability/telemetry.spec.ts:generic-api-key:85

@@ -82,7 +82,8 @@ describe('installTelemetry', () => {
 
 describe('headerSecrets', () => {
   it("covers Grafana's header: the whole value, the decoded value and the token", () => {
-    const token = 'MTIzNDU2Nzg6Z2xjX2Zha2VfdG9rZW4=';
+    // Low entropy on purpose: a made-up token that secret scanners do not take for a real one.
+    const token = 'test-token-test-token-test';
     const raw = `Authorization=Basic%20${token}`;
     const lines: string[] = [];
     const log = createLogger({
