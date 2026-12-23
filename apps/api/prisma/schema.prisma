@@ -35,6 +35,14 @@ enum PostStatus {
   REJECTED
 }
 
+enum CompanionReportReason {
+  SPAM
+  HARASSMENT
+  IMPERSONATION
+  INAPPROPRIATE
+  OTHER
+}
+
 /// PROPOSING → PROPOSED (stage 1 done, waiting for the first confirmation) → BUILDING → BUILT.
 /// Moving to the next stage is one conditional update, so confirming twice never builds twice.
 enum AgentRunStage {
@@ -45,24 +53,30 @@ enum AgentRunStage {
 }
 
 model User {
-  id            String        @id @db.Uuid
+  id                       String            @id @db.Uuid
   /// Tags from the data's fixed list of 17 (data/README.md), checked by the API.
-  interests     String[]      @default([])
-  role          UserRole      @default(MEMBER)
+  interests                String[]          @default([])
+  role                     UserRole          @default(MEMBER)
   /// Shown to other people (post authors, commenters, companions). Never sent to the model or written to a log.
-  displayName   String?       @map("display_name")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  members       GroupMember[]
-  groupsCreated Group[]
-  plansCreated  Plan[]
-  runs          AgentRun[]
-  wantToGo      WantToGo[]
-  checkIns      CheckIn[]
-  reviews       Review[]
-  postsAuthored Post[]        @relation("PostAuthor")
-  postsReviewed Post[]        @relation("PostReviewer")
-  postLikes     PostLike[]
-  postComments  PostComment[]
+  displayName              String?           @map("display_name")
+  /// Explicit opt-in for travel companion discovery (PA#5 B3). Defaults to false.
+  companionOptIn           Boolean           @default(false) @map("companion_opt_in")
+  createdAt                DateTime          @default(now()) @map("created_at")
+  members                  GroupMember[]
+  groupsCreated            Group[]
+  plansCreated             Plan[]
+  runs                     AgentRun[]
+  wantToGo                 WantToGo[]
+  checkIns                 CheckIn[]
+  reviews                  Review[]
+  postsAuthored            Post[]            @relation("PostAuthor")
+  postsReviewed            Post[]            @relation("PostReviewer")
+  postLikes                PostLike[]
+  postComments             PostComment[]
+  blocksInitiated          UserBlock[]       @relation("BlockInitiator")
+  blocksReceived           UserBlock[]       @relation("BlockTarget")
+  companionReportsFiled    CompanionReport[] @relation("CompanionReporter")
+  companionReportsReceived CompanionReport[] @relation("CompanionReported")
 
   @@map("users")
 }
@@ -285,4 +299,45 @@ model PostComment {
 
   @@index([postId, createdAt])
   @@map("post_comments")
+}
+
+/// Bidirectional companion visibility block.
+model UserBlock {
+  userId    String   @map("user_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User @relation("BlockInitiator", fields: [userId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockTarget", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([userId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+/// Report filed against a companion account.
+model CompanionReport {
+  id         String                @id @default(uuid()) @db.Uuid
+  reporterId String                @map("reporter_id") @db.Uuid
+  reportedId String                @map("reported_id") @db.Uuid
+  reason     CompanionReportReason
+  note       String                @default("")
+  createdAt  DateTime              @default(now()) @map("created_at")
+
+  reporter User @relation("CompanionReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported User @relation("CompanionReported", fields: [reportedId], references: [id], onDelete: Cascade)
+
+  @@index([reporterId, createdAt])
+  @@index([reportedId, createdAt])
+  @@map("companion_reports")
+}
+
+/// Symmetric AI match score cache keyed only by sorted interest-tag pairs (zero PII).
+model CompanionMatchCache {
+  pairKey   String   @id @map("pair_key")
+  score     Int
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("companion_match_cache")
 }

@@ -4,6 +4,9 @@ import { agentProviders } from './agent/agent.providers';
 import { SupabaseAuthGuard } from './auth/supabase-auth.guard';
 import { SupabaseAuthService } from './auth/supabase-auth.service';
 import { catalogProvider } from './catalog/catalog.provider';
+import { CompanionMatcherService } from './companions/companion-matcher.service';
+import { CompanionsController } from './companions/companions.controller';
+import { CompanionsService } from './companions/companions.service';
 import { GroupsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
 import { SpendingCapController } from './groups/spending-cap.controller';
@@ -36,6 +39,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     PlanRunsController,
     PostsController,
     YourPlacesController,
+    CompanionsController,
   ],
   providers: [
     PrismaService,
@@ -52,6 +56,8 @@ import { YourPlacesService } from './your-places/your-places.service';
     PlanRunsService,
     PostsService,
     YourPlacesService,
+    CompanionMatcherService,
+    CompanionsService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })
