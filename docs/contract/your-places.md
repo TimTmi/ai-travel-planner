@@ -81,7 +81,7 @@ Conventions, Supabase Auth verification, 16 KB body cap, RFC 9457 problem detail
 }
 ```
 
-`authorLabel` is `"Bạn"` when `isMine` is `true` and `"Thành viên"` otherwise (never an email or raw user id).
+`authorLabel` is the reviewer's trimmed `displayName` when set; otherwise `"Bạn"` when `isMine` is `true` and `"Thành viên"` when `isMine` is `false` (never an email or raw user id).
 
 ## 3. `GET /v1/me/places`
 
@@ -155,7 +155,7 @@ Check order:
 
 ## 7. `GET /v1/places/{placeId}/reviews`
 
-Public read-only list of reviews for `{placeId}`, ordered newest `updatedAt` first. If a valid `Authorization: Bearer <token>` header is sent, the caller's own review has `isMine: true` and `authorLabel: "Bạn"`. An invalid or missing header is treated as anonymous (never fails with `401`).
+Public read-only list of reviews for `{placeId}`, ordered newest `updatedAt` first. Each review's `authorLabel` uses the reviewer's trimmed `displayName` when set; if not set, it falls back to `"Bạn"` for the caller's own review (`isMine: true`) or `"Thành viên"` otherwise. An invalid or missing `Authorization` header is treated as anonymous (never fails with `401`).
 
 Check order:
 

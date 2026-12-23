@@ -293,16 +293,17 @@ export function PlaceReviewsSection({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span
+                    aria-hidden="true"
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${
                       review.isMine ? 'bg-[#0D6E5B] text-white' : 'bg-stone-200/90 text-stone-700'
                     }`}
                   >
-                    {review.isMine ? 'B' : 'TV'}
+                    {[...review.authorLabel][0]?.toUpperCase() ?? 'T'}
                   </span>
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-stone-900">{review.authorLabel}</span>
-                      {review.isMine && (
+                      {review.isMine && review.authorLabel !== 'Bạn' && (
                         <span className="rounded-full bg-[#0D6E5B] px-2 py-0.5 text-[10px] font-bold text-white uppercase">
                           Của bạn
                         </span>

@@ -1351,6 +1351,15 @@ Changed: (1) Checking `profile.contract.test.ts` before coding revealed exact-ob
 Rejected: adding private messaging/chat or real-time location sharing (explicitly out of scope in brief section 4), inventing heuristic fallback scores when Fireworks fails, keeping the match cache in RAM only (would lose cached pairs on Render restarts), or letting non-opted-in callers browse opted-in users or trigger model calls.
 By hand: confirming opt-in visibility policy and PostgreSQL match cache in the `B3` plan, approving the contract commit and additive migration, and verifying the visual review fixes before pushing/PR.
 
+## 2026-12-23 — PA#5 B1 follow-up: display `users.display_name` on place reviews
+
+Tool: Antigravity.
+Asked for: upgrading `GET /v1/places/{placeId}/reviews` and `PlaceReviewsSection` now that `F1` (`users.display_name`) is on `main`, so reviews show each reviewer's `displayName` consistently with `B2` (`/posts`) and `B3` (`/companions`).
+Kept: separate contract commit updating `docs/contract/your-places.md` (§2 and §7); `include: { user: { select: { displayName: true } } }` and `formatReviewAuthorLabel` in `apps/api/src/your-places/your-places.service.ts` (falling back to `"Bạn"` / `"Thành viên"` when `displayName` is unset); a contract test in `your-places.contract.test.ts` verifying both set and unset `displayName` without exposing `userId` or `email`; and dynamic avatar initial + non-redundant `"Của bạn"` pill guard in `apps/web/src/components/place-reviews-section.tsx`.
+Changed: spotted during review of `place-reviews-section.tsx` that the avatar circle hardcoded `'B'`/`'TV'` and always showed `"Của bạn"` even next to fallback `"Bạn"`; switched to `[...review.authorLabel][0]?.toUpperCase()` and guarded the badge with `review.authorLabel !== 'Bạn'`.
+Rejected: adding a new database migration (`users.display_name` already exists from `F1`) or exposing raw `userId`/`email` in public review payloads.
+By hand: catching the deferred `B1` follow-up after `F1`–`B4` merged, creating branch `feat/pa5-review-display-name`, and approving the contract update plan.
+
 ## 2026-12-23 — PA#5 A1: traces, metrics and logs from `apps/api` to Grafana Cloud
 
 Tool: Claude Code.
