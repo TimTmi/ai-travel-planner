@@ -6,7 +6,9 @@ import {
   ToolError,
   defineTool,
   dispatchToolCall,
+  structureOk,
   toModelTool,
+  toolErrorCode,
   type ToolContext,
 } from './tool';
 
@@ -277,5 +279,49 @@ describe('dispatchToolCall', () => {
     });
     await Promise.resolve();
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('toolErrorCode', () => {
+  // Read from what dispatchToolCall really returns, so a reworded message cannot go unnoticed.
+  const echo = defineTool({
+    name: 'echo',
+    description: 'Echoes a place.',
+    args: z.strictObject({ placeId: z.string() }),
+    run: (args) => args,
+  });
+  const fails = defineTool({
+    name: 'fails',
+    description: 'Always fails.',
+    args: z.strictObject({}),
+    run: () => {
+      throw new ToolError('no place p999');
+    },
+  });
+  async function codeOf(name: string, args: string, signal = live()) {
+    const outcome = await dispatchToolCall([echo, fails], call(name, args), CTX, signal);
+    if (outcome.ok) throw new Error('expected a failed call');
+    return toolErrorCode(outcome.error);
+  }
+
+  it('names each failure of a call, and which of them are calls of the wrong structure', async () => {
+    const cut = new AbortController();
+    cut.abort();
+    const codes = [
+      await codeOf('get_secrets', '{}'),
+      await codeOf('echo', '{"placeId":'),
+      await codeOf('echo', '{"placeId":1}'),
+      await codeOf('echo', '{"placeId":"p001"}', cut.signal),
+      await codeOf('fails', '{}'),
+    ];
+    expect(codes).toEqual([
+      'unknown-tool',
+      'not-json',
+      'invalid-arguments',
+      'time-limit',
+      'tool-error',
+    ]);
+    expect(codes.map(structureOk)).toEqual([false, false, false, true, true]);
+    expect(structureOk(undefined)).toBe(true);
   });
 });

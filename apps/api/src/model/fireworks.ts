@@ -60,6 +60,7 @@ const wireError = z.object({ error: z.object({ message: z.string() }) });
 const FINISH_REASONS: readonly string[] = ['stop', 'tool_calls', 'length'];
 
 export class FireworksModelClient implements ModelClient {
+  readonly modelId = MODEL_ID;
   // Private fields, not TypeScript `private`: they stay out of JSON.stringify and util.inspect, so
   // logging the client (or anything holding it) never prints the key.
   readonly #apiKey: string;

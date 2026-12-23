@@ -4,6 +4,7 @@ import { parsePlanStops } from '../domain/plan-stops.schema';
 import type { HourlyWeather, PlanRequest, Schedule, Violation } from '../domain/types';
 import { draftViolations, weatherDates } from '../domain/validate';
 import type { ModelClient } from '../model/model-client';
+import { validatePlanSpan } from '../observability/run-trace';
 import { WeatherError, type WeatherSource } from '../weather/weather-source';
 import { StageRun, ZERO_USAGE, type Checked } from './agent-loop';
 import {
@@ -84,7 +85,9 @@ export class ModelAgentService implements AgentService {
       const schedule = outcome.best?.result ?? { stops: [] };
       const violations =
         outcome.best?.problems ??
-        draftViolations(schedule, input, this.deps.catalog, weather?.value ?? []);
+        validatePlanSpan('build', () => ({
+          problems: draftViolations(schedule, input, this.deps.catalog, weather?.value ?? []),
+        })).problems;
       const labels = input.request.members.map((m) => m.label);
       return {
         schedule,
@@ -124,9 +127,17 @@ export class ModelAgentService implements AgentService {
 
   /**
    * Schema first, in the eval's plan format (a failure is a `schema` violation to repair), then
-   * every rule of a draft on the schedule it maps to.
+   * every rule of a draft on the schedule it maps to. One backend validator run: a span.
    */
   private checkSchedule(
+    text: string | null,
+    input: BuildInput,
+    weather: readonly HourlyWeather[],
+  ): Checked<Schedule, Violation> {
+    return validatePlanSpan('build', () => this.validateAnswer(text, input, weather));
+  }
+
+  private validateAnswer(
     text: string | null,
     input: BuildInput,
     weather: readonly HourlyWeather[],

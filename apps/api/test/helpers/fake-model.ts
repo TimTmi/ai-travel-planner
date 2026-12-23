@@ -19,6 +19,7 @@ export type FakeModelEntry =
  * failing: a loop that calls too often fails its test loudly.
  */
 export class FakeModel implements ModelClient {
+  readonly modelId = 'fake';
   private readonly received: ModelRequest[] = [];
 
   constructor(private readonly script: readonly FakeModelEntry[]) {}
