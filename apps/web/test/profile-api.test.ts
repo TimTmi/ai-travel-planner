@@ -45,7 +45,7 @@ describe('profile-api helpers', () => {
 });
 
 describe('profile-api HTTP wrappers', () => {
-  it('calls GET and PUT /v1/me/profile with Bearer auth and deduplicated interests', async () => {
+  it('calls GET and PUT /v1/me/profile with Bearer auth, deduplicated interests and a trimmed displayName', async () => {
     const calls: { url: string; method?: string; auth?: string; body?: string }[] = [];
 
     const mockFetch: typeof fetch = async (input, init) => {
@@ -59,22 +59,51 @@ describe('profile-api HTTP wrappers', () => {
       });
 
       if (init?.method === 'GET') {
-        return new Response(JSON.stringify({ userId: USER_ID, interests: ['food', 'cafe'] }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify({
+            userId: USER_ID,
+            interests: ['food', 'cafe'],
+            displayName: null,
+            role: 'MEMBER',
+          }),
+          { status: 200 },
+        );
       }
-      return new Response(JSON.stringify({ userId: USER_ID, interests: ['history', 'cafe'] }), {
-        status: 200,
-      });
+      return new Response(
+        JSON.stringify({
+          userId: USER_ID,
+          interests: ['history', 'cafe'],
+          displayName: 'Lan',
+          role: 'MEMBER',
+        }),
+        { status: 200 },
+      );
     };
 
     const cfg = { baseUrl: 'https://api.example.test', fetchImpl: mockFetch };
 
     const loaded = await getMyProfile('tok-1', cfg);
-    expect(loaded).toEqual({ userId: USER_ID, interests: ['food', 'cafe'] });
+    expect(loaded).toEqual({
+      userId: USER_ID,
+      interests: ['food', 'cafe'],
+      displayName: null,
+      role: 'MEMBER',
+    });
 
-    const saved = await updateMyProfile('tok-1', ['history', 'cafe', 'history'], cfg);
-    expect(saved).toEqual({ userId: USER_ID, interests: ['history', 'cafe'] });
+    const saved = await updateMyProfile(
+      'tok-1',
+      { interests: ['history', 'cafe', 'history'], displayName: '  Lan ' },
+      cfg,
+    );
+    expect(saved).toEqual({
+      userId: USER_ID,
+      interests: ['history', 'cafe'],
+      displayName: 'Lan',
+      role: 'MEMBER',
+    });
+
+    await updateMyProfile('tok-1', { interests: [], displayName: '   ' }, cfg);
+    await updateMyProfile('tok-1', { interests: [] }, cfg);
 
     expect(calls).toEqual([
       {
@@ -87,7 +116,21 @@ describe('profile-api HTTP wrappers', () => {
         url: 'https://api.example.test/v1/me/profile',
         method: 'PUT',
         auth: 'Bearer tok-1',
-        body: JSON.stringify({ interests: ['history', 'cafe'] }),
+        body: JSON.stringify({ interests: ['history', 'cafe'], displayName: 'Lan' }),
+      },
+      {
+        url: 'https://api.example.test/v1/me/profile',
+        method: 'PUT',
+        auth: 'Bearer tok-1',
+        // A blank name clears it.
+        body: JSON.stringify({ interests: [], displayName: null }),
+      },
+      {
+        url: 'https://api.example.test/v1/me/profile',
+        method: 'PUT',
+        auth: 'Bearer tok-1',
+        // No displayName: the stored name is left unchanged.
+        body: JSON.stringify({ interests: [] }),
       },
     ]);
   });

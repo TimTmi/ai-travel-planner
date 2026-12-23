@@ -1,5 +1,8 @@
 import { BrandLogo } from './ui/brand-logo';
 
+// Set by next.config.ts from Vercel's build; empty in local builds.
+const APP_COMMIT = process.env.NEXT_PUBLIC_APP_COMMIT ?? '';
+
 export function SiteFooter() {
   return (
     <footer className="mt-auto border-t border-stone-200/80 bg-[#F3F0E9]/80">
@@ -10,6 +13,12 @@ export function SiteFooter() {
             <p className="font-bold text-stone-900">AI Travel Planner</p>
             <p className="text-stone-500">
               Lịch trình &amp; kế hoạch chi tiêu cuối tuần tại TP. Hồ Chí Minh
+            </p>
+            <p
+              className="mt-0.5 font-mono text-[11px] text-stone-500"
+              title={APP_COMMIT || undefined}
+            >
+              Phiên bản {APP_COMMIT ? APP_COMMIT.slice(0, 7) : 'local'}
             </p>
           </div>
         </div>

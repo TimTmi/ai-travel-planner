@@ -17,17 +17,24 @@ function requireCallerUuid(caller: AuthenticatedUser): string {
   return callerId;
 }
 
-function parseInterests(body: Record<string, unknown>): Interest[] {
-  const raw = body['interests'];
+const DISPLAY_NAME_MAX_CODE_POINTS = 40;
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+interface ProfileUpdate {
+  interests: Interest[];
+  /** undefined: leave the stored name unchanged; null: clear it. */
+  displayName: string | null | undefined;
+}
+
+function parseInterests(raw: unknown, errors: ProblemErrorItem[]): Interest[] {
   if (!Array.isArray(raw)) {
-    throw new ProblemException('validation', '1 field is invalid', {
-      errors: [
-        { pointer: '/interests', detail: 'must be an array of distinct allowed interest tags' },
-      ],
+    errors.push({
+      pointer: '/interests',
+      detail: 'must be an array of distinct allowed interest tags',
     });
+    return [];
   }
 
-  const errors: ProblemErrorItem[] = [];
   const seen = new Set<string>();
   const parsed: Interest[] = [];
 
@@ -51,6 +58,35 @@ function parseInterests(body: Record<string, unknown>): Interest[] {
     parsed.push(item as Interest);
   }
 
+  return parsed;
+}
+
+function parseDisplayName(
+  body: Record<string, unknown>,
+  errors: ProblemErrorItem[],
+): string | null | undefined {
+  if (!('displayName' in body)) return undefined;
+  const raw = body['displayName'];
+  if (raw === null) return null;
+
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  const length = [...trimmed].length;
+  if (length < 1 || length > DISPLAY_NAME_MAX_CODE_POINTS || CONTROL_CHARACTER.test(trimmed)) {
+    errors.push({
+      pointer: '/displayName',
+      detail: `must be null or a string of 1-${DISPLAY_NAME_MAX_CODE_POINTS} characters with no control characters`,
+    });
+    return undefined;
+  }
+  return trimmed;
+}
+
+// `role` is read-only (docs/contract/profile.md section 5): it is never read from the body.
+function parseProfileUpdate(body: Record<string, unknown>): ProfileUpdate {
+  const errors: ProblemErrorItem[] = [];
+  const interests = parseInterests(body['interests'], errors);
+  const displayName = parseDisplayName(body, errors);
+
   if (errors.length > 0) {
     throw new ProblemException(
       'validation',
@@ -59,7 +95,7 @@ function parseInterests(body: Record<string, unknown>): Interest[] {
     );
   }
 
-  return parsed;
+  return { interests, displayName };
 }
 
 // docs/contract/profile.md. Authentication runs via SupabaseAuthGuard before every handler;
@@ -80,7 +116,7 @@ export class ProfileController {
     @Req() req: JsonBodyRequest,
   ): Promise<ProfileResponse> {
     const callerId = requireCallerUuid(caller);
-    const interests = parseInterests(await readJsonBody(req));
-    return this.profile.updateProfile(callerId, interests);
+    const { interests, displayName } = parseProfileUpdate(await readJsonBody(req));
+    return this.profile.updateProfile(callerId, interests, displayName);
   }
 }
