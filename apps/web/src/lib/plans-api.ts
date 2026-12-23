@@ -324,6 +324,21 @@ export async function openPlanSession(
   });
 }
 
+/** Manual mode: an empty DRAFT for the trip, then PUT and Save (plan-runs.md §9). */
+export async function createManualPlan(
+  accessToken: string,
+  groupId: string,
+  body: Omit<StartPlanRunRequest, 'sessionId'> & { sessionId: string },
+  config?: PlansApiConfig,
+): Promise<PlanDetail> {
+  return apiFetch<PlanDetail>(`/v1/groups/${encodeURIComponent(groupId)}/plans`, {
+    method: 'POST',
+    accessToken,
+    body,
+    ...config,
+  });
+}
+
 export async function startPlanRun(
   accessToken: string,
   groupId: string,

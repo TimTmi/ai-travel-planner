@@ -5,25 +5,23 @@ import {
   ArrowLeft,
   CalendarDays,
   Check,
-  Clock,
   ExternalLink,
   Home,
   Loader2,
-  MapPin,
   Pin,
-  Plus,
   ShieldCheck,
   Sparkles,
   Star,
   Ticket,
-  Trash2,
   Trees,
   XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../../../components/auth-provider';
+import { TripRequestForm, type TripRequest } from '../../../../components/trip-request-form';
+import { usePlanSession } from '../../../../components/use-plan-session';
 import { CategoryBadge, TimeOfDayIcon } from '../../../../components/ui/category-visuals';
 import { DetailPageSkeleton } from '../../../../components/ui/skeleton';
 import {
@@ -36,20 +34,14 @@ import {
 import { searchPlacesApi, type PlaceSummary } from '../../../../lib/places-api';
 import {
   confirmPlanRun,
-  defaultWeekendDates,
   formatLimitLabelVi,
   formatPlanProblemMessage,
   formatTimeOfDayVi,
   labelFromMemberMap,
-  openPlanSession,
   startPlanRun,
   togglePinOrRemoval,
   type PlanRunProposal,
-  type StartPoint,
 } from '../../../../lib/plans-api';
-
-const DAY_START_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const DAY_END_REGEX = /^([0-4]\d):([0-5]\d)$/;
 
 const STAGE1_PROGRESS_STEPS = [
   'Đọc hồ sơ sở thích ẩn danh (m1, m2…) của nhóm',
@@ -62,15 +54,6 @@ const STAGE2_PROGRESS_STEPS = [
   'Sắp xếp khung giờ chi tiết và chọn thực đơn khớp hạn mức',
   'Chạy bộ kiểm duyệt 15 quy tắc và lưu bản nháp riêng tư',
 ] as const;
-
-function clockToMinutes(clock: string): number | null {
-  const match = DAY_END_REGEX.exec(clock);
-  if (!match) return null;
-  const h = Number(match[1]);
-  const m = Number(match[2]);
-  if (h > 47) return null;
-  return h * 60 + m;
-}
 
 function scoreTone(score: number): { pill: string; bar: string } {
   if (score >= 8) {
@@ -166,21 +149,9 @@ export default function GroupPlanBuilderPage() {
   const [places, setPlaces] = useState<PlaceSummary[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Step 1: Request form state
-  const [dates, setDates] = useState<string[]>(() => [defaultWeekendDates()[0]]);
-  const [dayStart, setDayStart] = useState('08:00');
-  const [dayEnd, setDayEnd] = useState('21:00');
-  const [startMode, setStartMode] = useState<'place' | 'coords'>('place');
-  const [startPlaceId, setStartPlaceId] = useState('p001');
-  const [startLat, setStartLat] = useState('10.7795');
-  const [startLon, setStartLon] = useState('106.6920');
-
   const [proposing, setProposing] = useState(false);
   const [proposeError, setProposeError] = useState<string | null>(null);
-
-  // D19: the session opens with the page, so the server times the whole plan up to Save. If the
-  // first open fails, starting the run tries again.
-  const sessionRef = useRef<Promise<string> | null>(null);
+  const sessionId = usePlanSession(accessToken, groupId, 'agent');
 
   // Step 2: Confirm 1 state
   const [proposal, setProposal] = useState<PlanRunProposal | null>(null);
@@ -199,15 +170,6 @@ export default function GroupPlanBuilderPage() {
   }, [authLoading, user, router, groupId]);
 
   useEffect(() => {
-    if (!accessToken || !groupId || sessionRef.current) return;
-    const opening = openPlanSession(accessToken, groupId, 'agent').then((s) => s.id);
-    opening.catch(() => {
-      if (sessionRef.current === opening) sessionRef.current = null;
-    });
-    sessionRef.current = opening;
-  }, [accessToken, groupId]);
-
-  useEffect(() => {
     if (!accessToken || !groupId) return;
     let active = true;
 
@@ -216,9 +178,6 @@ export default function GroupPlanBuilderPage() {
         if (!active) return;
         setGroup(detail);
         setPlaces(catalog.places);
-        if (catalog.places.length > 0 && !catalog.places.some((p) => p.id === 'p001')) {
-          setStartPlaceId(catalog.places[0]!.id);
-        }
         setLoadError(null);
       })
       .catch((err: unknown) => {
@@ -270,82 +229,13 @@ export default function GroupPlanBuilderPage() {
   const placeById = new Map(places.map((p) => [p.id, p]));
   const lowestCap = computeLowestCap(group.members);
 
-  const handleAddDate = () => {
-    if (dates.length >= 7) return;
-    const last = dates[dates.length - 1] ?? defaultWeekendDates()[0];
-    const [y, m, d] = last.split('-').map(Number) as [number, number, number];
-    const next = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-    setDates([...dates, next]);
-  };
-
-  const handleDateChange = (index: number, value: string) => {
-    setDates((prev) => prev.map((item, i) => (i === index ? value : item)));
-  };
-
-  const handleRemoveDate = (index: number) => {
-    if (dates.length <= 1) return;
-    setDates((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handlePropose = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handlePropose = async (trip: TripRequest) => {
     setProposeError(null);
-
-    const trimmedDates = dates.map((d) => d.trim()).filter(Boolean);
-    if (trimmedDates.length === 0 || new Set(trimmedDates).size !== trimmedDates.length) {
-      setProposeError('Vui lòng chọn từ 1 đến 7 ngày khác nhau (không trùng ngày).');
-      return;
-    }
-    if (!DAY_START_REGEX.test(dayStart.trim())) {
-      setProposeError('Giờ bắt đầu phải có dạng HH:MM từ 00:00 đến 23:59.');
-      return;
-    }
-    const startMin = clockToMinutes(dayStart.trim());
-    const endMin = clockToMinutes(dayEnd.trim());
-    if (startMin === null || endMin === null || endMin <= startMin) {
-      setProposeError(
-        'Giờ kết thúc phải lớn hơn giờ bắt đầu (có thể vượt 24:00 nếu đi chơi khuya, ví dụ 25:30).',
-      );
-      return;
-    }
-
-    let start: StartPoint;
-    if (startMode === 'place') {
-      if (!startPlaceId) {
-        setProposeError('Vui lòng chọn địa điểm xuất phát.');
-        return;
-      }
-      start = { placeId: startPlaceId };
-    } else {
-      const lat = Number(startLat);
-      const lon = Number(startLon);
-      if (
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lon) ||
-        lat < -90 ||
-        lat > 90 ||
-        lon < -180 ||
-        lon > 180
-      ) {
-        setProposeError('Tọa độ không hợp lệ (lat từ -90..90, lon từ -180..180).');
-        return;
-      }
-      start = { lat, lon };
-    }
-
     setProposing(true);
     try {
-      sessionRef.current ??= openPlanSession(accessToken, group.id, 'agent').then((s) => s.id);
-      const sessionId = await sessionRef.current.catch((err: unknown) => {
-        sessionRef.current = null;
-        throw err;
-      });
       const result = await startPlanRun(accessToken, group.id, {
-        dates: trimmedDates,
-        dayStart: dayStart.trim(),
-        dayEnd: dayEnd.trim(),
-        start,
-        sessionId,
+        ...trip,
+        sessionId: await sessionId(),
       });
       setProposal(result);
       setSelection({ pins: [], removals: [] });
@@ -476,173 +366,11 @@ export default function GroupPlanBuilderPage() {
       </ol>
 
       {!proposal ? (
-        <form
-          onSubmit={(e) => void handlePropose(e)}
-          className="space-y-6 rounded-3xl border border-stone-200/80 bg-white p-6 shadow-xs sm:p-8"
+        <TripRequestForm
+          places={places}
+          error={proposeError}
+          onSubmit={(trip) => void handlePropose(trip)}
         >
-          {/* Dates */}
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-2 text-sm font-bold text-stone-900">
-                <CalendarDays className="h-4 w-4 text-[#0D6E5B]" aria-hidden="true" />
-                <span>Ngày đi chơi (1–7 ngày)</span>
-              </label>
-              <button
-                type="button"
-                disabled={dates.length >= 7}
-                onClick={handleAddDate}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#0D6E5B]/25 bg-[#E6F4F1] px-3 py-1 text-xs font-semibold text-[#095244] transition-colors hover:bg-[#0D6E5B] hover:text-white disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Thêm ngày</span>
-              </button>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-2.5">
-              {dates.map((dateValue, idx) => (
-                <div key={idx} className="flex items-center gap-1.5">
-                  <input
-                    type="date"
-                    required
-                    aria-label={`Ngày đi thứ ${idx + 1}`}
-                    value={dateValue}
-                    onChange={(e) => handleDateChange(idx, e.target.value)}
-                    className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-stone-900 tabular-nums focus:border-[#0D6E5B] focus:ring-2 focus:ring-[#0D6E5B]/20 focus:outline-none"
-                  />
-                  {dates.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={`Xóa ngày thứ ${idx + 1}`}
-                      onClick={() => handleRemoveDate(idx)}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 text-stone-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Day Start & End */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="dayStart"
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-stone-900"
-              >
-                <Clock className="h-4 w-4 text-[#0D6E5B]" aria-hidden="true" />
-                <span>Giờ bắt đầu trong ngày (HH:MM)</span>
-              </label>
-              <input
-                id="dayStart"
-                type="text"
-                required
-                value={dayStart}
-                onChange={(e) => setDayStart(e.target.value)}
-                placeholder="08:00"
-                className="mt-1.5 block w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 tabular-nums focus:border-[#0D6E5B] focus:ring-2 focus:ring-[#0D6E5B]/20 focus:outline-none"
-              />
-              <p className="mt-1 text-xs text-stone-500">Giờ Việt Nam, từ 00:00 đến 23:59.</p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="dayEnd"
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-stone-900"
-              >
-                <Clock className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-                <span>Giờ kết thúc trong ngày (HH:MM)</span>
-              </label>
-              <input
-                id="dayEnd"
-                type="text"
-                required
-                value={dayEnd}
-                onChange={(e) => setDayEnd(e.target.value)}
-                placeholder="21:00"
-                className="mt-1.5 block w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 tabular-nums focus:border-[#0D6E5B] focus:ring-2 focus:ring-[#0D6E5B]/20 focus:outline-none"
-              />
-              <p className="mt-1 text-xs text-stone-500">
-                Hỗ trợ đi chơi khuya qua nửa đêm (vd <code>25:00</code> = 01:00 sáng hôm sau).
-              </p>
-            </div>
-          </div>
-
-          {/* Start Point */}
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-stone-900">
-              <MapPin className="h-4 w-4 text-[#0D6E5B]" aria-hidden="true" />
-              <span>Điểm xuất phát</span>
-            </span>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setStartMode('place')}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-                  startMode === 'place'
-                    ? 'bg-[#0D6E5B] text-white shadow-xs'
-                    : 'border border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
-                }`}
-              >
-                Chọn từ 150 địa điểm
-              </button>
-              <button
-                type="button"
-                onClick={() => setStartMode('coords')}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-                  startMode === 'coords'
-                    ? 'bg-[#0D6E5B] text-white shadow-xs'
-                    : 'border border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
-                }`}
-              >
-                Nhập tọa độ (lat, lon)
-              </button>
-            </div>
-
-            {startMode === 'place' ? (
-              <select
-                aria-label="Chọn địa điểm xuất phát"
-                value={startPlaceId}
-                onChange={(e) => setStartPlaceId(e.target.value)}
-                className="mt-3 block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-[#0D6E5B] focus:ring-2 focus:ring-[#0D6E5B]/20 focus:outline-none"
-              >
-                {places.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {p.district} ({p.categoryVi})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="startLat" className="block text-xs font-semibold text-stone-600">
-                    Vĩ độ (lat)
-                  </label>
-                  <input
-                    id="startLat"
-                    type="text"
-                    value={startLat}
-                    onChange={(e) => setStartLat(e.target.value)}
-                    className="mt-1 block w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="startLon" className="block text-xs font-semibold text-stone-600">
-                    Kinh độ (lon)
-                  </label>
-                  <input
-                    id="startLon"
-                    type="text"
-                    value={startLon}
-                    onChange={(e) => setStartLon(e.target.value)}
-                    className="mt-1 block w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 tabular-nums"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
           <div className="flex items-start gap-3 rounded-2xl border border-[#0D6E5B]/20 bg-[#E6F4F1]/55 px-4 py-3.5 text-xs leading-relaxed text-stone-700">
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#0D6E5B]" aria-hidden="true" />
             <div>
@@ -652,15 +380,6 @@ export default function GroupPlanBuilderPage() {
               bạn bấm <strong>Lưu</strong> ở Bước 2.
             </div>
           </div>
-
-          {proposeError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-            >
-              {proposeError}
-            </div>
-          )}
 
           {proposing ? (
             <AiProgressCard
@@ -678,7 +397,7 @@ export default function GroupPlanBuilderPage() {
               <span>Gợi ý địa điểm ứng viên (Bước 1)</span>
             </button>
           )}
-        </form>
+        </TripRequestForm>
       ) : (
         <div className="space-y-6">
           {proposal.warning && (

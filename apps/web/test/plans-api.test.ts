@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiProblemError } from '../src/lib/api-client';
 import {
   confirmPlanRun,
+  createManualPlan,
   defaultWeekendDates,
   editDraftPlan,
   formatPlanProblemMessage,
@@ -166,6 +167,18 @@ describe('plans-api HTTP wrappers', () => {
     const cfg = { baseUrl: 'https://api.example.test', fetchImpl: mockFetch };
 
     await openPlanSession('tok-1', GROUP_ID, 'agent', cfg);
+    await createManualPlan(
+      'tok-1',
+      GROUP_ID,
+      {
+        dates: ['2026-12-12'],
+        dayStart: '08:00',
+        dayEnd: '21:00',
+        start: { placeId: 'p001' },
+        sessionId: SESSION_ID,
+      },
+      cfg,
+    );
     await startPlanRun(
       'tok-1',
       GROUP_ID,
@@ -190,6 +203,18 @@ describe('plans-api HTTP wrappers', () => {
         method: 'POST',
         auth: 'Bearer tok-1',
         body: JSON.stringify({ mode: 'agent' }),
+      },
+      {
+        url: `https://api.example.test/v1/groups/${GROUP_ID}/plans`,
+        method: 'POST',
+        auth: 'Bearer tok-1',
+        body: JSON.stringify({
+          dates: ['2026-12-12'],
+          dayStart: '08:00',
+          dayEnd: '21:00',
+          start: { placeId: 'p001' },
+          sessionId: SESSION_ID,
+        }),
       },
       {
         url: `https://api.example.test/v1/groups/${GROUP_ID}/plan-runs`,
