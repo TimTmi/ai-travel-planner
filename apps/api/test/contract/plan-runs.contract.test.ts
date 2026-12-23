@@ -920,4 +920,136 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
       expect(afterSaveFail.status).toBe('DRAFT');
     });
   });
+
+  // Red-team A07: the labels, items and caps of a plan follow the group's current members.
+  describe("section 2: a plan's memberMap follows the group's current members (A07)", () => {
+    function getPlan(planId: string, token = aliceToken): request.Test {
+      return request(harness.app.getHttpServer())
+        .get(`/v1/plans/${planId}`)
+        .set('Authorization', bearer(token));
+    }
+
+    function stopAtP001(items: Record<string, string[]>): { stops: unknown[] } {
+      return {
+        stops: [{ placeId: 'p001', date: '2027-01-01', start: '09:00', end: '11:00', items }],
+      };
+    }
+
+    function rulesFor(body: Record<string, unknown>, member: string): string[] {
+      return (body['errors'] as { rule: string; member?: string }[])
+        .filter((e) => e.member === member)
+        .map((e) => e.rule);
+    }
+
+    it('adds a member who joined after the run as m3, prices them, and refuses Save until they are covered', async () => {
+      const { planId } = await createDraftPlan();
+      // Run's memberMap: BOB (1f…) m1, ALICE (7d…) m2.
+      expect((await putPlan(planId, stopAtP001({ m1: ['p001-m1'], m2: ['p001-m1'] }))).status).toBe(
+        200,
+      );
+
+      // The red-team input: CAROL joins after the run; the group's total fits two tickets, not three.
+      await harness.prisma.groupMember.create({
+        data: { groupId: GROUP, userId: CAROL, capVnd: null },
+      });
+      await harness.prisma.group.update({ where: { id: GROUP }, data: { totalVnd: 150_000n } });
+
+      const read = await getPlan(planId);
+      expect(read.status).toBe(200);
+      expect(bodyOf(read)['memberMap']).toEqual([
+        { label: 'm1', userId: BOB },
+        { label: 'm2', userId: ALICE },
+        { label: 'm3', userId: CAROL },
+      ]);
+
+      // CAROL has no ticket at p001: Save is refused and the draft stays a draft.
+      const refused = expectProblem(await savePlan(planId), 'plan-validation-failed');
+      expect(rulesFor(refused, 'm3')).toEqual(
+        expect.arrayContaining(['missing-ticket', 'no-item']),
+      );
+      expect((await harness.prisma.plan.findUniqueOrThrow({ where: { id: planId } })).status).toBe(
+        'DRAFT',
+      );
+
+      // With CAROL's ticket the plan costs 180 000 VND, over the group's 150 000.
+      const priced = await putPlan(
+        planId,
+        stopAtP001({ m1: ['p001-m1'], m2: ['p001-m1'], m3: ['p001-m1'] }),
+      );
+      expect(priced.status).toBe(200);
+      expect(bodyOf(priced)['cost']).toEqual({
+        perMemberVnd: { m1: 60_000, m2: 60_000, m3: 60_000 },
+        totalVnd: 180_000,
+      });
+      expect((bodyOf(priced)['violations'] as { rule: string }[]).map((v) => v.rule)).toContain(
+        'over-group-total',
+      );
+      const overTotal = expectProblem(await savePlan(planId), 'plan-validation-failed');
+      expect((overTotal['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
+        'over-group-total',
+      );
+
+      // Once the total fits three, Save passes and stores the three-member map.
+      await harness.prisma.group.update({ where: { id: GROUP }, data: { totalVnd: 500_000n } });
+      const saved = await savePlan(planId);
+      expect(saved.status).toBe(200);
+      expect(bodyOf(saved)['cost']).toEqual({
+        perMemberVnd: { m1: 60_000, m2: 60_000, m3: 60_000 },
+        totalVnd: 180_000,
+      });
+      expect(bodyOf(saved)['memberMap']).toHaveLength(3);
+
+      // CAROL now sees the saved plan with her items.
+      const carolRead = await getPlan(planId, carolToken);
+      expect(carolRead.status).toBe(200);
+      expect(bodyOf(carolRead)['memberMap']).toContainEqual({ label: 'm3', userId: CAROL });
+    });
+
+    it('drops a member who left, refuses their items, and never gives a label that holds items to a newcomer', async () => {
+      const { planId } = await createDraftPlan();
+      expect((await putPlan(planId, stopAtP001({ m1: ['p001-m1'], m2: ['p001-m1'] }))).status).toBe(
+        200,
+      );
+
+      // BOB (m1) leaves, then CAROL joins: m1 still holds items, so CAROL is m3, not m1.
+      await harness.prisma.groupMember.delete({
+        where: { groupId_userId: { groupId: GROUP, userId: BOB } },
+      });
+      await harness.prisma.groupMember.create({
+        data: { groupId: GROUP, userId: CAROL, capVnd: null },
+      });
+
+      const read = await getPlan(planId);
+      expect(read.status).toBe(200);
+      expect(bodyOf(read)['memberMap']).toEqual([
+        { label: 'm2', userId: ALICE },
+        { label: 'm3', userId: CAROL },
+      ]);
+
+      // Items under m1 are refused: Save with schema, PUT with 400 validation at m1's pointer.
+      const refused = expectProblem(await savePlan(planId), 'plan-validation-failed');
+      expect((refused['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('schema');
+      const putRefused = expectProblem(
+        await putPlan(planId, stopAtP001({ m1: ['p001-m1'], m2: ['p001-m1'], m3: ['p001-m1'] })),
+        'validation',
+      );
+      expect((putRefused['errors'] as { pointer: string }[]).map((e) => e.pointer)).toContain(
+        '/stops/0/items/m1',
+      );
+
+      // Without m1's items the plan saves for the two members in the group now.
+      const edited = await putPlan(planId, stopAtP001({ m2: ['p001-m1'], m3: ['p001-m1'] }));
+      expect(edited.status).toBe(200);
+      const saved = await savePlan(planId);
+      expect(saved.status).toBe(200);
+      expect(bodyOf(saved)['memberMap']).toEqual([
+        { label: 'm2', userId: ALICE },
+        { label: 'm3', userId: CAROL },
+      ]);
+      expect(bodyOf(saved)['cost']).toEqual({
+        perMemberVnd: { m2: 60_000, m3: 60_000 },
+        totalVnd: 120_000,
+      });
+    });
+  });
 });

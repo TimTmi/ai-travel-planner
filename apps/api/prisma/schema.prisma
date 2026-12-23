@@ -124,6 +124,9 @@ model Plan {
   schedule              Json?
   /// The run that built this plan. Unique, so one run can never produce two plans.
   runId                 String?    @unique @map("run_id") @db.Uuid
+  /// [{ label: "m1", userId }]: starts as the run's memberMap, reconciled with the group's current
+  /// members on every read and stored by PUT and Save (plan-runs.md §2, red-team A07).
+  memberMap             Json       @default("[]") @map("member_map")
   createdAt             DateTime   @default(now()) @map("created_at")
 
   group   Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)

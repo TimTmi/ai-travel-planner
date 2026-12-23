@@ -35,6 +35,7 @@ import { ModelError } from '../model/model-client';
 import { errorFields, logger } from '../observability/logger';
 import { metrics } from '../observability/metrics';
 import { inRunStage, problemRule, usageFields, validatePlanSpan } from '../observability/run-trace';
+import { reconcileMemberMap, scheduleLabels } from './member-map';
 import { PrismaService } from '../prisma.service';
 import { ProblemException, type ProblemErrorItem } from '../problems/problem.exception';
 import type { StageWarnings } from '../run-log/run-log-rows';
@@ -698,6 +699,7 @@ export class PlanRunsService {
             createdBy: callerId,
             schedule: json(scheduleJson),
             runId: run.id,
+            memberMap: json(memberMap),
           },
         });
       });
@@ -781,7 +783,7 @@ export class PlanRunsService {
     const plan = await this.prisma.plan.findUnique({
       where: { id: planId },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
         group: {
           select: {
             totalVnd: true,
@@ -814,7 +816,11 @@ export class PlanRunsService {
       highestMemberSpendVnd: plan.highestMemberSpendVnd,
       schedule: plan.schedule,
       createdAt: plan.createdAt,
-      memberMap: parseMemberMap(plan.run?.memberMap),
+      memberMap: reconcileMemberMap(
+        parseMemberMap(plan.memberMap),
+        plan.group.members.map((m) => m.userId),
+        scheduleLabels(plan.schedule),
+      ),
       runRequest: (plan.run?.request as unknown as PlanRequest | null) ?? null,
       warning: readBuildWarning(plan.run?.warning),
       groupTotalVnd: Number(plan.group.totalVnd),
@@ -851,6 +857,7 @@ export class PlanRunsService {
       data: {
         schedule: json(scheduleJson),
         highestMemberSpendVnd: BigInt(highest),
+        memberMap: json(plan.memberMap),
       },
     });
 
@@ -958,6 +965,7 @@ export class PlanRunsService {
           status: 'SAVED',
           highestMemberSpendVnd: BigInt(highest),
           needsReview: false,
+          memberMap: json(plan.memberMap),
         },
       }),
     );
@@ -991,11 +999,9 @@ export class PlanRunsService {
       where: { id: groupId },
       select: {
         totalVnd: true,
-        members: { select: { capVnd: true } },
+        members: { select: { userId: true, capVnd: true } },
       },
     });
-    const groupTotalVnd = Number(group.totalVnd);
-    const currentCapsVnd = group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd)));
 
     const rows = await this.prisma.plan.findMany({
       where: {
@@ -1003,12 +1009,12 @@ export class PlanRunsService {
         OR: [{ status: 'SAVED' }, { status: 'DRAFT', createdBy: callerId }],
       },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
 
-    return rows.map((row) => this.serializeReadPlan(row, groupTotalVnd, currentCapsVnd));
+    return rows.map((row) => this.serializeReadPlan(row, group));
   }
 
   async getPlan(planId: string, callerId: string): Promise<PlanDetailResponse> {
@@ -1019,7 +1025,7 @@ export class PlanRunsService {
     const plan = await this.prisma.plan.findUnique({
       where: { id: planId },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
         group: {
           select: {
             totalVnd: true,
@@ -1042,11 +1048,7 @@ export class PlanRunsService {
       throw new ProblemException('not-found', 'The requested resource was not found.');
     }
 
-    const groupTotalVnd = Number(plan.group.totalVnd);
-    const currentCapsVnd = plan.group.members.map((m) =>
-      m.capVnd === null ? null : Number(m.capVnd),
-    );
-    return this.serializeReadPlan(plan, groupTotalVnd, currentCapsVnd);
+    return this.serializeReadPlan(plan, plan.group);
   }
 
   private serializeReadPlan(
@@ -1060,12 +1062,18 @@ export class PlanRunsService {
       highestMemberSpendVnd: bigint;
       schedule: unknown;
       createdAt: Date;
-      run: { memberMap: unknown; request: unknown; warning: unknown } | null;
+      memberMap: unknown;
+      run: { request: unknown; warning: unknown } | null;
     },
-    groupTotalVnd: number,
-    currentCapsVnd: (number | null)[],
+    group: { totalVnd: bigint; members: { userId: string; capVnd: bigint | null }[] },
   ): PlanDetailResponse {
-    const memberMap = parseMemberMap(row.run?.memberMap);
+    const groupTotalVnd = Number(group.totalVnd);
+    const currentCapsVnd = group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd)));
+    const memberMap = reconcileMemberMap(
+      parseMemberMap(row.memberMap),
+      group.members.map((m) => m.userId),
+      scheduleLabels(row.schedule),
+    );
     const runRequest = (row.run?.request as PlanRequest | null) ?? null;
     const labels = memberMap.map((m) => m.label);
     const parsed = parseSchedule(row.schedule);
