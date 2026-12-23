@@ -3,6 +3,7 @@
 import {
   Bookmark,
   Compass,
+  HeartHandshake,
   LogIn,
   LogOut,
   Menu,
@@ -24,6 +25,7 @@ const BASE_NAV_LINKS = [
   { href: '/places', label: 'Địa điểm', icon: Compass },
   { href: '/my-places', label: 'Của tôi', icon: Bookmark },
   { href: '/posts', label: 'Cộng đồng', icon: MessageSquareHeart },
+  { href: '/companions', label: 'Đồng hành', icon: HeartHandshake },
   { href: '/groups', label: 'Nhóm', icon: Users },
   { href: '/profile', label: 'Hồ sơ', icon: SlidersHorizontal },
 ] as const;
@@ -87,7 +89,7 @@ export function SiteHeader() {
                 <Link
                   key={href}
                   href={href}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-[13px] font-semibold whitespace-nowrap transition-all xl:px-3 xl:text-sm ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2 py-2 text-[13px] font-semibold whitespace-nowrap transition-all xl:px-2.5 xl:text-sm ${
                     active
                       ? isAdminLink
                         ? 'bg-amber-100 text-amber-950 ring-1 ring-amber-300'
@@ -114,7 +116,7 @@ export function SiteHeader() {
             <div className="hidden items-center gap-2 sm:flex">
               <span
                 title={user.email ?? undefined}
-                className="inline-flex max-w-[155px] items-center gap-1.5 rounded-full border border-stone-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 shadow-2xs xl:max-w-[195px]"
+                className="inline-flex max-w-[135px] items-center gap-1.5 rounded-full border border-stone-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 shadow-2xs xl:max-w-[175px]"
               >
                 <User className="h-3.5 w-3.5 shrink-0 text-[#0D6E5B]" aria-hidden="true" />
                 <span className="truncate">{user.email}</span>
