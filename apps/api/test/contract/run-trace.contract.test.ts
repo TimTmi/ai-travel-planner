@@ -94,6 +94,21 @@ describe('One trace per plan run (PA#5 D15)', () => {
     const stages = telemetry.spans.getFinishedSpans().filter((s) => s.name === 'stage');
     expect(stages.map((s) => s.attributes['stage'])).toEqual(['propose', 'build', 'save', 'save']);
     expect(stages[2]?.attributes['error.type']).toBe('plan-validation-failed');
+
+    // Each Save runs the backend validator in its own span, under that Save's stage.
+    const saveChecks = stages.slice(2).map((stage) =>
+      telemetry.spans
+        .getFinishedSpans()
+        .filter(
+          (s) =>
+            s.name === 'validate_plan' &&
+            s.parentSpanContext?.spanId === stage.spanContext().spanId,
+        )
+        .map((s) => s.attributes['violations']),
+    );
+    expect(saveChecks[0]).toEqual([expect.any(Number)]);
+    expect(saveChecks[0]?.[0]).toBeGreaterThan(0);
+    expect(saveChecks[1]).toEqual([0]);
     for (const stage of stages) {
       expect(stage.spanContext().traceId).toBe(traceId);
       // Each request's stage is a root: nothing stays open across requests.

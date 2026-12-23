@@ -33,7 +33,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { isUuid } from '../groups/spending-cap.service';
 import { ModelError } from '../model/model-client';
 import { errorFields, logger } from '../observability/logger';
-import { inRunStage, usageFields } from '../observability/run-trace';
+import { inRunStage, usageFields, validatePlanSpan } from '../observability/run-trace';
 import { PrismaService } from '../prisma.service';
 import { ProblemException, type ProblemErrorItem } from '../problems/problem.exception';
 import type { StageWarnings } from '../run-log/run-log-rows';
@@ -912,15 +912,17 @@ export class PlanRunsService {
       collectWeatherDates(plan.runRequest, parsed.schedule),
     );
 
-    const violations = validate(parsed.schedule, {
-      labels,
-      capsVnd: plan.currentCapsVnd,
-      groupTotalVnd: plan.groupTotalVnd,
-      catalog: this.catalog,
-      weather: weatherRows,
-      start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
-      dayStart: plan.runRequest?.dayStart ?? '00:00',
-    });
+    const { problems: violations } = validatePlanSpan('save', () => ({
+      problems: validate(parsed.schedule, {
+        labels,
+        capsVnd: plan.currentCapsVnd,
+        groupTotalVnd: plan.groupTotalVnd,
+        catalog: this.catalog,
+        weather: weatherRows,
+        start: plan.runRequest?.start ?? { lat: 0, lon: 0 },
+        dayStart: plan.runRequest?.dayStart ?? '00:00',
+      }),
+    }));
 
     if (violations.length > 0) {
       logger.info('plan.save_refused', { planId: plan.id, violations: violations.length });

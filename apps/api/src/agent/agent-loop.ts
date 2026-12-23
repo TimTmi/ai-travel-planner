@@ -1,3 +1,4 @@
+import { context, SpanStatusCode, trace, type Context, type Span } from '@opentelemetry/api';
 import type { Violation } from '../domain/types';
 import {
   ModelError,
@@ -7,7 +8,10 @@ import {
   type ModelRequest,
   type ModelTool,
   type ModelToolCall,
+  type ModelUsage,
 } from '../model/model-client';
+import { modelCostUsd } from '../model/price';
+import { problemRules, tracer } from '../observability/run-trace';
 import {
   AgentFailure,
   type AgentLimit,
@@ -22,7 +26,9 @@ import type { RunClock } from './run-clock';
 import {
   CUT,
   dispatchToolCall,
+  structureOk,
   toModelTool,
+  toolErrorCode,
   untilAborted,
   type AgentTool,
   type ToolContext,
@@ -33,6 +39,10 @@ import {
 // through callTool(), so the records, the count and the deadline are the same whoever calls it:
 // D1's fallback, where code calls the tools in a fixed order, would call it too, then converse()
 // with no tools left.
+// Spans (PA#5 A1) are made at the points that already measure for the run log, inside the
+// request's `stage` span: one `model_call` per attempt, one `tool_call` per record, and a
+// `repair_round` from the repair note to the check of the answer it asked for, holding the calls
+// made in between.
 
 export const ZERO_USAGE: AgentUsage = {
   toolCalls: 0,
@@ -86,6 +96,8 @@ export class StageRun {
   private readonly blocked: (string | Violation)[][] = [];
   private readonly modelTools: ModelTool[];
   private repairRounds = 0;
+  /** The open repair round's span: the parent of the calls and the check made in it. */
+  private round?: Span;
   private inputTokens = 0;
   private outputTokens = 0;
 
@@ -167,6 +179,16 @@ export class StageRun {
   async converse<T, P extends string | Violation>(
     spec: StageSpec<T, P>,
   ): Promise<StageOutcome<T, P>> {
+    try {
+      return await this.talk(spec);
+    } finally {
+      this.endRound();
+    }
+  }
+
+  private async talk<T, P extends string | Violation>(
+    spec: StageSpec<T, P>,
+  ): Promise<StageOutcome<T, P>> {
     const messages: ModelMessage[] = [];
     this.send(messages, { role: 'system', content: spec.system });
     this.send(messages, { role: 'user', content: spec.opening });
@@ -210,7 +232,7 @@ export class StageRun {
             content = await this.callTool(call);
             if (this.signal.aborted) return this.stop('time', best);
             if (call.name === spec.answerTool) {
-              const checked = spec.check(call.arguments);
+              const checked = this.inRound(() => spec.check(call.arguments));
               if (checked.result !== undefined && checked.problems.length === 0) {
                 const answer = { result: checked.result, problems: checked.problems };
                 return { best: answer, usage: this.usage(), trace: this.trace() };
@@ -225,7 +247,8 @@ export class StageRun {
       }
 
       messages.push({ role: 'assistant', content: reply.text, toolCalls: [] });
-      const checked = spec.check(reply.text);
+      const checked = this.inRound(() => spec.check(reply.text));
+      this.endRound();
       if (
         checked.result !== undefined &&
         (!best || checked.problems.length <= best.problems.length)
@@ -240,6 +263,14 @@ export class StageRun {
         return this.stop('repair-rounds', best);
       }
       this.repairRounds++;
+      this.round = tracer().startSpan('repair_round', {
+        attributes: {
+          stage: this.stage,
+          round: this.start.repairRounds + this.repairRounds,
+          problems: checked.problems.length,
+          rules: problemRules(checked.problems),
+        },
+      });
       this.send(messages, { role: 'user', content: repairNote(checked.problems) });
     }
   }
@@ -259,11 +290,25 @@ export class StageRun {
         stalled = true;
         cut();
       }, MODEL_CALL_MS);
+      const span = tracer().startSpan(
+        'model_call',
+        { attributes: { stage: this.stage, 'model.id': this.deps.model.modelId } },
+        this.parent(),
+      );
       try {
-        return await this.deps.model.complete(request, call.signal);
+        const reply = await this.deps.model.complete(request, call.signal);
+        endModelCall(span, 'ok', reply.usage);
+        return reply;
       } catch (error) {
         const retry = stalled && !this.signal.aborted;
-        if (!(retry && error instanceof ModelError && error.kind === 'aborted')) throw error;
+        const aborted = error instanceof ModelError && error.kind === 'aborted';
+        endModelCall(
+          span,
+          retry && aborted ? 'retry' : aborted ? 'timeout' : 'error',
+          undefined,
+          error,
+        );
+        if (!(retry && aborted)) throw error;
       } finally {
         cancel();
         this.signal.removeEventListener('abort', cut);
@@ -277,16 +322,48 @@ export class StageRun {
    */
   async callTool(call: ModelToolCall): Promise<string> {
     const started = this.deps.clock.now();
+    const span = tracer().startSpan(
+      'tool_call',
+      { attributes: { stage: this.stage, 'tool.name': call.name } },
+      this.parent(),
+    );
     const outcome = await dispatchToolCall(this.deps.tools, call, this.ctx, this.signal);
-    this.records.push({
+    const record: ToolCallRecord = {
       seq: this.start.toolCalls + this.records.length + 1,
       tool: call.name,
       args: call.arguments,
       ok: outcome.ok,
       ...(!outcome.ok && { error: outcome.error }),
       durationMs: Math.round(this.deps.clock.now() - started),
+    };
+    this.records.push(record);
+    // The record's own numbers: the call is measured once, for the run log and the trace alike.
+    const code = outcome.ok ? undefined : toolErrorCode(outcome.error);
+    span.setAttributes({
+      'tool.seq': record.seq,
+      duration_ms: record.durationMs,
+      ok: record.ok,
+      structure_ok: structureOk(code),
+      ...(code && { 'error.code': code }),
     });
+    if (code) span.setStatus({ code: SpanStatusCode.ERROR, message: code });
+    span.end();
     return outcome.ok ? outcome.content : JSON.stringify({ error: outcome.error });
+  }
+
+  /** The parent of a call's span: the open repair round, or the stage. */
+  private parent(): Context {
+    return this.round ? trace.setSpan(context.active(), this.round) : context.active();
+  }
+
+  /** Runs `fn` with the open repair round as the active span (validate_plan nests under it). */
+  private inRound<R>(fn: () => R): R {
+    return context.with(this.parent(), fn);
+  }
+
+  private endRound(): void {
+    this.round?.end();
+    this.round = undefined;
   }
 
   /** Whether the one call left is kept for the stage's answer tool (stage 2's validate_plan). */
@@ -322,6 +399,38 @@ export class StageRun {
       trace: this.trace(),
     };
   }
+}
+
+type ModelCallOutcome = 'ok' | 'retry' | 'timeout' | 'error';
+
+/**
+ * Ends a model call's span. `retry`: stalled past MODEL_CALL_MS and sent again; `timeout`: cut by
+ * the run's deadline; `error`: the model service failed (its kind and status, never its detail).
+ */
+function endModelCall(
+  span: Span,
+  outcome: ModelCallOutcome,
+  usage?: ModelUsage,
+  error?: unknown,
+): void {
+  span.setAttribute('outcome', outcome);
+  if (usage) {
+    span.setAttributes({
+      'tokens.input': usage.inputTokens,
+      'tokens.output': usage.outputTokens,
+      cost_usd: modelCostUsd(usage),
+    });
+  }
+  if (outcome === 'error') {
+    const type = error instanceof ModelError ? `model.${error.kind}` : 'error';
+    span.setAttributes({
+      'error.type': type,
+      ...(error instanceof ModelError &&
+        error.status !== undefined && { 'http.status': error.status }),
+    });
+    span.setStatus({ code: SpanStatusCode.ERROR, message: type });
+  }
+  span.end();
 }
 
 /** What the model is sent for a call of its reply past the limit: the call is not run. */

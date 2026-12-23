@@ -148,6 +148,10 @@ export class RecordingModel implements ModelClient {
     private readonly clock: Pick<RunClock, 'now'>,
   ) {}
 
+  get modelId(): string {
+    return this.inner.modelId;
+  }
+
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     const started = this.clock.now();
     const record: ModelCallRecord = {

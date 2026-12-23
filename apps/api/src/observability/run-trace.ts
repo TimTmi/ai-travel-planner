@@ -1,5 +1,6 @@
 import { SpanStatusCode, trace, type Span, type Tracer } from '@opentelemetry/api';
 import type { AgentUsage } from '../agent/agent-service';
+import type { Violation } from '../domain/types';
 import { ProblemException } from '../problems/problem.exception';
 import { withLogContext, type LogFields } from './logger';
 
@@ -72,6 +73,33 @@ export function inRunStage<T>(
 export function errorType(error: unknown): string {
   if (error instanceof ProblemException) return error.slug;
   return error instanceof Error ? error.name : 'NonError';
+}
+
+/** The rules of a check's problems, each once: stage 1's issues (strings) are rule `proposal`. */
+export function problemRules(problems: readonly (string | Violation)[]): string[] {
+  return [...new Set(problems.map((p) => (typeof p === 'string' ? 'proposal' : p.rule)))];
+}
+
+/**
+ * The backend validator's run on a schedule (at build, on each answer and the final draft; at
+ * Save) inside a `validate_plan` span: how many violations, and how many of each rule.
+ */
+export function validatePlanSpan<T extends { problems: readonly Violation[] }>(
+  stage: RunStageName,
+  validate: () => T,
+): T {
+  return tracer().startActiveSpan('validate_plan', { attributes: { stage } }, (span) => {
+    try {
+      const result = validate();
+      const byRule: Record<string, number> = {};
+      for (const v of result.problems)
+        byRule[`violations.${v.rule}`] = (byRule[`violations.${v.rule}`] ?? 0) + 1;
+      span.setAttributes({ violations: result.problems.length, ...byRule });
+      return result;
+    } finally {
+      span.end();
+    }
+  });
 }
 
 /** A run's usage so far, as log fields. */
