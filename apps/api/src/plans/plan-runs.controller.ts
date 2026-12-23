@@ -13,7 +13,7 @@ import {
   type PlanRunProposalResponse,
 } from './plan-runs.service';
 
-function requireCallerUuid(caller: AuthenticatedUser): string {
+export function requireCallerUuid(caller: AuthenticatedUser): string {
   const callerId = caller.id.toLowerCase();
   if (!isUuid(callerId)) {
     throw new ProblemException('unauthenticated', 'The access token subject is invalid.');
