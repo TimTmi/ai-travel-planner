@@ -9,6 +9,7 @@ import {
   getPlanDetail,
   labelFromMemberMap,
   listGroupPlans,
+  openPlanSession,
   pickDefaultMenuItemId,
   savePlanApi,
   startPlanRun,
@@ -20,6 +21,7 @@ const BOB = '1f0e5b2a-6c4d-4e8f-9a1b-3c5d7e9f0a2b';
 const GROUP_ID = '0b6c3a2e-5d1f-4c8a-9e7b-2f4d6a8c0e13';
 const RUN_ID = 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const PLAN_ID = 'c4e8a1f0-3b7d-4a29-8f6e-5d1c9b2a7e40';
+const SESSION_ID = '5c1e9a7b-3d2f-4b8e-a6c0-9f1d3e5b7a24';
 
 describe('plans-api pure helpers', () => {
   it('maps memberMap labels to Bạn and Thành viên N without exposing UUIDs', () => {
@@ -163,10 +165,17 @@ describe('plans-api HTTP wrappers', () => {
 
     const cfg = { baseUrl: 'https://api.example.test', fetchImpl: mockFetch };
 
+    await openPlanSession('tok-1', GROUP_ID, 'agent', cfg);
     await startPlanRun(
       'tok-1',
       GROUP_ID,
-      { dates: ['2026-12-12'], dayStart: '08:00', dayEnd: '21:00', start: { placeId: 'p001' } },
+      {
+        dates: ['2026-12-12'],
+        dayStart: '08:00',
+        dayEnd: '21:00',
+        start: { placeId: 'p001' },
+        sessionId: SESSION_ID,
+      },
       cfg,
     );
     await confirmPlanRun('tok-1', RUN_ID, ['p001'], ['p002'], cfg);
@@ -177,6 +186,12 @@ describe('plans-api HTTP wrappers', () => {
 
     expect(calls).toEqual([
       {
+        url: `https://api.example.test/v1/groups/${GROUP_ID}/plan-sessions`,
+        method: 'POST',
+        auth: 'Bearer tok-1',
+        body: JSON.stringify({ mode: 'agent' }),
+      },
+      {
         url: `https://api.example.test/v1/groups/${GROUP_ID}/plan-runs`,
         method: 'POST',
         auth: 'Bearer tok-1',
@@ -185,6 +200,7 @@ describe('plans-api HTTP wrappers', () => {
           dayStart: '08:00',
           dayEnd: '21:00',
           start: { placeId: 'p001' },
+          sessionId: SESSION_ID,
         }),
       },
       {

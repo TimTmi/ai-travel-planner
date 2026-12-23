@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../../../../components/auth-provider';
 import { CategoryBadge, TimeOfDayIcon } from '../../../../components/ui/category-visuals';
 import { DetailPageSkeleton } from '../../../../components/ui/skeleton';
@@ -41,6 +41,7 @@ import {
   formatPlanProblemMessage,
   formatTimeOfDayVi,
   labelFromMemberMap,
+  openPlanSession,
   startPlanRun,
   togglePinOrRemoval,
   type PlanRunProposal,
@@ -177,6 +178,10 @@ export default function GroupPlanBuilderPage() {
   const [proposing, setProposing] = useState(false);
   const [proposeError, setProposeError] = useState<string | null>(null);
 
+  // D19: the session opens with the page, so the server times the whole plan up to Save. If the
+  // first open fails, starting the run tries again.
+  const sessionRef = useRef<Promise<string> | null>(null);
+
   // Step 2: Confirm 1 state
   const [proposal, setProposal] = useState<PlanRunProposal | null>(null);
   const [selection, setSelection] = useState<{ pins: string[]; removals: string[] }>({
@@ -192,6 +197,15 @@ export default function GroupPlanBuilderPage() {
       router.replace(`/login?next=${encodeURIComponent(`/groups/${groupId}/plan`)}`);
     }
   }, [authLoading, user, router, groupId]);
+
+  useEffect(() => {
+    if (!accessToken || !groupId || sessionRef.current) return;
+    const opening = openPlanSession(accessToken, groupId, 'agent').then((s) => s.id);
+    opening.catch(() => {
+      if (sessionRef.current === opening) sessionRef.current = null;
+    });
+    sessionRef.current = opening;
+  }, [accessToken, groupId]);
 
   useEffect(() => {
     if (!accessToken || !groupId) return;
@@ -321,11 +335,17 @@ export default function GroupPlanBuilderPage() {
 
     setProposing(true);
     try {
+      sessionRef.current ??= openPlanSession(accessToken, group.id, 'agent').then((s) => s.id);
+      const sessionId = await sessionRef.current.catch((err: unknown) => {
+        sessionRef.current = null;
+        throw err;
+      });
       const result = await startPlanRun(accessToken, group.id, {
         dates: trimmedDates,
         dayStart: dayStart.trim(),
         dayEnd: dayEnd.trim(),
         start,
+        sessionId,
       });
       setProposal(result);
       setSelection({ pins: [], removals: [] });

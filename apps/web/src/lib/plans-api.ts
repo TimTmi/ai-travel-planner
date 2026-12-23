@@ -40,6 +40,17 @@ export interface StartPlanRunRequest {
   dayStart: string;
   dayEnd: string;
   start: StartPoint;
+  /** The page's plan session (D19), so Save can close it with the server's times. */
+  sessionId?: string;
+}
+
+export type PlanSessionMode = 'agent' | 'manual';
+
+export interface PlanSession {
+  id: string;
+  groupId: string;
+  mode: PlanSessionMode;
+  openedAt: string;
 }
 
 export interface PlanRunProposal {
@@ -296,6 +307,21 @@ export function formatPlanProblemMessage(error: unknown, fallback: string): Pars
     validationErrors: [],
     retryable: false,
   };
+}
+
+/** Opens a plan session when a request page opens (docs/contract/plan-sessions.md §2). */
+export async function openPlanSession(
+  accessToken: string,
+  groupId: string,
+  mode: PlanSessionMode,
+  config?: PlansApiConfig,
+): Promise<PlanSession> {
+  return apiFetch<PlanSession>(`/v1/groups/${encodeURIComponent(groupId)}/plan-sessions`, {
+    method: 'POST',
+    accessToken,
+    body: { mode },
+    ...config,
+  });
 }
 
 export async function startPlanRun(
