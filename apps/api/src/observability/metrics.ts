@@ -12,10 +12,13 @@ import { modelCostUsd } from '../model/price';
 // Plan sessions by mode (D19, criterion 4) come with A2: it adds `plan_sessions{mode}` here,
 // counted when a session opens and saves, beside plans_saved.
 
-/** D16: a good run returns a draft within 60 s of agent time, so 60 is a bucket boundary. */
-export const PLAN_RUN_BUCKETS_S = [5, 10, 20, 30, 45, 60, 75, 90, 120];
+/** D16: a good run returns a draft within 60 s of agent time. */
+export const SLO_SECONDS = 60;
+/** Plan time for p50/p90, with a boundary at the SLO's 60 s. */
+export const PLAN_RUN_BUCKETS_S = [5, 10, 20, 30, 45, SLO_SECONDS, 75, 90, 120];
 
-export type RunEnd = 'draft' | 'no_draft' | 'failed';
+const RUN_ENDS = ['draft', 'no_draft', 'failed'] as const;
+export type RunEnd = (typeof RUN_ENDS)[number];
 const MODEL_CALL_OUTCOMES = ['ok', 'retry', 'timeout', 'error'] as const;
 export type ModelCallOutcome = (typeof MODEL_CALL_OUTCOMES)[number];
 export type StoppedBy = 'tool-calls' | 'repair-rounds' | 'time';
@@ -37,6 +40,11 @@ function instruments(meter: Meter) {
         'Agent time of a run over both stages (agent_runs.duration_ms), by how it ended.',
       unit: 's',
       advice: { explicitBucketBoundaries: PLAN_RUN_BUCKETS_S },
+    }),
+    // The D16 SLO counts runs here, not in the histogram's buckets: a counter series can start
+    // at 0 (startAtZero), so increase() also counts the first run after a deploy or a wake.
+    planRunsEnded: meter.createCounter('plan_runs_ended', {
+      description: 'Plan runs ended, by how, and whether within the 60 s of agent time of the SLO.',
     }),
     toolCalls: meter.createCounter('agent_tool_calls', {
       description: 'Tool calls the model made, rejected ones included, by structure.',
@@ -89,6 +97,10 @@ export const metrics = {
     const i = m();
     i.plansStarted.add(0);
     i.plansSaved.add(0);
+    for (const outcome of RUN_ENDS) {
+      for (const withinSlo of [true, false])
+        i.planRunsEnded.add(0, { outcome, within_slo: withinSlo });
+    }
     for (const tool of [...AGENT_TOOL_NAMES, 'unknown']) {
       for (const structureOk of [true, false])
         i.toolCalls.add(0, { tool, structure_ok: structureOk });
@@ -112,7 +124,9 @@ export const metrics = {
   },
   /** A run ended at build (with a draft or none) or failed in a stage; agent time over both. */
   planRunEnded(outcome: RunEnd, elapsedMs: number): void {
-    m().planRunDuration.record(elapsedMs / 1000, { outcome });
+    const i = m();
+    i.planRunDuration.record(elapsedMs / 1000, { outcome });
+    i.planRunsEnded.add(1, { outcome, within_slo: elapsedMs <= SLO_SECONDS * 1000 });
   },
   /** `tool` is a known tool's name, or `unknown`. */
   toolCall(tool: string, structureOk: boolean): void {

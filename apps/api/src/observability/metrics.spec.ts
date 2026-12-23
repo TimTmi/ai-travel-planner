@@ -77,6 +77,7 @@ describe('metrics', () => {
     ]);
     expect(Object.keys(await at('weather_unavailable'))).toHaveLength(4);
     expect(await at('plan_runs_started')).toEqual({ '{}': 0 });
+    expect(Object.keys(await at('plan_runs_ended'))).toHaveLength(6);
     expect(await at('model_spend')).toEqual({ '{}': 0 });
     expect(Object.keys(await at('agent_tool_calls'))).toHaveLength(
       2 * (AGENT_TOOL_NAMES.length + 1),
@@ -94,5 +95,28 @@ describe('metrics', () => {
     expect(agentTools({ catalog: fixtureCatalog(), weather }).map((t) => t.name)).toEqual([
       ...AGENT_TOOL_NAMES,
     ]);
+  });
+
+  it('counts each run for the SLO: within 60 s of agent time or not, by how it ended', async () => {
+    telemetry = installTestTelemetry();
+    metrics.startAtZero();
+    metrics.planRunEnded('draft', 60_000); // exactly 60 s: good
+    metrics.planRunEnded('draft', 60_001);
+    metrics.planRunEnded('failed', 2_000); // fast, but no draft: bad
+
+    const ended = Object.fromEntries(
+      (await telemetry.points('plan_runs_ended')).map((p) => [
+        `${String(p.attributes['outcome'])}/${String(p.attributes['within_slo'])}`,
+        p.value,
+      ]),
+    );
+    expect(ended).toEqual({
+      'draft/true': 1,
+      'draft/false': 1,
+      'no_draft/true': 0,
+      'no_draft/false': 0,
+      'failed/true': 1,
+      'failed/false': 0,
+    });
   });
 });
