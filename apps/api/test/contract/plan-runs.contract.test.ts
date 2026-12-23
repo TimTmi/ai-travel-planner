@@ -229,6 +229,121 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
     return { runId, planId: plan['id'] as string };
   }
 
+  /**
+   * Each validator rule Save refuses, on one plan: an agent's draft (§7) or a manual one (§9), so
+   * both modes are checked against the same fixtures. The group starts with BOB (m1) and ALICE (m2).
+   */
+  async function expectEverySaveRuleRefused(planId: string): Promise<void> {
+    // 1) unknown-place
+    await expect(
+      putPlan(planId, {
+        stops: [{ placeId: 'p999', date: '2027-01-01', start: '09:00', end: '11:00', items: {} }],
+      }),
+    ).resolves.toMatchObject({ status: 200 });
+    const unknownPlaceSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    expect((unknownPlaceSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
+      'unknown-place',
+    );
+
+    // 2) unknown-item + missing-ticket
+    await putPlan(planId, {
+      stops: [
+        {
+          placeId: 'p001',
+          date: '2027-01-01',
+          start: '09:00',
+          end: '11:00',
+          items: { m1: ['p001-fake'], m2: ['p001-m1'] },
+        },
+      ],
+    });
+    const itemSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    const itemRules = (itemSave['errors'] as { rule: string }[]).map((e) => e.rule);
+    expect(itemRules).toContain('unknown-item');
+    expect(itemRules).toContain('missing-ticket');
+
+    // 3) closed (p002 closed on Monday 2027-01-04)
+    await putPlan(planId, {
+      stops: [
+        {
+          placeId: 'p002',
+          date: '2027-01-04',
+          start: '09:00',
+          end: '11:00',
+          items: { m1: ['p002-m1'], m2: ['p002-m1'] },
+        },
+      ],
+    });
+    const closedSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    expect((closedSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('closed');
+
+    // 4) travel-time (p001 -> p023 needs ~70 min, gap is only 5 min)
+    await putPlan(planId, {
+      stops: [
+        {
+          placeId: 'p001',
+          date: '2027-01-01',
+          start: '09:00',
+          end: '10:00',
+          items: { m1: ['p001-m1'], m2: ['p001-m1'] },
+        },
+        {
+          placeId: 'p023',
+          date: '2027-01-01',
+          start: '10:05',
+          end: '12:00',
+          items: { m1: ['p023-m1'], m2: ['p023-m1'] },
+        },
+      ],
+    });
+    const travelSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    expect((travelSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
+      'travel-time',
+    );
+
+    // 5) rain (p016 outdoor at 2027-01-01 14:00-15:00 where weather.json has 80% rain)
+    await putPlan(planId, {
+      stops: [
+        {
+          placeId: 'p016',
+          date: '2027-01-01',
+          start: '14:00',
+          end: '15:00',
+          items: { m1: ['p016-m1'], m2: ['p016-m1'] },
+        },
+      ],
+    });
+    const rainSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    expect((rainSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('rain');
+
+    // 6) over-member-cap & over-group-total (Bob cap is 200k; Carol joins later with 50k cap -> lowest cap 50k!)
+    await harness.prisma.groupMember.create({
+      data: { groupId: GROUP, userId: CAROL, capVnd: 50_000n },
+    });
+    await putPlan(planId, {
+      stops: [
+        {
+          placeId: 'p001',
+          date: '2027-01-01',
+          start: '09:00',
+          end: '11:00',
+          items: { m1: ['p001-m1'], m2: ['p001-m1'] },
+        },
+      ],
+    });
+    const capSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
+    expect((capSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
+      'over-member-cap',
+    );
+    for (const entry of capSave['errors'] as Record<string, unknown>[]) {
+      expect(entry).toMatchObject({ rule: ANY_STRING, pointer: ANY_STRING, detail: ANY_STRING });
+    }
+
+    // Plan is STILL DRAFT after all failed Saves.
+    const stored = await harness.prisma.plan.findUniqueOrThrow({ where: { id: planId } });
+    expect(stored.status).toBe('DRAFT');
+  }
+
   describe('section 1: authentication across all 6 endpoints', () => {
     it('returns 401 unauthenticated without Authorization header', async () => {
       const server = harness.app.getHttpServer();
@@ -620,115 +735,7 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
 
     it('rejects every one of the 6 validator rules on Save with 422 plan-validation-failed naming every rule', async () => {
       const { planId } = await createDraftPlan();
-
-      // 1) unknown-place
-      await expect(
-        putPlan(planId, {
-          stops: [{ placeId: 'p999', date: '2027-01-01', start: '09:00', end: '11:00', items: {} }],
-        }),
-      ).resolves.toMatchObject({ status: 200 });
-      const unknownPlaceSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      expect((unknownPlaceSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
-        'unknown-place',
-      );
-
-      // 2) unknown-item + missing-ticket
-      await putPlan(planId, {
-        stops: [
-          {
-            placeId: 'p001',
-            date: '2027-01-01',
-            start: '09:00',
-            end: '11:00',
-            items: { m1: ['p001-fake'], m2: ['p001-m1'] },
-          },
-        ],
-      });
-      const itemSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      const itemRules = (itemSave['errors'] as { rule: string }[]).map((e) => e.rule);
-      expect(itemRules).toContain('unknown-item');
-      expect(itemRules).toContain('missing-ticket');
-
-      // 3) closed (p002 closed on Monday 2027-01-04)
-      await putPlan(planId, {
-        stops: [
-          {
-            placeId: 'p002',
-            date: '2027-01-04',
-            start: '09:00',
-            end: '11:00',
-            items: { m1: ['p002-m1'], m2: ['p002-m1'] },
-          },
-        ],
-      });
-      const closedSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      expect((closedSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('closed');
-
-      // 4) travel-time (p001 -> p023 needs ~70 min, gap is only 5 min)
-      await putPlan(planId, {
-        stops: [
-          {
-            placeId: 'p001',
-            date: '2027-01-01',
-            start: '09:00',
-            end: '10:00',
-            items: { m1: ['p001-m1'], m2: ['p001-m1'] },
-          },
-          {
-            placeId: 'p023',
-            date: '2027-01-01',
-            start: '10:05',
-            end: '12:00',
-            items: { m1: ['p023-m1'], m2: ['p023-m1'] },
-          },
-        ],
-      });
-      const travelSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      expect((travelSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
-        'travel-time',
-      );
-
-      // 5) rain (p016 outdoor at 2027-01-01 14:00-15:00 where weather.json has 80% rain)
-      await putPlan(planId, {
-        stops: [
-          {
-            placeId: 'p016',
-            date: '2027-01-01',
-            start: '14:00',
-            end: '15:00',
-            items: { m1: ['p016-m1'], m2: ['p016-m1'] },
-          },
-        ],
-      });
-      const rainSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      expect((rainSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('rain');
-
-      // 6) over-member-cap & over-group-total (Bob cap is 200k; Carol joins later with 50k cap -> lowest cap 50k!)
-      await harness.prisma.groupMember.create({
-        data: { groupId: GROUP, userId: CAROL, capVnd: 50_000n },
-      });
-      await putPlan(planId, {
-        stops: [
-          {
-            placeId: 'p001',
-            date: '2027-01-01',
-            start: '09:00',
-            end: '11:00',
-            items: { m1: ['p001-m1'], m2: ['p001-m1'] },
-          },
-        ],
-      });
-      const capSave = expectProblem(await savePlan(planId), 'plan-validation-failed');
-      expect((capSave['errors'] as { rule: string }[]).map((e) => e.rule)).toContain(
-        'over-member-cap',
-      );
-      for (const entry of capSave['errors'] as Record<string, unknown>[]) {
-        expect(entry).toMatchObject({ rule: ANY_STRING, pointer: ANY_STRING, detail: ANY_STRING });
-      }
-
-      // Plan is STILL DRAFT after all failed Saves.
-      const stored = await harness.prisma.plan.findUniqueOrThrow({ where: { id: planId } });
-      expect(stored.status).toBe('DRAFT');
+      await expectEverySaveRuleRefused(planId);
     });
 
     it('saves a valid hand-edited plan, makes it visible to other members, is idempotent on repeat Save, and rejects PUT after Save', async () => {
@@ -1050,6 +1057,153 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
         perMemberVnd: { m2: 60_000, m3: 60_000 },
         totalVnd: 120_000,
       });
+    });
+  });
+
+  describe('section 9: POST /v1/groups/{groupId}/plans (manual mode)', () => {
+    const TRIP = {
+      dates: ['2027-01-01'],
+      dayStart: '08:00',
+      dayEnd: '21:00',
+      start: { placeId: 'p001' },
+    };
+
+    async function openSession(mode: string, token = aliceToken): Promise<string> {
+      const res = await request(harness.app.getHttpServer())
+        .post(`/v1/groups/${GROUP}/plan-sessions`)
+        .set('Authorization', bearer(token))
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ mode }));
+      expect(res.status).toBe(201);
+      return bodyOf(res)['id'] as string;
+    }
+
+    function createManual(body: unknown, token: string | null = aliceToken, groupId = GROUP) {
+      const req = request(harness.app.getHttpServer())
+        .post(`/v1/groups/${groupId}/plans`)
+        .set('Content-Type', 'application/json');
+      if (token) req.set('Authorization', bearer(token));
+      return req.send(typeof body === 'string' ? body : JSON.stringify(body));
+    }
+
+    async function createManualPlan(): Promise<{ planId: string; sessionId: string }> {
+      const sessionId = await openSession('manual');
+      const res = await createManual({ ...TRIP, sessionId });
+      expect(res.status).toBe(201);
+      return { planId: bodyOf(res)['id'] as string, sessionId };
+    }
+
+    it('answers 401 → 404 → invalid-json → validation, and needs an open manual session of the caller', async () => {
+      const sessionId = await openSession('manual');
+      expectProblem(await createManual({ ...TRIP, sessionId }, null), 'unauthenticated');
+      // CAROL is not a member: 404 before the body is read.
+      expectProblem(await createManual('{not json', carolToken), 'not-found');
+      expectProblem(
+        await createManual({ ...TRIP, sessionId }, aliceToken, MISSING_UUID),
+        'not-found',
+      );
+      expectProblem(await createManual('{not json'), 'invalid-json');
+      expectProblem(await createManual({ ...TRIP, dates: [], sessionId }), 'validation');
+
+      const agentSession = await openSession('agent');
+      const bobsSession = await openSession('manual', bobToken);
+      for (const bad of [undefined, MISSING_UUID, agentSession, bobsSession]) {
+        const body = expectProblem(await createManual({ ...TRIP, sessionId: bad }), 'validation');
+        expect((body['errors'] as { pointer: string }[]).map((e) => e.pointer)).toEqual([
+          '/sessionId',
+        ]);
+      }
+      expect(await harness.prisma.plan.count()).toBe(0);
+    });
+
+    it('creates an empty DRAFT with no run, the group members as labels, and the trip; private until Save', async () => {
+      const sessionId = await openSession('manual');
+      const res = await createManual({ ...TRIP, sessionId });
+      expect(res.status).toBe(201);
+      const plan = bodyOf(res);
+      expect(plan).toMatchObject({
+        groupId: GROUP,
+        runId: null,
+        createdBy: ALICE,
+        status: 'DRAFT',
+        needsReview: false,
+        highestMemberSpendVnd: 0,
+        memberMap: [
+          { label: 'm1', userId: BOB },
+          { label: 'm2', userId: ALICE },
+        ],
+        schedule: { stops: [] },
+        cost: { perMemberVnd: {}, totalVnd: 0 },
+        violations: [],
+        warning: null,
+      });
+
+      const stored = await harness.prisma.plan.findUniqueOrThrow({
+        where: { id: plan['id'] as string },
+      });
+      expect(stored).toMatchObject({ runId: null, sessionId, request: TRIP });
+      expect(await harness.prisma.agentRun.count()).toBe(0);
+
+      // §2: nothing reaches BOB before Save.
+      expectProblem(
+        await request(harness.app.getHttpServer())
+          .get(`/v1/plans/${plan['id'] as string}`)
+          .set('Authorization', bearer(bobToken)),
+        'not-found',
+      );
+    });
+
+    it('refuses Save on every validator rule the agent path is refused on, with the same fixtures', async () => {
+      const { planId } = await createManualPlan();
+      await expectEverySaveRuleRefused(planId);
+    });
+
+    it("checks travel time from the manual trip's start, then saves and closes the manual session", async () => {
+      const { planId, sessionId } = await createManualPlan();
+      // From p001 at 08:00 to p023 needs about 70 minutes: 08:05 is too soon.
+      const checked = await putPlan(planId, {
+        stops: [
+          {
+            placeId: 'p023',
+            date: '2027-01-01',
+            start: '08:05',
+            end: '10:00',
+            items: { m1: ['p023-m1'], m2: ['p023-m1'] },
+          },
+        ],
+      });
+      const refused = expectProblem(await savePlan(planId), 'plan-validation-failed');
+      expect((refused['errors'] as { rule: string }[]).map((e) => e.rule)).toContain('travel-time');
+      // The "Check" (PUT) and the refused Save are both checks that refused (plan-sessions.md §3).
+      const checkedCount = (bodyOf(checked)['violations'] as unknown[]).length;
+      expect(checkedCount).toBeGreaterThan(0);
+
+      const valid = {
+        stops: [
+          {
+            placeId: 'p001',
+            date: '2027-01-01',
+            start: '09:00',
+            end: '11:00',
+            items: { m1: ['p001-m1'], m2: ['p001-m1'] },
+          },
+        ],
+      };
+      const edited = await putPlan(planId, valid);
+      expect(edited.status).toBe(200);
+      expect(bodyOf(edited)['violations']).toEqual([]);
+      const saved = await savePlan(planId);
+      expect(saved.status).toBe(200);
+      expect(bodyOf(saved)['status']).toBe('SAVED');
+
+      const session = await harness.prisma.planSession.findUniqueOrThrow({
+        where: { id: sessionId },
+      });
+      expect(session.savedAt).not.toBeNull();
+      expect(session.editsBeforeSave).toBe(0);
+      expect(session.violationsBlocked).toBe(
+        checkedCount + (refused['errors'] as unknown[]).length,
+      );
     });
   });
 });

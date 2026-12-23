@@ -56,6 +56,13 @@ export interface StartPlanRunInput {
   start: StartPoint;
 }
 
+/** The trip a plan is checked against: its run's request, or a manual plan's own (§9). */
+type PlanTrip = Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd' | 'start'>;
+
+function tripOf(row: { request: unknown; run: { request: unknown } | null }): PlanTrip | null {
+  return ((row.run?.request ?? row.request) as PlanTrip | null) ?? null;
+}
+
 export interface PlanRunProposalResponse {
   runId: string;
   groupId: string;
@@ -146,7 +153,7 @@ function readBuildWarning(raw: unknown): AgentWarning | null {
   return build ?? null;
 }
 
-function collectWeatherDates(runRequest: PlanRequest | null, schedule: Schedule): string[] {
+function collectWeatherDates(runRequest: PlanTrip | null, schedule: Schedule): string[] {
   const dates = new Set<string>(runRequest ? weatherDates(runRequest) : []);
   for (const stop of schedule.stops) {
     dates.add(stop.date);
@@ -781,7 +788,7 @@ export class PlanRunsService {
     createdAt: Date;
     sessionId: string | null;
     memberMap: MemberMapEntry[];
-    runRequest: PlanRequest | null;
+    runRequest: PlanTrip | null;
     warning: AgentWarning | null;
     groupTotalVnd: number;
     currentCapsVnd: (number | null)[];
@@ -832,7 +839,7 @@ export class PlanRunsService {
         plan.group.members.map((m) => m.userId),
         scheduleLabels(plan.schedule),
       ),
-      runRequest: (plan.run?.request as unknown as PlanRequest | null) ?? null,
+      runRequest: tripOf(plan),
       warning: readBuildWarning(plan.run?.warning),
       groupTotalVnd: Number(plan.group.totalVnd),
       currentCapsVnd: plan.group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd))),
@@ -1024,6 +1031,52 @@ export class PlanRunsService {
     };
   }
 
+  /** plan-runs.md §9: an empty manual DRAFT, no run, the group's members now, the caller's trip. */
+  async createManualPlan(
+    groupId: string,
+    callerId: string,
+    body: Record<string, unknown>,
+  ): Promise<PlanDetailResponse> {
+    const input = validateStartPlanRunBody(body, this.catalog);
+    const sessionId = await this.sessions.requireOpen(
+      body['sessionId'],
+      callerId,
+      groupId,
+      'manual',
+    );
+    const trip: PlanTrip = {
+      dates: input.dates,
+      dayStart: input.dayStart,
+      dayEnd: input.dayEnd,
+      start: input.start,
+    };
+
+    const group = await this.prisma.group.findUniqueOrThrow({
+      where: { id: groupId },
+      select: { totalVnd: true, members: { select: { userId: true, capVnd: true } } },
+    });
+    const memberMap = reconcileMemberMap(
+      [],
+      group.members.map((m) => m.userId),
+      [],
+    );
+    const created = await this.prisma.plan.create({
+      data: {
+        groupId,
+        status: 'DRAFT',
+        highestMemberSpendVnd: 0n,
+        createdBy: callerId,
+        schedule: json({ stops: [] }),
+        memberMap: json(memberMap),
+        request: json(trip),
+        sessionId,
+      },
+    });
+
+    logger.info('plan.manual_created', { planId: created.id.toLowerCase(), groupId, sessionId });
+    return this.serializeReadPlan({ ...created, run: null }, group);
+  }
+
   async listGroupPlans(groupId: string, callerId: string): Promise<PlanDetailResponse[]> {
     const isMember = await this.verifyGroupMembership(groupId, callerId);
     if (!isMember) {
@@ -1098,6 +1151,7 @@ export class PlanRunsService {
       schedule: unknown;
       createdAt: Date;
       memberMap: unknown;
+      request: unknown;
       run: { request: unknown; warning: unknown } | null;
     },
     group: { totalVnd: bigint; members: { userId: string; capVnd: bigint | null }[] },
@@ -1109,7 +1163,7 @@ export class PlanRunsService {
       group.members.map((m) => m.userId),
       scheduleLabels(row.schedule),
     );
-    const runRequest = (row.run?.request as PlanRequest | null) ?? null;
+    const runRequest = tripOf(row);
     const labels = memberMap.map((m) => m.label);
     const parsed = parseSchedule(row.schedule);
     const scheduleJson: ScheduleJson = parsed.ok ? toScheduleJson(parsed.schedule) : { stops: [] };
