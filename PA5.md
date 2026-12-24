@@ -94,4 +94,4 @@ Screenshots: [ratio](docs/observability/slo-ratio.png), [bad runs](docs/observab
 
 ## Walkthrough recording
 
-TODO(Khoa): Google Drive folder link (anyone with the link can view). The video is uploaded into it after the tag.
+https://drive.google.com/drive/folders/1Rca8a-i5rHGliQ3m5RRsup40rOoMzdfc?usp=sharing
