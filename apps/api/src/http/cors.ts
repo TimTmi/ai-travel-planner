@@ -35,7 +35,8 @@ export function createCorsOptions(raw: string | undefined): CorsOptions {
   return {
     origin: allowed.length > 0 ? allowed : false,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type'],
+    // If-Match: an edit of a saved plan sends the version it read (plan-runs.md §6).
+    allowedHeaders: ['Authorization', 'Content-Type', 'If-Match'],
     credentials: false,
   };
 }

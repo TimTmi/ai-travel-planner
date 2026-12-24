@@ -4,7 +4,7 @@ import {
   confirmPlanRun,
   createManualPlan,
   defaultWeekendDates,
-  editDraftPlan,
+  editPlan,
   formatPlanProblemMessage,
   formatViolationRuleVi,
   getPlanDetail,
@@ -141,6 +141,42 @@ describe('plans-api pure helpers', () => {
       validationErrors: [],
       retryable: false,
     });
+
+    // D17: another member's edit was stored first; the banner names who and when.
+    const conflictErr = new ApiProblemError({
+      type: 'https://ai-travel-planner.example/problems/version-mismatch',
+      title: 'Plan changed since read',
+      status: 412,
+      detail: 'The plan is at version 4; reload it and apply the change again.',
+      currentVersion: 4,
+      updatedByLabel: 'Lan',
+      updatedAt: '2026-12-24T07:02:11.000Z',
+    });
+    expect(formatPlanProblemMessage(conflictErr, 'Lỗi')).toEqual({
+      message: 'Lan đã thay đổi lịch trình này trước bạn. Thay đổi của bạn chưa được lưu.',
+      validationErrors: [],
+      retryable: false,
+      conflict: { currentVersion: 4, updatedByLabel: 'Lan', updatedAt: '2026-12-24T07:02:11.000Z' },
+    });
+  });
+});
+
+describe('editPlan', () => {
+  it('sends the version it read as a strong If-Match (plan-runs.md §6)', async () => {
+    let sent: Record<string, string> = {};
+    const mockFetch: typeof fetch = async (_input, init) => {
+      sent = (init?.headers ?? {}) as Record<string, string>;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    await editPlan('tok-1', PLAN_ID, { stops: [] }, 7, {
+      baseUrl: 'https://api.example.test',
+      fetchImpl: mockFetch,
+    });
+    expect(sent).toMatchObject({
+      Authorization: 'Bearer tok-1',
+      'Content-Type': 'application/json',
+      'If-Match': '"7"',
+    });
   });
 });
 
@@ -192,7 +228,7 @@ describe('plans-api HTTP wrappers', () => {
       cfg,
     );
     await confirmPlanRun('tok-1', RUN_ID, ['p001'], ['p002'], cfg);
-    await editDraftPlan('tok-1', PLAN_ID, { stops: [] }, cfg);
+    await editPlan('tok-1', PLAN_ID, { stops: [] }, 3, cfg);
     await savePlanApi('tok-1', PLAN_ID, cfg);
     await listGroupPlans('tok-1', GROUP_ID, cfg);
     await getPlanDetail('tok-1', PLAN_ID, cfg);

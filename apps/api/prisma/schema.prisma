@@ -70,7 +70,8 @@ model User {
   createdAt                DateTime          @default(now()) @map("created_at")
   members                  GroupMember[]
   groupsCreated            Group[]
-  plansCreated             Plan[]
+  plansCreated             Plan[]            @relation("PlanCreator")
+  plansUpdated             Plan[]            @relation("PlanUpdater")
   runs                     AgentRun[]
   planSessions             PlanSession[]
   wantToGo                 WantToGo[]
@@ -142,8 +143,17 @@ model Plan {
   sessionId             String?    @map("session_id") @db.Uuid
   createdAt             DateTime   @default(now()) @map("created_at")
 
+  /// Editing together (D17, plan-runs.md §3): 1 at creation, +1 on every write that answers 200;
+  /// PUT's If-Match is checked against it, and the write matches it so a stale edit is never stored.
+  version   Int      @default(1)
+  /// Whose write made this version, and when. Set explicitly (not @updatedAt): a cap change's
+  /// needsReview flag is not a new version.
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at")
+
   group   Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  creator User?        @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  creator User?        @relation("PlanCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater User?        @relation("PlanUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
   run     AgentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
   session PlanSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
