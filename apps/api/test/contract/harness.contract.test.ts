@@ -104,6 +104,21 @@ describe('API CORS', () => {
         .map((h) => h.trim()),
     ).toEqual(expect.arrayContaining(['authorization', 'content-type', 'if-match']));
 
+    // A stop report is a POST with If-Match (reports.md §3).
+    const reportPreflight = await request(harness.app.getHttpServer())
+      .options('/v1/plans/c4e8a1f0-3b7d-4a29-8f6e-5d1c9b2a7e40/stops/0/reports')
+      .set('Origin', 'https://web.example')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'authorization,content-type,if-match');
+    expect(reportPreflight.status).toBe(204);
+    expect(String(reportPreflight.headers['access-control-allow-methods'])).toContain('POST');
+    expect(
+      String(reportPreflight.headers['access-control-allow-headers'])
+        .toLowerCase()
+        .split(',')
+        .map((h) => h.trim()),
+    ).toEqual(expect.arrayContaining(['authorization', 'content-type', 'if-match']));
+
     const blocked = await request(harness.app.getHttpServer())
       .get('/health')
       .set('Origin', 'https://evil.example');

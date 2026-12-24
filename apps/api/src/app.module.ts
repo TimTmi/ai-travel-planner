@@ -26,6 +26,8 @@ import { ProblemDetailsFilter } from './problems/problem-details.filter';
 import { ProfileController } from './profile/profile.controller';
 import { ProfileService } from './profile/profile.service';
 import { TelemetryShutdown } from './observability/telemetry';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
 import { RunLogService } from './run-log/run-log.service';
 import { liveWeatherProvider } from './weather/weather.providers';
 import { YourPlacesController } from './your-places/your-places.controller';
@@ -44,6 +46,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     PostsController,
     YourPlacesController,
     CompanionsController,
+    ReportsController,
   ],
   providers: [
     PrismaService,
@@ -64,6 +67,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     YourPlacesService,
     CompanionMatcherService,
     CompanionsService,
+    ReportsService,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
   ],
 })
