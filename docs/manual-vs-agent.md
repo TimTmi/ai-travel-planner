@@ -8,11 +8,9 @@ The ten requests `mv01`–`mv10` are **our own**, not taken from the dev set. Th
 
 ### Group and members
 
-Each request uses its own group with the marking accounts `member1`–`member4` (`m1`–`m4` below). A group's total is fixed when the group is created, so:
+Each request uses its own group with the marking accounts `member1`–`member4` (`m1`–`m4` below), because a group's total is fixed when the group is created. The first member listed for a request is the group's creator; a cap of "no cap" is left unset.
 
-1. The first member listed for the request creates the group with its **group total**.
-2. The other members of the request join it with the invite link.
-3. Each member sets **their own** cap on the group page (`PUT …/spending-cap`), or leaves it unset ("no cap").
+The groups and profiles are written by a seed script, [`apps/api/src/seed/mv-groups.ts`](../apps/api/src/seed/mv-groups.ts), with the same table as below and fixed group ids. It only creates or updates these rows, so if the deployment's database loses them it can be run again before the next run. Its tests check that every cap is at most its group's total and that every interest is an allowed tag.
 
 Interests come from each member's profile, not from the request. The four profiles are set once and never changed, and the requests vary their interests by choosing which members are in the group:
 
