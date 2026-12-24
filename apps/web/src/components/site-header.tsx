@@ -3,6 +3,7 @@
 import {
   Bookmark,
   Compass,
+  Flag,
   HeartHandshake,
   LogIn,
   LogOut,
@@ -27,6 +28,7 @@ const BASE_NAV_LINKS = [
   { href: '/posts', label: 'Cộng đồng', icon: MessageSquareHeart },
   { href: '/companions', label: 'Đồng hành', icon: HeartHandshake },
   { href: '/groups', label: 'Nhóm', icon: Users },
+  { href: '/reports', label: 'Báo lỗi', icon: Flag },
   { href: '/profile', label: 'Hồ sơ', icon: SlidersHorizontal },
 ] as const;
 

@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
+  Flag,
   Home,
   Lock,
   Plus,
@@ -18,6 +19,7 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  ScrollText,
   SlidersHorizontal,
   Trash2,
   Trees,
@@ -28,6 +30,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../../components/auth-provider';
+import { ReportStopButton } from '../../../components/report-stop-button';
 import { BudgetBar } from '../../../components/ui/budget-bar';
 import { CategoryBadge, getMenuKindVisual } from '../../../components/ui/category-visuals';
 import { EmptyState } from '../../../components/ui/empty-state';
@@ -543,6 +546,28 @@ export default function PlanDetailPage() {
               </>
             )}
           </p>
+          {(plan.runId || isSaved) && (
+            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+              {plan.runId && (
+                <Link
+                  href={`/runs/${plan.runId}`}
+                  className="inline-flex items-center gap-1 text-[#0D6E5B] hover:underline"
+                >
+                  <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Nhật ký lượt AI</span>
+                </Link>
+              )}
+              {isSaved && (
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1 text-[#0D6E5B] hover:underline"
+                >
+                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Báo lỗi của nhóm</span>
+                </Link>
+              )}
+            </p>
+          )}
         </div>
 
         {isSaved && (
@@ -961,6 +986,21 @@ export default function PlanDetailPage() {
                         </div>
                       )}
                     </div>
+
+                    {/* Report a problem (reports.md §3): only on the stored stops of a saved plan,
+                        so the index sent is the one the group sees. */}
+                    {isSaved && !dirty && conflict === null && (
+                      <div className="mt-3">
+                        <ReportStopButton
+                          key={`${plan.version}-${stopIdx}`}
+                          accessToken={accessToken}
+                          planId={plan.id}
+                          stopIndex={stopIdx}
+                          version={plan.version}
+                          placeLabel={summary?.name ?? stop.placeId}
+                        />
+                      </div>
+                    )}
 
                     {/* Editable Date/Time fields in DRAFT mode */}
                     {canEdit ? (
