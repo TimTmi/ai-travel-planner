@@ -74,7 +74,7 @@ export interface ToolCallRecord {
 
 /**
  * One model call, as the run log keeps it: numbers and labels only, never a prompt or a reply. A
- * call cut at MODEL_CALL_MS and sent again is two records, the first with outcome `retry`.
+ * call cut after MODEL_SILENCE_MS of silence and sent again is two records, the first `retry`.
  */
 export interface ModelCallRecord {
   stage: 'propose' | 'build';
@@ -82,7 +82,9 @@ export interface ModelCallRecord {
   round: number;
   /** How long this one call took, cut calls included. */
   ms: number;
-  /** As on the call's span: `retry` (cut at MODEL_CALL_MS), `timeout` (the run's deadline), `error`. */
+  /** When the first part of its streamed reply arrived; absent when nothing did. */
+  firstDataMs?: number;
+  /** As on the call's span: `retry` (silent for MODEL_SILENCE_MS), `timeout` (the deadline), `error`. */
   outcome: ModelCallOutcome;
   /** Only for a call that answered. */
   inputTokens?: number;

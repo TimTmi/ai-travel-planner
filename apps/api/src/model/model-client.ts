@@ -52,9 +52,10 @@ export interface ModelClient {
   readonly modelId: string;
   /**
    * One chat completion. Rejects with a ModelError: `aborted` as soon as `signal` fires, even in
-   * the middle of the call, which is how the agent's 90 s limit cuts a call in flight.
+   * the middle of the call, which is how the agent's 90 s limit cuts a call in flight. `onData`,
+   * when given, is called each time part of the reply arrives (agent-loop.ts cuts a silent call).
    */
-  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
+  complete(request: ModelRequest, signal: AbortSignal, onData?: () => void): Promise<ModelReply>;
 }
 
 export const MODEL_CLIENT = Symbol('ModelClient');

@@ -217,7 +217,8 @@ interface RunLine {
   blocked: Blocked[];
   /**
    * Every model call of the run, both stages, in order: how long each took, its repair round,
-   * and whether it was cut at 30 s and sent again (AgentTrace.modelCalls).
+   * when its reply began to arrive, and whether it was cut for silence and sent again
+   * (AgentTrace.modelCalls).
    */
   modelCalls: ModelCallRecord[];
   failure: {

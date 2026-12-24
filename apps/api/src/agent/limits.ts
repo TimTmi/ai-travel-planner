@@ -13,9 +13,13 @@ export const LIMITS = { toolCalls: 12, repairRounds: 2, timeMs: 90_000 } as cons
 export const STOP_AT_MS = LIMITS.timeMs - 2_000;
 
 /**
- * How long one model call may go unanswered before it is cut and the same request sent again,
- * within the run's time. Not a limit of the brief: in CI a call stalled for 20 to 65 s, past what
- * its tokens explain, while the longest call measured took 16.5 s for 2,310 tokens (AI-LOG, PA#4
- * A1). The time lost is the run's, and a cut call reports no tokens.
+ * How long a model call may send nothing, from when it is made or from the last part of its
+ * streamed reply, before it is cut and the same request sent again, within the run's time. Not a
+ * limit of the brief. Until PA#5 a call was cut 30 s after it was made, whatever it was doing: in
+ * the diagnostic run on PR #97's requests, o12's repair call was cut at 30 s twice and the run
+ * ran out of time, while calls that answered took up to 19.7 s, so a shorter cut of the whole call
+ * would cut answers still being written (AI-LOG, PA#5 agent speed). A streamed reply sends its
+ * first part within about 2 s and the next within a fraction of a second. The time lost is the
+ * run's, and a cut call reports no tokens.
  */
-export const MODEL_CALL_MS = 30_000;
+export const MODEL_SILENCE_MS = 10_000;
