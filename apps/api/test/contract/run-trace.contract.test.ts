@@ -157,4 +157,53 @@ describe('One trace per plan run (PA#5 D15)', () => {
     expect(sent).not.toContain(ALICE);
     expect(sent).not.toContain(DISPLAY_NAME);
   });
+
+  it('logs an edit of a saved plan and a version conflict without a user id or name (D17)', async () => {
+    const start = await post(`/v1/groups/${GROUP}/plan-runs`, {
+      dates: ['2027-01-01'],
+      dayStart: '08:00',
+      dayEnd: '21:00',
+      start: { placeId: 'p001' },
+    });
+    const runId = (start.body as { runId: string }).runId;
+    const confirm = await post(`/v1/plan-runs/${runId}/confirm`, { pins: ['p001'], removals: [] });
+    const planId = (confirm.body as { plan: { id: string } }).plan.id;
+    const put = (ifMatch: string) =>
+      request(harness.app.getHttpServer())
+        .put(`/v1/plans/${planId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Content-Type', 'application/json')
+        .set('If-Match', ifMatch)
+        .send(JSON.stringify({ stops: [VALID_STOP] }));
+    expect((await put('"1"')).status).toBe(200);
+    const saved = await post(`/v1/plans/${planId}/save`);
+    expect(saved.status).toBe(200);
+    expect(saved.headers['etag']).toBe('"3"');
+    telemetry.reset();
+
+    expect((await put('"3"')).status).toBe(200);
+    expect((await put('"3"')).status).toBe(412);
+
+    const lines = telemetry.logs
+      .getFinishedLogRecords()
+      .map((r) => JSON.parse(String(r.body)) as Record<string, unknown>);
+    expect(lines).toContainEqual(
+      expect.objectContaining({ event: 'plan.edited', planId, version: 4, status: 'SAVED' }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        event: 'plan.edit_conflict',
+        planId,
+        currentVersion: 4,
+      }),
+    );
+    const sent = [
+      ...telemetry.spans.getFinishedSpans().map((s) => `${s.name} ${JSON.stringify(s.attributes)}`),
+      ...telemetry.logs
+        .getFinishedLogRecords()
+        .map((r) => `${String(r.body)} ${JSON.stringify(r.attributes)}`),
+    ].join('\n');
+    expect(sent).not.toContain(ALICE);
+    expect(sent).not.toContain(DISPLAY_NAME);
+  });
 });
