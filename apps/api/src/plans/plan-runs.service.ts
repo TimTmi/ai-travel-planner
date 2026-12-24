@@ -35,6 +35,8 @@ import { ModelError } from '../model/model-client';
 import { errorFields, logger } from '../observability/logger';
 import { metrics } from '../observability/metrics';
 import { inRunStage, problemRule, usageFields, validatePlanSpan } from '../observability/run-trace';
+import { reconcileMemberMap, scheduleLabels } from './member-map';
+import { PlanSessionsService } from './plan-sessions.service';
 import { PrismaService } from '../prisma.service';
 import { ProblemException, type ProblemErrorItem } from '../problems/problem.exception';
 import type { StageWarnings } from '../run-log/run-log-rows';
@@ -52,6 +54,13 @@ export interface StartPlanRunInput {
   dayStart: string;
   dayEnd: string;
   start: StartPoint;
+}
+
+/** The trip a plan is checked against: its run's request, or a manual plan's own (§9). */
+type PlanTrip = Pick<PlanRequest, 'dates' | 'dayStart' | 'dayEnd' | 'start'>;
+
+function tripOf(row: { request: unknown; run: { request: unknown } | null }): PlanTrip | null {
+  return ((row.run?.request ?? row.request) as PlanTrip | null) ?? null;
 }
 
 export interface PlanRunProposalResponse {
@@ -144,7 +153,7 @@ function readBuildWarning(raw: unknown): AgentWarning | null {
   return build ?? null;
 }
 
-function collectWeatherDates(runRequest: PlanRequest | null, schedule: Schedule): string[] {
+function collectWeatherDates(runRequest: PlanTrip | null, schedule: Schedule): string[] {
   const dates = new Set<string>(runRequest ? weatherDates(runRequest) : []);
   for (const stop of schedule.stops) {
     dates.add(stop.date);
@@ -449,6 +458,7 @@ export class PlanRunsService {
     @Inject(AGENT_SERVICE) private readonly agent: AgentService,
     @Inject(PLACE_CATALOG) private readonly catalog: PlaceCatalog,
     @Inject(WEATHER_SOURCE) private readonly weather: WeatherSource,
+    private readonly sessions: PlanSessionsService,
   ) {}
 
   async verifyGroupMembership(groupId: string, callerId: string): Promise<boolean> {
@@ -466,6 +476,10 @@ export class PlanRunsService {
     body: Record<string, unknown>,
   ): Promise<PlanRunProposalResponse> {
     const input = validateStartPlanRunBody(body, this.catalog);
+    const sessionId =
+      body['sessionId'] === undefined
+        ? null
+        : await this.sessions.requireOpen(body['sessionId'], callerId, groupId, 'agent');
 
     const group = await this.prisma.group.findUniqueOrThrow({
       where: { id: groupId },
@@ -505,6 +519,7 @@ export class PlanRunsService {
       createdBy: callerId,
       request,
       memberMap,
+      sessionId,
     });
 
     return inRunStage({ runId, groupId }, 'propose', () =>
@@ -651,6 +666,7 @@ export class PlanRunsService {
           durationMs: true,
           inputTokens: true,
           outputTokens: true,
+          sessionId: true,
         },
       });
 
@@ -698,6 +714,8 @@ export class PlanRunsService {
             createdBy: callerId,
             schedule: json(scheduleJson),
             runId: run.id,
+            memberMap: json(memberMap),
+            sessionId: run.sessionId,
           },
         });
       });
@@ -768,8 +786,9 @@ export class PlanRunsService {
     highestMemberSpendVnd: bigint;
     schedule: unknown;
     createdAt: Date;
+    sessionId: string | null;
     memberMap: MemberMapEntry[];
-    runRequest: PlanRequest | null;
+    runRequest: PlanTrip | null;
     warning: AgentWarning | null;
     groupTotalVnd: number;
     currentCapsVnd: (number | null)[];
@@ -781,7 +800,7 @@ export class PlanRunsService {
     const plan = await this.prisma.plan.findUnique({
       where: { id: planId },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
         group: {
           select: {
             totalVnd: true,
@@ -814,8 +833,13 @@ export class PlanRunsService {
       highestMemberSpendVnd: plan.highestMemberSpendVnd,
       schedule: plan.schedule,
       createdAt: plan.createdAt,
-      memberMap: parseMemberMap(plan.run?.memberMap),
-      runRequest: (plan.run?.request as unknown as PlanRequest | null) ?? null,
+      sessionId: plan.sessionId?.toLowerCase() ?? null,
+      memberMap: reconcileMemberMap(
+        parseMemberMap(plan.memberMap),
+        plan.group.members.map((m) => m.userId),
+        scheduleLabels(plan.schedule),
+      ),
+      runRequest: tripOf(plan),
       warning: readBuildWarning(plan.run?.warning),
       groupTotalVnd: Number(plan.group.totalVnd),
       currentCapsVnd: plan.group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd))),
@@ -851,8 +875,21 @@ export class PlanRunsService {
       data: {
         schedule: json(scheduleJson),
         highestMemberSpendVnd: BigInt(highest),
+        memberMap: json(plan.memberMap),
       },
     });
+
+    if (plan.sessionId) {
+      // plan-sessions.md §3: an edit is a PUT that changes an agent-built draft's schedule.
+      const before = parseSchedule(plan.schedule);
+      const changed =
+        !before.ok ||
+        JSON.stringify(toScheduleJson(before.schedule)) !== JSON.stringify(scheduleJson);
+      await this.sessions.countCheck(plan.sessionId, {
+        edit: plan.runId !== null && changed,
+        violations: violations.length,
+      });
+    }
 
     return {
       id: updated.id.toLowerCase(),
@@ -913,6 +950,9 @@ export class PlanRunsService {
         pointer: '/stops',
         detail,
       }));
+      if (plan.sessionId) {
+        await this.sessions.countCheck(plan.sessionId, { edit: false, violations: errors.length });
+      }
       throw new ProblemException(
         'plan-validation-failed',
         `Plan failed ${errors.length} validation ${errors.length === 1 ? 'rule' : 'rules'}`,
@@ -940,6 +980,12 @@ export class PlanRunsService {
     if (violations.length > 0) {
       metrics.violationsBlocked('save', violations.map(problemRule));
       logger.info('plan.save_refused', { planId: plan.id, violations: violations.length });
+      if (plan.sessionId) {
+        await this.sessions.countCheck(plan.sessionId, {
+          edit: false,
+          violations: violations.length,
+        });
+      }
       throw new ProblemException(
         'plan-validation-failed',
         `Plan failed ${violations.length} validation ${violations.length === 1 ? 'rule' : 'rules'}`,
@@ -951,19 +997,23 @@ export class PlanRunsService {
     const highest = highestMemberSpend(cost);
     const scheduleJson = toScheduleJson(parsed.schedule);
 
-    const saved = await this.prisma.$transaction(async (tx) =>
-      tx.plan.update({
+    const { saved, closed } = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.plan.update({
         where: { id: plan.id },
         data: {
           status: 'SAVED',
           highestMemberSpendVnd: BigInt(highest),
           needsReview: false,
+          memberMap: json(plan.memberMap),
         },
-      }),
-    );
+      });
+      const closed = plan.sessionId ? await this.sessions.close(tx, plan.sessionId) : null;
+      return { saved, closed };
+    });
 
     metrics.planSaved();
     logger.info('plan.saved', { planId: plan.id, stops: parsed.schedule.stops.length });
+    if (closed) this.sessions.logSaved(closed, plan.id, plan.runId);
     return {
       id: saved.id.toLowerCase(),
       groupId: saved.groupId.toLowerCase(),
@@ -981,6 +1031,52 @@ export class PlanRunsService {
     };
   }
 
+  /** plan-runs.md §9: an empty manual DRAFT, no run, the group's members now, the caller's trip. */
+  async createManualPlan(
+    groupId: string,
+    callerId: string,
+    body: Record<string, unknown>,
+  ): Promise<PlanDetailResponse> {
+    const input = validateStartPlanRunBody(body, this.catalog);
+    const sessionId = await this.sessions.requireOpen(
+      body['sessionId'],
+      callerId,
+      groupId,
+      'manual',
+    );
+    const trip: PlanTrip = {
+      dates: input.dates,
+      dayStart: input.dayStart,
+      dayEnd: input.dayEnd,
+      start: input.start,
+    };
+
+    const group = await this.prisma.group.findUniqueOrThrow({
+      where: { id: groupId },
+      select: { totalVnd: true, members: { select: { userId: true, capVnd: true } } },
+    });
+    const memberMap = reconcileMemberMap(
+      [],
+      group.members.map((m) => m.userId),
+      [],
+    );
+    const created = await this.prisma.plan.create({
+      data: {
+        groupId,
+        status: 'DRAFT',
+        highestMemberSpendVnd: 0n,
+        createdBy: callerId,
+        schedule: json({ stops: [] }),
+        memberMap: json(memberMap),
+        request: json(trip),
+        sessionId,
+      },
+    });
+
+    logger.info('plan.manual_created', { planId: created.id.toLowerCase(), groupId, sessionId });
+    return this.serializeReadPlan({ ...created, run: null }, group);
+  }
+
   async listGroupPlans(groupId: string, callerId: string): Promise<PlanDetailResponse[]> {
     const isMember = await this.verifyGroupMembership(groupId, callerId);
     if (!isMember) {
@@ -991,11 +1087,9 @@ export class PlanRunsService {
       where: { id: groupId },
       select: {
         totalVnd: true,
-        members: { select: { capVnd: true } },
+        members: { select: { userId: true, capVnd: true } },
       },
     });
-    const groupTotalVnd = Number(group.totalVnd);
-    const currentCapsVnd = group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd)));
 
     const rows = await this.prisma.plan.findMany({
       where: {
@@ -1003,12 +1097,12 @@ export class PlanRunsService {
         OR: [{ status: 'SAVED' }, { status: 'DRAFT', createdBy: callerId }],
       },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
 
-    return rows.map((row) => this.serializeReadPlan(row, groupTotalVnd, currentCapsVnd));
+    return rows.map((row) => this.serializeReadPlan(row, group));
   }
 
   async getPlan(planId: string, callerId: string): Promise<PlanDetailResponse> {
@@ -1019,7 +1113,7 @@ export class PlanRunsService {
     const plan = await this.prisma.plan.findUnique({
       where: { id: planId },
       include: {
-        run: { select: { memberMap: true, request: true, warning: true } },
+        run: { select: { request: true, warning: true } },
         group: {
           select: {
             totalVnd: true,
@@ -1042,11 +1136,7 @@ export class PlanRunsService {
       throw new ProblemException('not-found', 'The requested resource was not found.');
     }
 
-    const groupTotalVnd = Number(plan.group.totalVnd);
-    const currentCapsVnd = plan.group.members.map((m) =>
-      m.capVnd === null ? null : Number(m.capVnd),
-    );
-    return this.serializeReadPlan(plan, groupTotalVnd, currentCapsVnd);
+    return this.serializeReadPlan(plan, plan.group);
   }
 
   private serializeReadPlan(
@@ -1060,13 +1150,20 @@ export class PlanRunsService {
       highestMemberSpendVnd: bigint;
       schedule: unknown;
       createdAt: Date;
-      run: { memberMap: unknown; request: unknown; warning: unknown } | null;
+      memberMap: unknown;
+      request: unknown;
+      run: { request: unknown; warning: unknown } | null;
     },
-    groupTotalVnd: number,
-    currentCapsVnd: (number | null)[],
+    group: { totalVnd: bigint; members: { userId: string; capVnd: bigint | null }[] },
   ): PlanDetailResponse {
-    const memberMap = parseMemberMap(row.run?.memberMap);
-    const runRequest = (row.run?.request as PlanRequest | null) ?? null;
+    const groupTotalVnd = Number(group.totalVnd);
+    const currentCapsVnd = group.members.map((m) => (m.capVnd === null ? null : Number(m.capVnd)));
+    const memberMap = reconcileMemberMap(
+      parseMemberMap(row.memberMap),
+      group.members.map((m) => m.userId),
+      scheduleLabels(row.schedule),
+    );
+    const runRequest = tripOf(row);
     const labels = memberMap.map((m) => m.label);
     const parsed = parseSchedule(row.schedule);
     const scheduleJson: ScheduleJson = parsed.ok ? toScheduleJson(parsed.schedule) : { stops: [] };

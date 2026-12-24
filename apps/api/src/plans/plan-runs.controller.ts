@@ -13,7 +13,7 @@ import {
   type PlanRunProposalResponse,
 } from './plan-runs.service';
 
-function requireCallerUuid(caller: AuthenticatedUser): string {
+export function requireCallerUuid(caller: AuthenticatedUser): string {
   const callerId = caller.id.toLowerCase();
   if (!isUuid(callerId)) {
     throw new ProblemException('unauthenticated', 'The access token subject is invalid.');
@@ -86,6 +86,22 @@ export class PlanRunsController {
   ): Promise<PlanDetailResponse> {
     const callerId = requireCallerUuid(caller);
     return this.planRuns.savePlan(rawPlanId.toLowerCase(), callerId);
+  }
+
+  @Post('groups/:groupId/plans')
+  async createManualPlan(
+    @Param('groupId') rawGroupId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+    @Req() req: JsonBodyRequest,
+  ): Promise<PlanDetailResponse> {
+    const callerId = requireCallerUuid(caller);
+    const groupId = rawGroupId.toLowerCase();
+    if (!(await this.planRuns.verifyGroupMembership(groupId, callerId))) {
+      throw new ProblemException('not-found', 'The requested resource was not found.');
+    }
+
+    const body = await readJsonBody(req);
+    return this.planRuns.createManualPlan(groupId, callerId, body);
   }
 
   @Get('groups/:groupId/plans')

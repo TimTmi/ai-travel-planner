@@ -8,9 +8,8 @@ import { modelCostUsd } from '../model/price';
 // the plan-run endpoints already count for the run log. Exported over OTLP to Grafana's
 // Prometheus, which adds `_total` to counters and the unit to names (plan_run_duration_seconds).
 // Every attribute is from a fixed set: no id, no user, nothing the model wrote.
-//
-// Plan sessions by mode (D19, criterion 4) come with A2: it adds `plan_sessions{mode}` here,
-// counted when a session opens and saves, beside plans_saved.
+// Plan sessions (D19, criterion 4) are counted by mode when they open and when Save closes them;
+// their times are read from the plan_session.* log lines, which carry both server timestamps.
 
 /** D16: a good run returns a draft within 60 s of agent time. */
 export const SLO_SECONDS = 60;
@@ -26,6 +25,9 @@ const LIMITS = ['tool_calls', 'repair_rounds', 'time'] as const;
 const REPAIR_STAGES = ['propose', 'build'] as const;
 const CHECK_STAGES = ['propose', 'build', 'save'] as const;
 const WEATHER_STAGES = ['propose', 'build', 'edit', 'save'] as const;
+const PLAN_SESSION_MODES = ['agent', 'manual'] as const;
+export type PlanSessionMode = (typeof PLAN_SESSION_MODES)[number];
+const PLAN_SESSION_EVENTS = ['opened', 'saved'] as const;
 
 function instruments(meter: Meter) {
   return {
@@ -34,6 +36,9 @@ function instruments(meter: Meter) {
     }),
     plansSaved: meter.createCounter('plans_saved', {
       description: 'Plans that became SAVED.',
+    }),
+    planSessions: meter.createCounter('plan_sessions', {
+      description: 'Plan sessions (D19), by mode, when opened and when Save closed them.',
     }),
     planRunDuration: meter.createHistogram('plan_run_duration', {
       description:
@@ -97,6 +102,9 @@ export const metrics = {
     const i = m();
     i.plansStarted.add(0);
     i.plansSaved.add(0);
+    for (const mode of PLAN_SESSION_MODES) {
+      for (const event of PLAN_SESSION_EVENTS) i.planSessions.add(0, { mode, event });
+    }
     for (const outcome of RUN_ENDS) {
       for (const withinSlo of [true, false])
         i.planRunsEnded.add(0, { outcome, within_slo: withinSlo });
@@ -121,6 +129,9 @@ export const metrics = {
   },
   planSaved(): void {
     m().plansSaved.add(1);
+  },
+  planSession(mode: PlanSessionMode, event: (typeof PLAN_SESSION_EVENTS)[number]): void {
+    m().planSessions.add(1, { mode, event });
   },
   /** A run ended at build (with a draft or none) or failed in a stage; agent time over both. */
   planRunEnded(outcome: RunEnd, elapsedMs: number): void {

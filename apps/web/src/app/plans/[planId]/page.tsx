@@ -2,7 +2,9 @@
 
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -101,6 +103,8 @@ export default function PlanDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [addPlaceId, setAddPlaceId] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [updating, setUpdating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -276,7 +280,36 @@ export default function PlanDetailPage() {
     setActionSuccess(null);
   };
 
+  // Search the catalog by name, district or category; the chosen place is the first match when
+  // the one picked before no longer matches.
+  const query = placeQuery.trim().toLocaleLowerCase('vi');
+  const matchingPlaces = query
+    ? catalogPlaces.filter((p) =>
+        [p.name, p.nameEn, p.district, p.categoryVi, p.id].some((field) =>
+          field?.toLocaleLowerCase('vi').includes(query),
+        ),
+      )
+    : catalogPlaces;
+  const chosenAddId = matchingPlaces.some((p) => p.id === addPlaceId)
+    ? addPlaceId
+    : (matchingPlaces[0]?.id ?? '');
+
+  /** Moves a stop to another place in the order (drag and drop, or the up/down buttons). */
+  const moveStop = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= stops.length) return;
+    setStops((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved!);
+      return next;
+    });
+    setExpandedMenus({});
+    setDirty(true);
+    setActionSuccess(null);
+  };
+
   const handleAddStop = async () => {
+    const addPlaceId = chosenAddId;
     if (!addPlaceId) return;
     let detail = placeDetails[addPlaceId];
     if (!detail) {
@@ -294,8 +327,14 @@ export default function PlanDetailPage() {
       defaultItems[member.label] = defaultItemId ? [defaultItemId] : [];
     }
 
+    // A manual draft opens with ?date=<the trip's first date> (groups/[id]/plan/manual).
     const lastStop = stops[stops.length - 1];
-    const defaultDate = lastStop?.date ?? new Date().toISOString().slice(0, 10);
+    const tripDate = new URLSearchParams(window.location.search).get('date');
+    const defaultDate =
+      lastStop?.date ??
+      (tripDate && /^\d{4}-\d{2}-\d{2}$/.test(tripDate)
+        ? tripDate
+        : new Date().toISOString().slice(0, 10));
     const nextIdx = stops.length;
 
     setStops((prev) => [
@@ -428,7 +467,7 @@ export default function PlanDetailPage() {
                   className={`h-4 w-4 ${updating ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
-                <span>{updating ? 'Đang kiểm tra…' : 'Cập nhật xem trước'}</span>
+                <span>{updating ? 'Đang kiểm tra…' : 'Kiểm tra'}</span>
               </button>
             )}
             <button
@@ -574,7 +613,7 @@ export default function PlanDetailPage() {
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
             <span>
               Không phát hiện vi phạm quy tắc nào
-              {dirty ? ' (bấm Cập nhật xem trước để kiểm tra lại bản vừa sửa)' : ''}.
+              {dirty ? ' (bấm Kiểm tra để kiểm tra lại bản vừa sửa)' : ''}.
             </span>
           </div>
         ) : (
@@ -646,7 +685,19 @@ export default function PlanDetailPage() {
               return (
                 <div
                   key={`${stop.placeId}-${stopIdx}`}
-                  className="relative flex flex-col gap-3 md:flex-row md:gap-5"
+                  draggable={canEdit}
+                  onDragStart={() => setDragIndex(stopIdx)}
+                  onDragOver={(e) => {
+                    if (canEdit && dragIndex !== null) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (dragIndex !== null) moveStop(dragIndex, stopIdx);
+                    setDragIndex(null);
+                  }}
+                  onDragEnd={() => setDragIndex(null)}
+                  className={`relative flex flex-col gap-3 md:flex-row md:gap-5 ${
+                    canEdit ? 'cursor-grab' : ''
+                  } ${dragIndex === stopIdx ? 'opacity-50' : ''}`}
                 >
                   {/* Left Timeline Rail (Desktop) */}
                   <div className="flex items-center gap-3 md:w-40 md:shrink-0 md:flex-col md:items-end md:gap-1 md:pt-5">
@@ -711,14 +762,34 @@ export default function PlanDetailPage() {
                       </div>
 
                       {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveStop(stopIdx)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Xóa điểm dừng</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Chuyển điểm dừng ${stopIdx + 1} lên trước`}
+                            disabled={stopIdx === 0}
+                            onClick={() => moveStop(stopIdx, stopIdx - 1)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Chuyển điểm dừng ${stopIdx + 1} xuống sau`}
+                            disabled={isLast}
+                            onClick={() => moveStop(stopIdx, stopIdx + 1)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStop(stopIdx)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Xóa điểm dừng</span>
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -927,16 +998,31 @@ export default function PlanDetailPage() {
         {canEdit && catalogPlaces.length > 0 && (
           <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-stone-300 bg-white p-5 sm:flex-row sm:items-end">
             <div className="flex-1">
-              <label htmlFor="addStopPlace" className="block text-xs font-semibold text-stone-700">
-                Thêm điểm dừng thủ công từ danh mục (tự chọn sẵn vé/món mặc định)
+              <label htmlFor="addStopSearch" className="block text-xs font-semibold text-stone-700">
+                Tìm địa điểm trong danh mục (tên, quận, loại)
+              </label>
+              <input
+                id="addStopSearch"
+                type="search"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                placeholder="vd: bảo tàng, Quận 1, cà phê…"
+                className="mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-[#0D6E5B] focus:outline-none"
+              />
+              <label
+                htmlFor="addStopPlace"
+                className="mt-3 block text-xs font-semibold text-stone-700"
+              >
+                Thêm điểm dừng thủ công từ danh mục (tự chọn sẵn vé/món mặc định) ·{' '}
+                {matchingPlaces.length} kết quả
               </label>
               <select
                 id="addStopPlace"
-                value={addPlaceId}
+                value={chosenAddId}
                 onChange={(e) => setAddPlaceId(e.target.value)}
                 className="mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-[#0D6E5B] focus:outline-none"
               >
-                {catalogPlaces.map((p) => (
+                {matchingPlaces.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} — {p.district} ({p.categoryVi})
                   </option>
@@ -945,6 +1031,7 @@ export default function PlanDetailPage() {
             </div>
             <button
               type="button"
+              disabled={!chosenAddId}
               onClick={() => void handleAddStop()}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0D6E5B] bg-[#E6F4F1] px-4 py-2.5 text-sm font-semibold text-[#095244] transition-colors hover:bg-[#0D6E5B] hover:text-white"
             >

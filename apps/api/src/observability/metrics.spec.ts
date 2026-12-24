@@ -119,4 +119,23 @@ describe('metrics', () => {
       'failed/false': 0,
     });
   });
+
+  it('starts the four plan-session series at 0, then counts sessions by mode and event (D19)', async () => {
+    telemetry = installTestTelemetry();
+    metrics.startAtZero();
+    metrics.planSession('manual', 'opened');
+
+    const sessions = Object.fromEntries(
+      (await telemetry.points('plan_sessions')).map((p) => [
+        `${String(p.attributes['mode'])}/${String(p.attributes['event'])}`,
+        p.value,
+      ]),
+    );
+    expect(sessions).toEqual({
+      'agent/opened': 0,
+      'agent/saved': 0,
+      'manual/opened': 1,
+      'manual/saved': 0,
+    });
+  });
 });
