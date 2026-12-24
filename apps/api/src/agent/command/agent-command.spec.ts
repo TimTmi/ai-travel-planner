@@ -287,6 +287,17 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
     expect(sent).not.toMatch(/"(me|b|a)"|k01|k02/);
   });
 
+  /** A model call that answered at once, in round 0, asking for `toolCalls` tool calls. */
+  const ok = (stage: string, toolCalls: number, inputTokens = 100, outputTokens = 10) => ({
+    stage,
+    round: 0,
+    ms: 0,
+    outcome: 'ok',
+    inputTokens,
+    outputTokens,
+    toolCalls,
+  });
+
   it('writes each run’s tokens, repair rounds and time to runs.jsonl, and the dropped interests to stderr', async () => {
     const clock = new FakeClock();
     const r = await run([...k01Script(clock), ...k02Script()], { clock });
@@ -301,6 +312,13 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
         warning: null,
         violations: [],
         blocked: [],
+        // Each model call, both stages in order: numbers and labels, never a prompt or a reply.
+        modelCalls: [
+          { ...ok('propose', 3), ms: 1500 },
+          ok('propose', 0, 200, 20),
+          ok('build', 1),
+          ok('build', 2),
+        ],
         failure: null,
       },
       {
@@ -312,6 +330,12 @@ describe('the agent command on our fixture requests, scored by eval.mjs', () => 
         warning: null,
         violations: [],
         blocked: [],
+        modelCalls: [
+          ok('propose', 1),
+          ok('propose', 0, 200, 20),
+          ok('build', 1),
+          ok('build', 0, 200, 20),
+        ],
         failure: null,
       },
     ]);
@@ -411,6 +435,28 @@ describe('the agent command: a limit, a failure or a bug still gives the request
             'frame.0: p128 is not one of the candidates kept',
           ],
         },
+      ],
+      // Stage 1's two calls, the second in repair round 1, then the call that failed.
+      modelCalls: [
+        {
+          stage: 'propose',
+          round: 0,
+          ms: 0,
+          outcome: 'ok',
+          inputTokens: 200,
+          outputTokens: 20,
+          toolCalls: 0,
+        },
+        {
+          stage: 'propose',
+          round: 1,
+          ms: 0,
+          outcome: 'ok',
+          inputTokens: 200,
+          outputTokens: 20,
+          toolCalls: 0,
+        },
+        { stage: 'build', round: 1, ms: 0, outcome: 'error' },
       ],
       failure: { stage: 'build', kind: 'network' },
     });
