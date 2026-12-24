@@ -14,7 +14,9 @@
 ### How a deploy is made
 
 1. Every change reaches `main` through a pull request with all 7 required checks green (`Lint`, `Format check`, `Type check`, `Tests`, `Contract tests`, `Gitleaks`, `Eval`). Merge commits only.
-2. **API (Render).** Auto-deploy is **off** (since 2026-12-24, so C1's runs were not cut by a deploy). A deploy is made by hand: Render → service → _Manual Deploy_ → _Deploy latest commit_ (or a chosen commit). Render runs the build command, then the **pre-deploy command `pnpm db:migrate`** (`prisma migrate deploy`), then starts `node dist/main.js`. If the migration fails, the deploy stops and the previous one keeps serving.
+2. **API (Render).** Auto-deploy is **off** (since 2026-12-24, so C1's runs were not cut by a deploy). A deploy is made by hand: Render → service → _Manual Deploy_ → _Deploy latest commit_ (or a chosen commit). Render Free does not include a separate pre-deploy step (the _Pre-Deploy Command_ field is locked), so migrations run via:
+   - **Build Command:** `npx --yes pnpm@12.21.0 install --frozen-lockfile --filter api... && npx --yes pnpm@12.21.0 --filter api build && npx --yes pnpm@12.21.0 --filter api db:migrate`
+   - **Start Command:** `pnpm db:migrate && node apps/api/dist/main.js` (`prisma migrate deploy` is idempotent and ensures pending migrations are applied before starting; if a migration fails, startup aborts and the previous deploy keeps serving).
 3. **Web (Vercel).** Auto-deploy is **on** until the freeze: every merge to `main` makes Vercel build that commit for production; preview deploys of pull requests do not touch production.
 4. Check `GET /version` and the footer show the new commit.
 
@@ -94,4 +96,4 @@ Screenshots: [ratio](docs/observability/slo-ratio.png), [bad runs](docs/observab
 
 ## Walkthrough recording
 
-TODO(Khoa): Google Drive folder link (anyone with the link can view). The video is uploaded into it after the tag.
+https://drive.google.com/drive/folders/1Rca8a-i5rHGliQ3m5RRsup40rOoMzdfc?usp=sharing
