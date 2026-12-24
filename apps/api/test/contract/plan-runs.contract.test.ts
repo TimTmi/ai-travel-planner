@@ -478,6 +478,7 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
               toolCalls: [{ seq: 1, tool: 'get_profile', args: '{}', ok: true, durationMs: 10 }],
               prompts: ['stage 1 prompt'],
               repairRounds: 0,
+              modelCalls: [],
               blocked: [],
             },
             true,
@@ -504,7 +505,7 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
           new AgentFailure(
             'propose',
             { toolCalls: 0, repairRounds: 0, elapsedMs: 100, inputTokens: 0, outputTokens: 0 },
-            { toolCalls: [], prompts: [], repairRounds: 0, blocked: [] },
+            { toolCalls: [], prompts: [], repairRounds: 0, blocked: [], modelCalls: [] },
             false,
             new ModelError('http', 'HTTP 401', { status: 401 }),
           ),
@@ -608,6 +609,7 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
               ],
               prompts: ['stage 2 attempt 1'],
               repairRounds: 1,
+              modelCalls: [],
               blocked: [],
             },
             true,
@@ -644,6 +646,7 @@ describe('Plan Runs & Plans API (docs/contract/plan-runs.md)', () => {
             toolCalls: [{ seq: 3, tool: 'validate_plan', args: '{}', ok: true, durationMs: 4 }],
             prompts: ['stage 2 attempt 2'],
             repairRounds: 0,
+            modelCalls: [],
             blocked: [],
           },
         };

@@ -1031,10 +1031,10 @@ describe('the time limit: 90 s over the whole run', () => {
   });
 });
 
-describe('a stalled model call: cut at 30 s and asked again, within the run’s time', () => {
-  it('asks again, with the same request, when a call has not answered in 30 s', async () => {
+describe('a silent model call: cut after 10 s with no data and asked again, within the run’s time', () => {
+  it('asks again, with the same request, when a call has sent nothing for 10 s', async () => {
     const clock = new FakeClock();
-    const { service, model } = setup([hangAndAdvance(clock, 30_000), answer(proposalJson())], {
+    const { service, model } = setup([hangAndAdvance(clock, 10_000), answer(proposalJson())], {
       clock,
     });
 
@@ -1045,16 +1045,17 @@ describe('a stalled model call: cut at 30 s and asked again, within the run’s 
     expect(result.candidates).toHaveLength(8);
     expect(result.warning).toBeUndefined();
     // The time lost waiting is the run's: never taken off what it logs.
-    expect(result.usage.elapsedMs).toBe(30_000);
+    expect(result.usage.elapsedMs).toBe(10_000);
     expect(result.usage.inputTokens).toBe(TOKENS.inputTokens);
   });
 
-  it('waits for a call that answers just inside 30 s', async () => {
+  it('waits for a call that answers just inside 10 s', async () => {
     const clock = new FakeClock();
     const { service, model } = setup(
       [
-        () => {
-          clock.advance(29_999);
+        async () => {
+          await Promise.resolve();
+          clock.advance(9_999);
           return answer(proposalJson());
         },
       ],
@@ -1067,19 +1068,174 @@ describe('a stalled model call: cut at 30 s and asked again, within the run’s 
     expect(result.candidates).toHaveLength(8);
   });
 
-  it('still stops the run at 88 s when the call asked again stalls too', async () => {
+  it('never cuts a call that keeps sending, however long its reply takes', async () => {
     const clock = new FakeClock();
-    // Stage 2 starts at 50 s: the first call is cut at 80 s, the second stalls to the 88 s stop.
     const { service, model } = setup(
-      [hangAndAdvance(clock, 30_000), hangAndAdvance(clock, 8_000)],
+      [
+        // Asynchronous, so a cut in the middle of the reply would reach the call.
+        async (_request, _signal, onData) => {
+          for (let i = 0; i < 8; i++) {
+            await Promise.resolve();
+            clock.advance(5_000);
+            onData();
+          }
+          return answer(proposalJson());
+        },
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(1);
+    expect(result.warning).toBeUndefined();
+    expect(result.usage.elapsedMs).toBe(40_000);
+    expect(result.trace.modelCalls).toEqual([
+      {
+        stage: 'propose',
+        round: 0,
+        ms: 40_000,
+        firstDataMs: 5_000,
+        outcome: 'ok',
+        ...TOKENS,
+        toolCalls: 0,
+      },
+    ]);
+  });
+
+  it('cuts a call that goes silent after it began to send, and asks again', async () => {
+    const clock = new FakeClock();
+    const { service, model } = setup(
+      [
+        (_request, _signal, onData) => {
+          clock.advance(2_000);
+          onData();
+          queueMicrotask(() => clock.advance(10_000));
+          return new Promise<ModelReply>(() => {});
+        },
+        answer(proposalJson()),
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(model.requests).toHaveLength(2);
+    expect(result.trace.modelCalls[0]).toEqual({
+      stage: 'propose',
+      round: 0,
+      ms: 12_000,
+      firstDataMs: 2_000,
+      outcome: 'retry',
+    });
+  });
+
+  it('still stops the run at 88 s when every call asked again is silent too', async () => {
+    const clock = new FakeClock();
+    // Stage 2 starts at 50 s: calls are cut at 60, 70 and 80 s, the fourth is silent to the 88 s stop.
+    const { service, model } = setup(
+      [
+        hangAndAdvance(clock, 10_000),
+        hangAndAdvance(clock, 10_000),
+        hangAndAdvance(clock, 10_000),
+        hangAndAdvance(clock, 8_000),
+      ],
       { clock },
     );
 
     const draft = await service.build(SESSION, buildInput({}, { elapsedMs: 50_000 }));
 
-    expect(model.requests).toHaveLength(2);
+    expect(model.requests).toHaveLength(4);
     expect(draft.warning?.limit).toBe('time');
     expect(draft.usage.elapsedMs).toBe(88_000);
+    expect(draft.trace.modelCalls.map((c) => c.outcome)).toEqual([
+      'retry',
+      'retry',
+      'retry',
+      'timeout',
+    ]);
+  });
+});
+
+describe('model calls: each one timed for the run log, never its text', () => {
+  /** A reply that takes `ms` of the run's clock. */
+  const after =
+    (clock: FakeClock, ms: number, reply: ModelReply): FakeModelEntry =>
+    () => {
+      clock.advance(ms);
+      return reply;
+    };
+
+  it('stage 1: how long each call took, its tokens, its tool calls and its repair round', async () => {
+    const clock = new FakeClock();
+    const { service } = setup(
+      [
+        after(clock, 2_000, toolCalls(look(), look('p002'))),
+        after(clock, 7_000, answer(proposalJson(PLACES.slice(0, 7)))),
+        after(clock, 9_000, answer(proposalJson(), { inputTokens: 300, outputTokens: 40 })),
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 2_000, outcome: 'ok', ...TOKENS, toolCalls: 2 },
+      { stage: 'propose', round: 0, ms: 7_000, outcome: 'ok', ...TOKENS, toolCalls: 0 },
+      {
+        stage: 'propose',
+        round: 1,
+        ms: 9_000,
+        outcome: 'ok',
+        inputTokens: 300,
+        outputTokens: 40,
+        toolCalls: 0,
+      },
+    ]);
+  });
+
+  it('a call cut for silence and sent again is two records, the cut one with no tokens', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 10_000), answer(proposalJson())], { clock });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 10_000, outcome: 'retry' },
+      { stage: 'propose', round: 0, ms: 0, outcome: 'ok', ...TOKENS, toolCalls: 0 },
+    ]);
+  });
+
+  it('stage 2: a call cut by the run’s deadline, in the round the run had reached', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 8_000)], { clock });
+
+    const draft = await service.build(
+      SESSION,
+      buildInput({}, { elapsedMs: 80_000, repairRounds: 1 }),
+    );
+
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.trace.modelCalls).toEqual([
+      { stage: 'build', round: 1, ms: 8_000, outcome: 'timeout' },
+    ]);
+  });
+
+  it('keeps the call that failed on the failure’s trace', async () => {
+    const clock = new FakeClock();
+    const failed = () => {
+      clock.advance(1_500);
+      throw new ModelError('http', 'HTTP 500', { status: 500 });
+    };
+    const { service } = setup([toolCalls(look()), failed], { clock });
+
+    const error = await service.propose(SESSION, REQUEST).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AgentFailure);
+    expect((error as AgentFailure).trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 0, outcome: 'ok', ...TOKENS, toolCalls: 1 },
+      { stage: 'propose', round: 0, ms: 1_500, outcome: 'error' },
+    ]);
   });
 });
 
@@ -1487,7 +1643,13 @@ describe('AgentFailure: the model service failing is not a limit', () => {
       expect(f.cause).toBe(cause);
       expect(f.retryable).toBe(retryable);
       expect(f.usage).toEqual(stage1);
-      expect(f.trace).toEqual({ prompts: [], toolCalls: [], repairRounds: 0, blocked: [] });
+      expect(f.trace).toEqual({
+        prompts: [],
+        toolCalls: [],
+        repairRounds: 0,
+        blocked: [],
+        modelCalls: [],
+      });
       expect(f.message).toBe('The weather service failed during build');
       expect(model.requests).toHaveLength(0);
       expect(hourly).toHaveBeenCalledTimes(1);

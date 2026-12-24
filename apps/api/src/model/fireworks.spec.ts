@@ -58,12 +58,51 @@ function completion(
   };
 }
 
+/** One server-sent event of a stream, as Fireworks frames it. */
+const event = (chunk: unknown) => `data: ${JSON.stringify(chunk)}\n\n`;
+
+/** A streamed reply from its events, each event one read of the body. */
+function stream(events: string[], status = 200): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const e of events) controller.enqueue(encoder.encode(e));
+      controller.close();
+    },
+  });
+  return new Response(body, { status, headers: { 'content-type': 'text/event-stream' } });
+}
+
+/**
+ * A completion as Fireworks streams it (the live probe of PA#5, AI-LOG): the message's fields in a
+ * first delta, each tool call in a delta of its own keyed by `index`, the finish reason in its own
+ * chunk, then the usage in a last chunk with no choice, and `[DONE]`.
+ */
+function sse(completed: Record<string, unknown>): Response {
+  const { choices, usage, ...top } = completed;
+  const first = (choices as Record<string, unknown>[] | undefined)?.[0] ?? {};
+  const { tool_calls: calls, ...fields } = (first.message ?? {}) as Record<string, unknown>;
+  const chunk = (delta: unknown, finish: unknown = null) => ({
+    ...top,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  return stream([
+    event(chunk(fields)),
+    ...((calls as unknown[] | undefined) ?? []).map((call, index) =>
+      event(chunk({ tool_calls: [{ index, ...(call as object) }] })),
+    ),
+    event(chunk({}, first.finish_reason ?? null)),
+    ...(usage === undefined ? [] : [event({ ...top, choices: [], usage })]),
+    'data: [DONE]\n\n',
+  ]);
+}
+
 function toolCall(id: string, name: string, args: unknown) {
   return { id, type: 'function', function: { name, arguments: args } };
 }
 
 async function sentBody(request: ModelRequest): Promise<Record<string, unknown>> {
-  const { model, sent } = client(() => json(completion({ content: 'ok' })));
+  const { model, sent } = client(() => sse(completion({ content: 'ok' })));
   await model.complete(request, live());
   return JSON.parse(sent[0]?.init.body as string) as Record<string, unknown>;
 }
@@ -83,7 +122,7 @@ const usage = { inputTokens: 812, outputTokens: 64 };
 
 describe('FireworksModelClient: the request', () => {
   it('posts to Fireworks chat completions, naming glm-5p3-flash', async () => {
-    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const { model, sent } = client(() => sse(completion({ content: 'ok' })));
     await model.complete(ask(), live());
 
     expect(FIREWORKS_URL).toBe('https://api.fireworks.ai/inference/v1/chat/completions');
@@ -181,11 +220,12 @@ describe('FireworksModelClient: the request', () => {
     ]);
   });
 
-  it('sends no tools field when there are no tools, and no generation setting but the reasoning', async () => {
+  it('sends no tools field when there are no tools, and no setting but the reasoning and the stream', async () => {
     expect(Object.keys(await sentBody(ask())).sort()).toEqual([
       'messages',
       'model',
       'reasoning_effort',
+      'stream',
     ]);
     const withTool = await sentBody({
       ...ask(),
@@ -195,8 +235,13 @@ describe('FireworksModelClient: the request', () => {
       'messages',
       'model',
       'reasoning_effort',
+      'stream',
       'tools',
     ]);
+  });
+
+  it('asks for a streamed reply, so a call that goes silent can be cut', async () => {
+    expect((await sentBody(ask())).stream).toBe(true);
   });
 
   it('asks for the least reasoning, so a run fits its 90 seconds (A9 smoke run)', async () => {
@@ -204,7 +249,7 @@ describe('FireworksModelClient: the request', () => {
   });
 
   it('puts the key in the Authorization header and nowhere else', async () => {
-    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const { model, sent } = client(() => sse(completion({ content: 'ok' })));
     await model.complete(ask(), live());
     const { url, init } = sent[0] ?? { url: '', init: {} };
     const headers = new Headers(init.headers);
@@ -219,7 +264,7 @@ describe('FireworksModelClient: the request', () => {
 
 describe('FireworksModelClient: the reply', () => {
   it('reads a text reply with its token usage', async () => {
-    expect(await replyTo(json(completion({ content: 'Hello' })))).toStrictEqual({
+    expect(await replyTo(sse(completion({ content: 'Hello' })))).toStrictEqual({
       text: 'Hello',
       toolCalls: [],
       finishReason: 'stop',
@@ -229,7 +274,7 @@ describe('FireworksModelClient: the reply', () => {
 
   it('reads one tool call', async () => {
     const reply = await replyTo(
-      json(
+      sse(
         completion(
           { content: null, tool_calls: [toolCall('call_1', 'get_menu', '{"placeId":"p001"}')] },
           'tool_calls',
@@ -247,7 +292,7 @@ describe('FireworksModelClient: the reply', () => {
 
   it('reads several tool calls in one reply, in order, with the text beside them', async () => {
     const reply = await replyTo(
-      json(
+      sse(
         completion(
           {
             content: 'Checking two places.',
@@ -277,7 +322,7 @@ describe('FireworksModelClient: the reply', () => {
     ['an empty string', ''],
   ])('keeps the arguments as the raw string the model sent: %s', async (_, args) => {
     const reply = await replyTo(
-      json(completion({ content: null, tool_calls: [toolCall('call_1', 'get_menu', args)] })),
+      sse(completion({ content: null, tool_calls: [toolCall('call_1', 'get_menu', args)] })),
     );
 
     expect(reply.toolCalls[0]?.arguments).toBe(args);
@@ -285,14 +330,14 @@ describe('FireworksModelClient: the reply', () => {
 
   it('ignores the fields it does not read', async () => {
     const reply = await replyTo(
-      json(completion({ content: 'Hello', reasoning_content: 'Thinking…', refusal: null })),
+      sse(completion({ content: 'Hello', reasoning_content: 'Thinking…', refusal: null })),
     );
 
     expect(reply).toStrictEqual({ text: 'Hello', toolCalls: [], finishReason: 'stop', usage });
   });
 
   it('reads a missing content as no text', async () => {
-    expect((await replyTo(json(completion({}, 'stop')))).text).toBeNull();
+    expect((await replyTo(sse(completion({}, 'stop')))).text).toBeNull();
   });
 
   it.each([
@@ -303,39 +348,104 @@ describe('FireworksModelClient: the reply', () => {
     ['eos', 'other'],
     [null, 'other'],
   ])('reads finish_reason %s as %s', async (wire, ours) => {
-    expect((await replyTo(json(completion({ content: 'x' }, wire)))).finishReason).toBe(ours);
+    expect((await replyTo(sse(completion({ content: 'x' }, wire)))).finishReason).toBe(ours);
+  });
+
+  it('joins a reply streamed in pieces, as the live probe showed it, tool calls by index', async () => {
+    const top = { id: 'cmpl-1', object: 'chat.completion.chunk', model: MODEL_ID, usage: null };
+    const piece = (delta: unknown, finish: string | null = null) =>
+      event({ ...top, choices: [{ index: 0, delta, finish_reason: finish }] });
+    const call = (index: number, part: Record<string, unknown>) =>
+      piece({ tool_calls: [{ index, ...part }] });
+    const reply = await replyTo(
+      stream([
+        piece({ role: 'assistant' }),
+        piece({ content: 'Two ' }),
+        piece({ content: 'dates.' }),
+        call(0, {
+          id: 'tool-a',
+          type: 'function',
+          function: { name: 'get_weather', arguments: '' },
+        }),
+        call(0, { function: { arguments: '{"date": "' } }),
+        call(0, { function: { arguments: '2027-01-01"}' } }),
+        call(1, {
+          id: 'tool-b',
+          type: 'function',
+          function: { name: 'get_weather', arguments: '' },
+        }),
+        call(1, { function: { arguments: '{"date": "2027-01-02"}' } }),
+        piece({}, 'tool_calls'),
+        event({
+          ...top,
+          choices: [],
+          usage: { prompt_tokens: 202, completion_tokens: 32, total_tokens: 234 },
+        }),
+        'data: [DONE]\n\n',
+      ]),
+    );
+
+    expect(reply).toStrictEqual({
+      text: 'Two dates.',
+      toolCalls: [
+        { id: 'tool-a', name: 'get_weather', arguments: '{"date": "2027-01-01"}' },
+        { id: 'tool-b', name: 'get_weather', arguments: '{"date": "2027-01-02"}' },
+      ],
+      finishReason: 'tool_calls',
+      usage: { inputTokens: 202, outputTokens: 32 },
+    });
+  });
+
+  it('reads an event split across two reads of the body', async () => {
+    const whole = event({ choices: [{ index: 0, delta: { content: 'Hello' } }] });
+    const reply = await replyTo(
+      stream([
+        whole.slice(0, 20),
+        whole.slice(20),
+        event({ choices: [], usage: { prompt_tokens: 812, completion_tokens: 64 } }),
+      ]),
+    );
+
+    expect(reply).toStrictEqual({ text: 'Hello', toolCalls: [], finishReason: 'other', usage });
+  });
+
+  it('calls onData each time part of the reply arrives', async () => {
+    const { model } = client(() => sse(completion({ content: 'ok' })));
+    const onData = vi.fn();
+    await model.complete(ask(), live(), onData);
+
+    // The message, the finish reason, the usage and [DONE]: four reads of the body.
+    expect(onData).toHaveBeenCalledTimes(4);
   });
 
   const good = completion({ content: PROMPT });
-  const choice = (good.choices as Record<string, unknown>[])[0];
   const withCall = (call: unknown) =>
     completion({ content: PROMPT, tool_calls: [call] }, 'tool_calls');
 
   it.each<[string, () => Response]>([
-    ['a body that is not JSON', () => new Response(`<html>${PROMPT}</html>`, { status: 200 })],
-    ['no choices', () => json({ ...good, choices: undefined })],
-    ['an empty list of choices', () => json({ ...good, choices: [] })],
-    [
-      'a choice with no message',
-      () => json({ ...good, choices: [{ ...choice, message: undefined }] }),
-    ],
+    ['a body that is not a stream', () => new Response(`<html>${PROMPT}</html>`, { status: 200 })],
+    ['a chunk that is not JSON', () => stream([`data: {"choices": "${PROMPT}`, '\n\n'])],
+    ['choices that are not a list', () => stream([event({ choices: { 0: PROMPT } })])],
     [
       'arguments that are not a string',
-      () => json(withCall(toolCall('c1', 'get_menu', { placeId: 'p001' }))),
+      () => sse(withCall(toolCall('c1', 'get_menu', { placeId: 'p001' }))),
     ],
     [
       'a tool call with no id',
-      () => json(withCall({ type: 'function', function: { name: 'get_menu', arguments: '{}' } })),
+      () => sse(withCall({ type: 'function', function: { name: 'get_menu', arguments: '{}' } })),
     ],
-    ['a tool call with an empty id', () => json(withCall(toolCall('', 'get_menu', '{}')))],
+    ['a tool call with an empty id', () => sse(withCall(toolCall('', 'get_menu', '{}')))],
     [
       'a tool call with no name',
-      () => json(withCall({ id: 'c1', type: 'function', function: { arguments: '{}' } })),
+      () => sse(withCall({ id: 'c1', type: 'function', function: { arguments: '{}' } })),
     ],
-    ['no usage', () => json({ ...good, usage: undefined })],
+    [
+      'no usage: a stream cut short before its last chunk',
+      () => sse({ ...good, usage: undefined }),
+    ],
     [
       'usage tokens that are not numbers',
-      () => json({ ...good, usage: { prompt_tokens: '812', completion_tokens: 64 } }),
+      () => sse({ ...good, usage: { prompt_tokens: '812', completion_tokens: 64 } }),
     ],
   ])('rejects %s as a bad response that does not quote it', async (_, response) => {
     const { model } = client(response);
@@ -385,7 +495,7 @@ function hangingFetch(init: RequestInit): Promise<Response> {
 
 describe('FireworksModelClient: errors', () => {
   it('passes the caller’s signal to fetch', async () => {
-    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const { model, sent } = client(() => sse(completion({ content: 'ok' })));
     const signal = live();
     await model.complete(ask(), signal);
 
@@ -575,14 +685,14 @@ describe('FireworksModelClient, review fixes: tests the code already passed', ()
     ['output tokens that are a fraction', { prompt_tokens: 812, completion_tokens: 1.5 }],
     ['output tokens below zero', { prompt_tokens: 812, completion_tokens: -1 }],
   ])('rejects %s as a bad response', async (_, tokens) => {
-    const { model } = client(() => json({ ...completion({ content: 'ok' }), usage: tokens }));
+    const { model } = client(() => sse({ ...completion({ content: 'ok' }), usage: tokens }));
 
     expect((await failure(model)).kind).toBe('bad-response');
   });
 
   it('reads the input and output tokens, not the total', async () => {
     const reply = await replyTo(
-      json({
+      sse({
         ...completion({ content: 'ok' }),
         usage: { prompt_tokens: 500, completion_tokens: 20, total_tokens: 900 },
       }),
@@ -592,7 +702,7 @@ describe('FireworksModelClient, review fixes: tests the code already passed', ()
   });
 
   it('keeps an empty text as an empty string', async () => {
-    expect((await replyTo(json(completion({ content: '' })))).text).toBe('');
+    expect((await replyTo(sse(completion({ content: '' })))).text).toBe('');
   });
 });
 
@@ -600,7 +710,7 @@ describe('FireworksModelClient, review fixes: the key, our own errors and the ca
   const noFetch = () => Promise.reject(new Error('not called'));
 
   it('never shows the key when the client, or something holding it, is printed or serialised', () => {
-    const { model } = client(() => json(completion({ content: 'ok' })));
+    const { model } = client(() => sse(completion({ content: 'ok' })));
 
     expect(JSON.stringify(model)).not.toContain(KEY);
     expect(JSON.stringify({ model })).not.toContain(KEY);
@@ -643,7 +753,7 @@ describe('FireworksModelClient, review fixes: the key, our own errors and the ca
   });
 
   it('lets a request that cannot be serialised fail as our own error, before any call', async () => {
-    const { model, sent } = client(() => json(completion({ content: 'ok' })));
+    const { model, sent } = client(() => sse(completion({ content: 'ok' })));
     const request: ModelRequest = {
       ...ask(),
       tools: [{ name: 't', description: 'd', parameters: { maximum: 10n } }],

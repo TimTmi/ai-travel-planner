@@ -29,30 +29,39 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 /** How much of the provider's explanation of a 4xx is kept. */
 const DETAIL_LENGTH = 300;
 
-// Only the fields we read; anything else in the reply (reasoning_content, ids, …) is ignored.
-const wireReply = z.object({
+// One streamed chunk, only the fields we read; anything else (reasoning_content, ids, …) is
+// ignored. A tool call comes in pieces keyed by `index`: the first has its id and name, the rest
+// add to its arguments. The token usage comes in a chunk of its own at the end.
+const wireChunk = z.object({
   choices: z
     .array(
       z.object({
-        message: z.object({
-          content: z.string().nullish(),
-          tool_calls: z
-            .array(
-              z.object({
-                id: z.string().min(1),
-                function: z.object({ name: z.string(), arguments: z.string() }),
-              }),
-            )
-            .nullish(),
-        }),
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            tool_calls: z
+              .array(
+                z.object({
+                  index: z.number().int().nonnegative(),
+                  id: z.string().nullish(),
+                  function: z
+                    .object({ name: z.string().nullish(), arguments: z.string().nullish() })
+                    .nullish(),
+                }),
+              )
+              .nullish(),
+          })
+          .nullish(),
         finish_reason: z.string().nullish(),
       }),
     )
-    .min(1),
-  usage: z.object({
-    prompt_tokens: z.number().int().nonnegative(),
-    completion_tokens: z.number().int().nonnegative(),
-  }),
+    .nullish(),
+  usage: z
+    .object({
+      prompt_tokens: z.number().int().nonnegative(),
+      completion_tokens: z.number().int().nonnegative(),
+    })
+    .nullish(),
 });
 
 const wireError = z.object({ error: z.object({ message: z.string() }) });
@@ -78,13 +87,19 @@ export class FireworksModelClient implements ModelClient {
     this.#fetch = options.fetch;
   }
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  /**
+   * Streams the reply (`stream: true`) and joins it into one ModelReply. `onData` is called each
+   * time bytes arrive, so the caller can tell a call that has gone silent from one still writing.
+   */
+  async complete(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onData?: () => void,
+  ): Promise<ModelReply> {
     // Outside the try: a request that cannot be serialised is our bug, not the service failing.
     const body = JSON.stringify(requestBody(request));
-    let response: Response;
-    let text: string;
     try {
-      response = await this.#fetch(FIREWORKS_URL, {
+      const response = await this.#fetch(FIREWORKS_URL, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${this.#apiKey}`,
@@ -93,27 +108,20 @@ export class FireworksModelClient implements ModelClient {
         body,
         signal,
       });
-      // Reading the body is part of the call: the signal can cut it too.
-      text = await response.text();
+      if (!response.ok) {
+        // Reading the body is part of the call: the signal can cut it too.
+        const text = await response.text();
+        throw new ModelError('http', `The model service answered HTTP ${response.status}`, {
+          status: response.status,
+          providerDetail: response.status < 500 ? this.providerDetail(text) : undefined,
+        });
+      }
+      return await readStream(response, onData);
     } catch (error) {
+      if (error instanceof ModelError) throw error;
       if (signal.aborted) throw new ModelError('aborted', 'The model call was aborted');
       throw new ModelError('network', 'The model service did not answer', { cause: error });
     }
-
-    if (!response.ok) {
-      throw new ModelError('http', `The model service answered HTTP ${response.status}`, {
-        status: response.status,
-        providerDetail: response.status < 500 ? this.providerDetail(text) : undefined,
-      });
-    }
-
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      throw new ModelError('bad-response', 'The model reply is not JSON');
-    }
-    return parseReply(json);
   }
 
   /** The provider's `error.message`, without the key, then cut short (in that order, so no part of the key survives the cut). */
@@ -143,6 +151,9 @@ function requestBody(request: ModelRequest) {
     model: MODEL_ID,
     messages: request.messages.map(wireMessage),
     reasoning_effort: REASONING_EFFORT,
+    // Streamed, so a call that has gone silent can be told from one still writing (agent-loop.ts).
+    // Fireworks ends the stream with a chunk of token usage by default.
+    stream: true,
     // Some OpenAI-compatible servers reject an empty `tools` list, so none is sent.
     ...(request.tools.length > 0 && {
       tools: request.tools.map((tool) => ({
@@ -175,26 +186,92 @@ function wireMessage(message: ModelMessage) {
   }
 }
 
-function parseReply(json: unknown): ModelReply {
-  const parsed = wireReply.safeParse(json);
-  if (!parsed.success) {
-    // The path only: an issue's message or input could quote the reply, which can echo the prompt.
-    const path = parsed.error.issues[0]?.path.join('.') ?? '';
-    throw new ModelError('bad-response', `The model reply has an unexpected shape at "${path}"`);
+/** Reads the server-sent events of a streamed reply, `data:` lines up to `[DONE]`, into one reply. */
+async function readStream(response: Response, onData?: () => void): Promise<ModelReply> {
+  const reply = new StreamedReply();
+  if (response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      onData?.();
+      buffer += decoder.decode(value, { stream: true });
+      let end: number;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        reply.line(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+      }
+    }
+    reply.line(buffer + decoder.decode());
   }
-  const { choices, usage } = parsed.data;
-  // `min(1)` above: the first choice is there.
-  const { message, finish_reason } = choices[0]!;
-  return {
-    text: message.content ?? null,
-    toolCalls: (message.tool_calls ?? []).map((call) => ({
-      id: call.id,
-      name: call.function.name,
-      arguments: call.function.arguments,
-    })),
-    finishReason: finishReason(finish_reason),
-    usage: { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens },
-  };
+  return reply.finish();
+}
+
+class StreamedReply {
+  private text: string | null = null;
+  private readonly calls = new Map<number, { id: string; name: string; arguments: string }>();
+  private finishWire: string | undefined;
+  private usage?: { inputTokens: number; outputTokens: number };
+
+  /** One line of the stream: comments, blank lines and other fields are not data. */
+  line(raw: string): void {
+    const line = raw.trimEnd();
+    if (!line.startsWith('data:')) return;
+    const data = line.slice('data:'.length).trim();
+    if (data === '[DONE]') return;
+    let json: unknown;
+    try {
+      json = JSON.parse(data);
+    } catch {
+      throw new ModelError('bad-response', 'A chunk of the model reply is not JSON');
+    }
+    const parsed = wireChunk.safeParse(json);
+    if (!parsed.success) {
+      // The path only: an issue's message or input could quote the reply, which can echo the prompt.
+      const path = parsed.error.issues[0]?.path.join('.') ?? '';
+      throw new ModelError('bad-response', `The model reply has an unexpected shape at "${path}"`);
+    }
+    const { choices, usage } = parsed.data;
+    for (const choice of choices?.slice(0, 1) ?? []) {
+      const delta = choice.delta;
+      if (typeof delta?.content === 'string') this.text = (this.text ?? '') + delta.content;
+      for (const piece of delta?.tool_calls ?? []) {
+        const call = this.calls.get(piece.index) ?? { id: '', name: '', arguments: '' };
+        call.id ||= piece.id ?? '';
+        call.name ||= piece.function?.name ?? '';
+        call.arguments += piece.function?.arguments ?? '';
+        this.calls.set(piece.index, call);
+      }
+      if (choice.finish_reason) this.finishWire = choice.finish_reason;
+    }
+    if (usage) {
+      this.usage = { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
+    }
+  }
+
+  finish(): ModelReply {
+    // The usage chunk is the last one: a stream without it was cut short.
+    if (!this.usage) throw new ModelError('bad-response', 'The model reply has no token usage');
+    const indexes = [...this.calls.keys()].sort((a, b) => a - b);
+    const toolCalls = indexes.map((index, i) => {
+      const call = this.calls.get(index)!;
+      if (!call.id || !call.name) {
+        throw new ModelError(
+          'bad-response',
+          `The model reply has an unexpected shape at "tool_calls.${i}"`,
+        );
+      }
+      return call;
+    });
+    return {
+      text: this.text,
+      toolCalls,
+      finishReason: finishReason(this.finishWire),
+      usage: this.usage,
+    };
+  }
 }
 
 function finishReason(reason: string | null | undefined): ModelFinishReason {
