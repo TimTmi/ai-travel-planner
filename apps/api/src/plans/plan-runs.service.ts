@@ -35,6 +35,7 @@ import { ModelError } from '../model/model-client';
 import { errorFields, logger } from '../observability/logger';
 import { metrics } from '../observability/metrics';
 import { inRunStage, problemRule, usageFields, validatePlanSpan } from '../observability/run-trace';
+import { memberLabel } from './member-label';
 import { reconcileMemberMap, scheduleLabels } from './member-map';
 import { PlanSessionsService } from './plan-sessions.service';
 import { PrismaService } from '../prisma.service';
@@ -113,11 +114,10 @@ function versionOf(
   callerId: string,
 ): VersionInfo {
   const updatedBy = row.updatedBy?.toLowerCase() ?? null;
-  const name = row.updater?.displayName?.trim() ?? '';
   return {
     version: row.version,
     updatedBy,
-    updatedByLabel: name !== '' ? name : updatedBy === callerId ? 'Bạn' : 'Thành viên',
+    updatedByLabel: memberLabel(row.updater?.displayName ?? null, updatedBy, callerId),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -911,9 +911,14 @@ export class PlanRunsService {
 
   /**
    * plan-runs.md §6 step 3, before the body is read: the version the caller's If-Match names, or
-   * null when a DRAFT is edited without one (no check, as before versions).
+   * null when a DRAFT is edited without one (no check, as before versions). A stop report checks
+   * the same way (reports.md §3 step 4) and logs its conflict under its own event.
    */
-  requireVersion(plan: MutablePlan, ifMatch: string | undefined): number | null {
+  requireVersion(
+    plan: MutablePlan,
+    ifMatch: string | undefined,
+    conflictEvent: 'plan.edit_conflict' | 'stop.report_conflict' = 'plan.edit_conflict',
+  ): number | null {
     const sent = ifMatch?.trim() ?? '';
     if (sent === '' || sent === '*') {
       if (plan.status === 'SAVED') {
@@ -926,7 +931,7 @@ export class PlanRunsService {
     }
     const match = /^"(\d{1,9})"$/.exec(sent);
     if (!match || Number(match[1]) !== plan.current.version) {
-      this.logConflict(plan.id, plan.current.version);
+      this.logConflict(plan.id, plan.current.version, conflictEvent);
       throw versionMismatch(plan.current);
     }
     return plan.current.version;
@@ -1190,8 +1195,13 @@ export class PlanRunsService {
     }
   }
 
-  private logConflict(planId: string, currentVersion: number): void {
-    logger.info('plan.edit_conflict', { planId, currentVersion });
+  /** Only ids and numbers: never the If-Match the client sent, which could hold any text. */
+  private logConflict(
+    planId: string,
+    currentVersion: number,
+    event: 'plan.edit_conflict' | 'stop.report_conflict' = 'plan.edit_conflict',
+  ): void {
+    logger.info(event, { planId, currentVersion });
   }
 
   private detailOf(

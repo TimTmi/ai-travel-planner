@@ -43,6 +43,14 @@ enum CompanionReportReason {
   OTHER
 }
 
+/// reports.md §1: why a stop of a saved plan was reported.
+enum StopReportReason {
+  closed
+  wrong_price
+  too_far
+  bad_fit
+}
+
 /// PROPOSING → PROPOSED (stage 1 done, waiting for the first confirmation) → BUILDING → BUILT.
 /// Moving to the next stage is one conditional update, so confirming twice never builds twice.
 /// D19: which request page a plan session was opened on.
@@ -85,6 +93,7 @@ model User {
   blocksReceived           UserBlock[]       @relation("BlockTarget")
   companionReportsFiled    CompanionReport[] @relation("CompanionReporter")
   companionReportsReceived CompanionReport[] @relation("CompanionReported")
+  stopReports              StopReport[]
 
   @@map("users")
 }
@@ -156,6 +165,7 @@ model Plan {
   updater User?        @relation("PlanUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
   run     AgentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
   session PlanSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  reports StopReport[]
 
   @@index([groupId])
   @@index([sessionId])
@@ -201,6 +211,7 @@ model AgentRun {
   toolLog ToolCall[]
   prompts ModelPrompt[]
   plan    Plan?
+  reports StopReport[]
 
   @@index([groupId])
   @@index([sessionId])
@@ -370,6 +381,35 @@ model UserBlock {
   @@id([userId, blockedId])
   @@index([blockedId])
   @@map("blocks")
+}
+
+/// A problem reported on one stop of a SAVED plan (reports.md). Names the stop as it was at report
+/// time (version, index, place, date), so a later edit never changes what was reported. Read by
+/// people only: never by the agent's tools, a prompt or a schedule.
+model StopReport {
+  id          String           @id @default(uuid()) @db.Uuid
+  planId      String           @map("plan_id") @db.Uuid
+  /// The plan's run when reported; null for a manual plan.
+  runId       String?          @map("run_id") @db.Uuid
+  /// Null only if the reporter's user row is gone.
+  reporterId  String?          @map("reporter_id") @db.Uuid
+  planVersion Int              @map("plan_version")
+  stopIndex   Int              @map("stop_index")
+  placeId     String           @map("place_id")
+  /// The stop's date, YYYY-MM-DD, as the schedule has it.
+  date        String
+  reason      StopReportReason
+  /// Never logged (reports.md §1).
+  note        String           @default("")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  plan     Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  run      AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  reporter User?     @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+
+  @@index([planId, createdAt])
+  @@index([runId, createdAt])
+  @@map("stop_reports")
 }
 
 /// Report filed against a companion account.
