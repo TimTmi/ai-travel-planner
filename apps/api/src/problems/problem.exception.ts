@@ -8,6 +8,7 @@ export const PROBLEM_DEFINITIONS = {
   'not-found': { status: 404, title: 'Not found' },
   'run-already-confirmed': { status: 409, title: 'Run already confirmed' },
   'plan-already-saved': { status: 409, title: 'Plan already saved' },
+  'plan-not-saved': { status: 409, title: 'Plan not saved yet' },
   'version-mismatch': { status: 412, title: 'Plan changed since read' },
   'precondition-required': { status: 428, title: 'Version required' },
   'check-in-required': { status: 409, title: 'Check-in required' },
