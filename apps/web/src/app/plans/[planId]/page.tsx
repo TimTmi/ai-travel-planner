@@ -2,13 +2,16 @@
 
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   ExternalLink,
+  Flag,
   Home,
   Lock,
   Plus,
@@ -16,6 +19,7 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  ScrollText,
   SlidersHorizontal,
   Trash2,
   Trees,
@@ -26,6 +30,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../../components/auth-provider';
+import { ReportStopButton } from '../../../components/report-stop-button';
 import { BudgetBar } from '../../../components/ui/budget-bar';
 import { CategoryBadge, getMenuKindVisual } from '../../../components/ui/category-visuals';
 import { EmptyState } from '../../../components/ui/empty-state';
@@ -45,7 +50,7 @@ import {
   type PlaceSummary,
 } from '../../../lib/places-api';
 import {
-  editDraftPlan,
+  editPlan,
   formatLimitLabelVi,
   formatPlanProblemMessage,
   formatViolationRuleVi,
@@ -53,6 +58,7 @@ import {
   labelFromMemberMap,
   pickDefaultMenuItemId,
   savePlanApi,
+  type PlanConflict,
   type PlanDetail,
   type PlanViolation,
   type ScheduleStop,
@@ -101,11 +107,16 @@ export default function PlanDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [addPlaceId, setAddPlaceId] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [updating, setUpdating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saveViolations, setSaveViolations] = useState<PlanViolation[]>([]);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  // D17: another member's edit was stored first (412); shown until reloaded.
+  const [conflict, setConflict] = useState<PlanConflict | null>(null);
+  const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -231,7 +242,10 @@ export default function PlanDetailPage() {
 
   const selfId = user.id.toLowerCase();
   const isCreator = plan.createdBy?.toLowerCase() === selfId;
-  const canEdit = isCreator && plan.status === 'DRAFT';
+  // A draft is its creator's alone; a saved plan is the group's, so every member may edit it, and
+  // each edit is that member's own Save (plan-runs.md §6, D17).
+  const isSaved = plan.status === 'SAVED';
+  const canEdit = isSaved || (isCreator && plan.status === 'DRAFT');
   const canSave = isCreator && (plan.status === 'DRAFT' || plan.needsReview);
   const memberLabels = labelFromMemberMap(plan.memberMap, selfId);
   const placeById = new Map(catalogPlaces.map((p) => [p.id, p]));
@@ -276,7 +290,36 @@ export default function PlanDetailPage() {
     setActionSuccess(null);
   };
 
+  // Search the catalog by name, district or category; the chosen place is the first match when
+  // the one picked before no longer matches.
+  const query = placeQuery.trim().toLocaleLowerCase('vi');
+  const matchingPlaces = query
+    ? catalogPlaces.filter((p) =>
+        [p.name, p.nameEn, p.district, p.categoryVi, p.id].some((field) =>
+          field?.toLocaleLowerCase('vi').includes(query),
+        ),
+      )
+    : catalogPlaces;
+  const chosenAddId = matchingPlaces.some((p) => p.id === addPlaceId)
+    ? addPlaceId
+    : (matchingPlaces[0]?.id ?? '');
+
+  /** Moves a stop to another place in the order (drag and drop, or the up/down buttons). */
+  const moveStop = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= stops.length) return;
+    setStops((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved!);
+      return next;
+    });
+    setExpandedMenus({});
+    setDirty(true);
+    setActionSuccess(null);
+  };
+
   const handleAddStop = async () => {
+    const addPlaceId = chosenAddId;
     if (!addPlaceId) return;
     let detail = placeDetails[addPlaceId];
     if (!detail) {
@@ -294,8 +337,14 @@ export default function PlanDetailPage() {
       defaultItems[member.label] = defaultItemId ? [defaultItemId] : [];
     }
 
+    // A manual draft opens with ?date=<the trip's first date> (groups/[id]/plan/manual).
     const lastStop = stops[stops.length - 1];
-    const defaultDate = lastStop?.date ?? new Date().toISOString().slice(0, 10);
+    const tripDate = new URLSearchParams(window.location.search).get('date');
+    const defaultDate =
+      lastStop?.date ??
+      (tripDate && /^\d{4}-\d{2}-\d{2}$/.test(tripDate)
+        ? tripDate
+        : new Date().toISOString().slice(0, 10));
     const nextIdx = stops.length;
 
     setStops((prev) => [
@@ -320,7 +369,7 @@ export default function PlanDetailPage() {
     setActionSuccess(null);
 
     try {
-      const updated = await editDraftPlan(accessToken, plan.id, { stops });
+      const updated = await editPlan(accessToken, plan.id, { stops }, plan.version);
       setPlan(updated);
       setStops(updated.schedule.stops);
       setDirty(false);
@@ -335,7 +384,7 @@ export default function PlanDetailPage() {
         err,
         'Không thể cập nhật bản nháp. Kiểm tra lại định dạng ngày và giờ (HH:MM).',
       );
-      setActionError(parsed.message);
+      showError(parsed);
       return false;
     } finally {
       setUpdating(false);
@@ -350,8 +399,8 @@ export default function PlanDetailPage() {
 
     try {
       // Auto-sync unsaved manual edits first so backend Save validates the exact visible schedule.
-      if (canEdit && dirty) {
-        const synced = await editDraftPlan(accessToken, plan.id, { stops });
+      if (plan.status === 'DRAFT' && dirty) {
+        const synced = await editPlan(accessToken, plan.id, { stops }, plan.version);
         setPlan(synced);
         setStops(synced.schedule.stops);
         setDirty(false);
@@ -370,10 +419,86 @@ export default function PlanDetailPage() {
         err,
         'Không thể lưu lịch trình. Vui lòng kiểm tra lại các quy tắc.',
       );
-      setActionError(parsed.message);
-      setSaveViolations(parsed.validationErrors);
+      showError(parsed);
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** A 412 shows the conflict banner instead of a plain error; a 422 lists the violations. */
+  function showError(parsed: ReturnType<typeof formatPlanProblemMessage>) {
+    if (parsed.conflict) {
+      setConflict(parsed.conflict);
+      setActionError(null);
+      return;
+    }
+    setActionError(parsed.message);
+    setSaveViolations(parsed.validationErrors);
+  }
+
+  /**
+   * D17: an edit of a saved plan is this member's own Save. They confirm it, the server checks it
+   * like a Save, and only then does the group see it.
+   */
+  const handleSaveSavedEdit = async () => {
+    if (
+      !window.confirm(
+        'Thay đổi sẽ được máy chủ kiểm duyệt và hiển thị ngay cho cả nhóm. Bạn có muốn lưu?',
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setActionError(null);
+    setSaveViolations([]);
+    setActionSuccess(null);
+    try {
+      const saved = await editPlan(accessToken, plan.id, { stops }, plan.version);
+      setPlan(saved);
+      setStops(saved.schedule.stops);
+      setDirty(false);
+      setActionSuccess('Đã lưu thay đổi. Cả nhóm đã thấy lịch trình mới.');
+    } catch (err) {
+      showError(
+        formatPlanProblemMessage(
+          err,
+          'Không thể lưu thay đổi. Lịch trình của nhóm vẫn giữ nguyên như trước.',
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /**
+   * "Reload and re-apply": read the version now stored, keep this member's changes on screen, and
+   * let the next Save send them against that version. `keepMine: false` drops them instead.
+   */
+  const handleReload = async (keepMine: boolean) => {
+    setReloading(true);
+    try {
+      const latest = await getPlanDetail(accessToken, plan.id);
+      setPlan(latest);
+      setConflict(null);
+      setActionError(null);
+      setSaveViolations([]);
+      if (keepMine) {
+        setDirty(true);
+        setActionSuccess(
+          `Đã tải phiên bản mới nhất của ${latest.updatedByLabel}. Thay đổi của bạn vẫn được giữ: kiểm tra lại rồi bấm Lưu thay đổi để áp dụng lên phiên bản này.`,
+        );
+      } else {
+        setStops(latest.schedule.stops);
+        setDirty(false);
+        setExpandedMenus({});
+        setActionSuccess(`Đã tải phiên bản mới nhất của ${latest.updatedByLabel}.`);
+      }
+    } catch (err) {
+      setActionError(
+        formatPlanProblemMessage(err, 'Không thể tải lại lịch trình. Hãy thử lại.').message,
+      );
+    } finally {
+      setReloading(false);
     }
   };
 
@@ -412,10 +537,65 @@ export default function PlanDetailPage() {
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-stone-500">Tạo lúc {formatDateTimeVi(plan.createdAt)}</p>
+          <p className="mt-1 text-xs text-stone-500">
+            Tạo lúc {formatDateTimeVi(plan.createdAt)}
+            {plan.version > 1 && (
+              <>
+                {' · '}Sửa lần cuối bởi <strong>{plan.updatedByLabel}</strong> lúc{' '}
+                {formatDateTimeVi(plan.updatedAt)}
+              </>
+            )}
+          </p>
+          {(plan.runId || isSaved) && (
+            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+              {plan.runId && (
+                <Link
+                  href={`/runs/${plan.runId}`}
+                  className="inline-flex items-center gap-1 text-[#0D6E5B] hover:underline"
+                >
+                  <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Nhật ký lượt AI</span>
+                </Link>
+              )}
+              {isSaved && (
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1 text-[#0D6E5B] hover:underline"
+                >
+                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Báo lỗi của nhóm</span>
+                </Link>
+              )}
+            </p>
+          )}
         </div>
 
-        {canSave && (
+        {isSaved && (
+          <div className="flex flex-wrap gap-2.5">
+            {canSave && !dirty && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveAndShare()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-800 shadow-xs transition-colors hover:border-[#0D6E5B]/40 hover:bg-[#E6F4F1]/40 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>{saving ? 'Đang kiểm duyệt…' : 'Kiểm duyệt lại'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!dirty || saving || conflict !== null}
+              onClick={() => void handleSaveSavedEdit()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0D6E5B] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[#095244] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{saving ? 'Đang kiểm duyệt & lưu…' : 'Lưu thay đổi cho nhóm'}</span>
+            </button>
+          </div>
+        )}
+
+        {!isSaved && canSave && (
           <div className="flex flex-wrap gap-2.5">
             {canEdit && (
               <button
@@ -428,7 +608,7 @@ export default function PlanDetailPage() {
                   className={`h-4 w-4 ${updating ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
-                <span>{updating ? 'Đang kiểm tra…' : 'Cập nhật xem trước'}</span>
+                <span>{updating ? 'Đang kiểm tra…' : 'Kiểm tra'}</span>
               </button>
             )}
             <button
@@ -537,6 +717,48 @@ export default function PlanDetailPage() {
         </div>
       </section>
 
+      {/* D17: someone else's edit was stored first; this member's change is not written. */}
+      {conflict && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-5 text-sm text-amber-950 shadow-xs"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">
+              {conflict.updatedByLabel} đã thay đổi lịch trình này
+              {conflict.updatedAt ? ` lúc ${formatDateTimeVi(conflict.updatedAt)}` : ''}.
+            </p>
+            <p className="mt-1 leading-relaxed">
+              Thay đổi của bạn chưa được lưu, nên không ghi đè lên thay đổi của họ. Hãy tải lại
+              phiên bản mới nhất và áp dụng lại thay đổi của bạn.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={reloading}
+                onClick={() => void handleReload(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${reloading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Tải lại và áp dụng lại</span>
+              </button>
+              <button
+                type="button"
+                disabled={reloading}
+                onClick={() => void handleReload(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-900 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span>Bỏ thay đổi của tôi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Action feedback banners */}
       {actionError && (
         <div
@@ -574,7 +796,12 @@ export default function PlanDetailPage() {
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
             <span>
               Không phát hiện vi phạm quy tắc nào
-              {dirty ? ' (bấm Cập nhật xem trước để kiểm tra lại bản vừa sửa)' : ''}.
+              {dirty
+                ? isSaved
+                  ? ' (bản bạn vừa sửa sẽ được kiểm duyệt khi bấm Lưu thay đổi)'
+                  : ' (bấm Kiểm tra để kiểm tra lại bản vừa sửa)'
+                : ''}
+              .
             </span>
           </div>
         ) : (
@@ -613,7 +840,13 @@ export default function PlanDetailPage() {
             <h2 className="text-lg font-bold text-stone-900">
               Lịch trình chi tiết ({stops.length} điểm dừng)
             </h2>
-            {canEdit && (
+            {isSaved && (
+              <p className="mt-0.5 text-xs text-stone-600">
+                Mọi thành viên đều có thể sửa lịch trình đã lưu. Thay đổi chỉ hiện cho cả nhóm sau
+                khi bạn xác nhận và máy chủ kiểm duyệt đạt mọi quy tắc.
+              </p>
+            )}
+            {canEdit && !isSaved && (
               <p className="mt-0.5 text-xs text-stone-600">
                 Bạn có thể sửa ngày/giờ, bấm <strong>Chỉnh sửa thực đơn</strong> để đổi món ăn/vé
                 (mỗi thành viên cần ít nhất 1 món tại mỗi điểm dừng) hoặc thêm/xóa điểm dừng trước
@@ -646,7 +879,19 @@ export default function PlanDetailPage() {
               return (
                 <div
                   key={`${stop.placeId}-${stopIdx}`}
-                  className="relative flex flex-col gap-3 md:flex-row md:gap-5"
+                  draggable={canEdit}
+                  onDragStart={() => setDragIndex(stopIdx)}
+                  onDragOver={(e) => {
+                    if (canEdit && dragIndex !== null) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (dragIndex !== null) moveStop(dragIndex, stopIdx);
+                    setDragIndex(null);
+                  }}
+                  onDragEnd={() => setDragIndex(null)}
+                  className={`relative flex flex-col gap-3 md:flex-row md:gap-5 ${
+                    canEdit ? 'cursor-grab' : ''
+                  } ${dragIndex === stopIdx ? 'opacity-50' : ''}`}
                 >
                   {/* Left Timeline Rail (Desktop) */}
                   <div className="flex items-center gap-3 md:w-40 md:shrink-0 md:flex-col md:items-end md:gap-1 md:pt-5">
@@ -711,16 +956,51 @@ export default function PlanDetailPage() {
                       </div>
 
                       {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveStop(stopIdx)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Xóa điểm dừng</span>
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Chuyển điểm dừng ${stopIdx + 1} lên trước`}
+                            disabled={stopIdx === 0}
+                            onClick={() => moveStop(stopIdx, stopIdx - 1)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Chuyển điểm dừng ${stopIdx + 1} xuống sau`}
+                            disabled={isLast}
+                            onClick={() => moveStop(stopIdx, stopIdx + 1)}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStop(stopIdx)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Xóa điểm dừng</span>
+                          </button>
+                        </div>
                       )}
                     </div>
+
+                    {/* Report a problem (reports.md §3): only on the stored stops of a saved plan,
+                        so the index sent is the one the group sees. */}
+                    {isSaved && !dirty && conflict === null && (
+                      <div className="mt-3">
+                        <ReportStopButton
+                          key={`${plan.version}-${stopIdx}`}
+                          accessToken={accessToken}
+                          planId={plan.id}
+                          stopIndex={stopIdx}
+                          version={plan.version}
+                          placeLabel={summary?.name ?? stop.placeId}
+                        />
+                      </div>
+                    )}
 
                     {/* Editable Date/Time fields in DRAFT mode */}
                     {canEdit ? (
@@ -927,16 +1207,31 @@ export default function PlanDetailPage() {
         {canEdit && catalogPlaces.length > 0 && (
           <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-stone-300 bg-white p-5 sm:flex-row sm:items-end">
             <div className="flex-1">
-              <label htmlFor="addStopPlace" className="block text-xs font-semibold text-stone-700">
-                Thêm điểm dừng thủ công từ danh mục (tự chọn sẵn vé/món mặc định)
+              <label htmlFor="addStopSearch" className="block text-xs font-semibold text-stone-700">
+                Tìm địa điểm trong danh mục (tên, quận, loại)
+              </label>
+              <input
+                id="addStopSearch"
+                type="search"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                placeholder="vd: bảo tàng, Quận 1, cà phê…"
+                className="mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-[#0D6E5B] focus:outline-none"
+              />
+              <label
+                htmlFor="addStopPlace"
+                className="mt-3 block text-xs font-semibold text-stone-700"
+              >
+                Thêm điểm dừng thủ công từ danh mục (tự chọn sẵn vé/món mặc định) ·{' '}
+                {matchingPlaces.length} kết quả
               </label>
               <select
                 id="addStopPlace"
-                value={addPlaceId}
+                value={chosenAddId}
                 onChange={(e) => setAddPlaceId(e.target.value)}
                 className="mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-[#0D6E5B] focus:outline-none"
               >
-                {catalogPlaces.map((p) => (
+                {matchingPlaces.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} — {p.district} ({p.categoryVi})
                   </option>
@@ -945,6 +1240,7 @@ export default function PlanDetailPage() {
             </div>
             <button
               type="button"
+              disabled={!chosenAddId}
               onClick={() => void handleAddStop()}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0D6E5B] bg-[#E6F4F1] px-4 py-2.5 text-sm font-semibold text-[#095244] transition-colors hover:bg-[#0D6E5B] hover:text-white"
             >

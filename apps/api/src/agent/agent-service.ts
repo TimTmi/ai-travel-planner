@@ -1,5 +1,6 @@
 import type { CostSummary, MemberLabel, PlanRequest, Schedule, Violation } from '../domain/types';
 import { ModelError } from '../model/model-client';
+import type { ModelCallOutcome } from '../observability/metrics';
 import type { WeatherError } from '../weather/weather-source';
 
 // The seam between the agent (track A) and its two callers: the plan-run endpoints (track B, B7)
@@ -71,6 +72,27 @@ export interface ToolCallRecord {
   durationMs: number;
 }
 
+/**
+ * One model call, as the run log keeps it: numbers and labels only, never a prompt or a reply. A
+ * call cut after MODEL_SILENCE_MS of silence and sent again is two records, the first `retry`.
+ */
+export interface ModelCallRecord {
+  stage: 'propose' | 'build';
+  /** The repair rounds of the run before this call: 0 until the first answer is refused. */
+  round: number;
+  /** How long this one call took, cut calls included. */
+  ms: number;
+  /** When the first part of its streamed reply arrived; absent when nothing did. */
+  firstDataMs?: number;
+  /** As on the call's span: `retry` (silent for MODEL_SILENCE_MS), `timeout` (the deadline), `error`. */
+  outcome: ModelCallOutcome;
+  /** Only for a call that answered. */
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Only for a call that answered: the tool calls its reply asked for, 0 for an answer. */
+  toolCalls?: number;
+}
+
 /** What one stage did. Its numbers count this stage only; AgentUsage counts the whole run. */
 export interface AgentTrace {
   /** This stage's tool calls; `seq` continues across the run. */
@@ -85,6 +107,8 @@ export interface AgentTrace {
    * answer that ends the stage at a limit is included, though no repair round sends it back.
    */
   blocked: (string | Violation)[][];
+  /** This stage's model calls, in order, each attempt its own record. */
+  modelCalls: ModelCallRecord[];
 }
 
 export interface Proposal {

@@ -15,7 +15,7 @@ describe('CORS configuration helpers', () => {
     ]);
     expect(createCorsOptions('https://app.vercel.app')).toMatchObject({
       origin: ['https://app.vercel.app'],
-      allowedHeaders: ['Authorization', 'Content-Type'],
+      allowedHeaders: ['Authorization', 'Content-Type', 'If-Match'],
       credentials: false,
     });
   });

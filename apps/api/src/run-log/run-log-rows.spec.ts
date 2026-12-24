@@ -60,6 +60,7 @@ const STAGE1_TRACE: AgentTrace = {
     },
   ],
   repairRounds: 1,
+  modelCalls: [],
   blocked: [['candidates: 7 places, expected 8 to 12']],
 };
 
@@ -141,6 +142,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
       prompts: [],
       toolCalls: [],
       repairRounds: 1,
+      modelCalls: [],
       blocked: [
         [
           { rule: 'pin-missing', detail: 'pinned p128 is not in the schedule' },
@@ -176,6 +178,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
       prompts: ['{"role":"system","content":"Build."}', '{"role":"user","content":"Go."}'],
       toolCalls: [{ seq: 4, tool: 'compute_cost', args: '{}', ok: true, durationMs: 2 }],
       repairRounds: 0,
+      modelCalls: [],
       blocked: [],
     };
     const usage = { ...STAGE1_USAGE, toolCalls: 4 };
@@ -243,6 +246,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
       prompts: ['{"role":"system","content":"Build."}'],
       toolCalls: [{ seq: 4, tool: 'get_weather', args: '{}', ok: true, durationMs: 5 }],
       repairRounds: 0,
+      modelCalls: [],
       blocked: [[{ rule: 'rain', stopIndex: 1, detail: 'outdoor p053 at 14:00, 80% rain' }]],
     };
     const failure = new AgentFailure(
@@ -292,7 +296,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
     };
     const retry = (usage: Partial<AgentUsage>, trace: Partial<AgentTrace> = {}) => ({
       usage: { ...stored.usage, ...usage },
-      trace: { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], ...trace },
+      trace: { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], modelCalls: [], ...trace },
     });
 
     it('refuses a retry built from stale usage that makes no tool call: its repair rounds do not add up', () => {
@@ -382,6 +386,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
           },
         ],
         repairRounds: 0,
+        modelCalls: [],
         blocked: [],
       };
 
@@ -410,6 +415,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
         prompts: [],
         toolCalls: [{ seq: 1, tool: 'look', args: `${NUL}a${NUL}${NUL}`, ok: true, durationMs: 0 }],
         repairRounds: 0,
+        modelCalls: [],
         blocked: [],
       };
 
@@ -428,6 +434,7 @@ describe('runLogRows: one stage of a run, as rows', () => {
         prompts: [],
         toolCalls: [],
         repairRounds: 1,
+        modelCalls: [],
         blocked: [
           [`candidates.1: no place p${NUL}9`],
           [{ rule: 'closed', stopIndex: 0, detail: `p${NUL}9 is closed at 07:00` }],
@@ -452,7 +459,13 @@ describe('runLogRows: one stage of a run, as rows', () => {
 
     it('leaves prompts as they are: they are JSON, which already writes a NUL as \\u0000', () => {
       const prompt = JSON.stringify({ role: 'tool', content: `p${NUL}9` });
-      const trace: AgentTrace = { prompts: [prompt], toolCalls: [], repairRounds: 0, blocked: [] };
+      const trace: AgentTrace = {
+        prompts: [prompt],
+        toolCalls: [],
+        repairRounds: 0,
+        blocked: [],
+        modelCalls: [],
+      };
 
       const rows = runLogRows(RUN, 'propose', { usage: ZERO, trace }, NOTHING_YET);
 

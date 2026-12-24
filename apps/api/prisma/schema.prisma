@@ -43,8 +43,22 @@ enum CompanionReportReason {
   OTHER
 }
 
+/// reports.md §1: why a stop of a saved plan was reported.
+enum StopReportReason {
+  closed
+  wrong_price
+  too_far
+  bad_fit
+}
+
 /// PROPOSING → PROPOSED (stage 1 done, waiting for the first confirmation) → BUILDING → BUILT.
 /// Moving to the next stage is one conditional update, so confirming twice never builds twice.
+/// D19: which request page a plan session was opened on.
+enum PlanSessionMode {
+  AGENT
+  MANUAL
+}
+
 enum AgentRunStage {
   PROPOSING
   PROPOSED
@@ -64,8 +78,10 @@ model User {
   createdAt                DateTime          @default(now()) @map("created_at")
   members                  GroupMember[]
   groupsCreated            Group[]
-  plansCreated             Plan[]
+  plansCreated             Plan[]            @relation("PlanCreator")
+  plansUpdated             Plan[]            @relation("PlanUpdater")
   runs                     AgentRun[]
+  planSessions             PlanSession[]
   wantToGo                 WantToGo[]
   checkIns                 CheckIn[]
   reviews                  Review[]
@@ -77,6 +93,7 @@ model User {
   blocksReceived           UserBlock[]       @relation("BlockTarget")
   companionReportsFiled    CompanionReport[] @relation("CompanionReporter")
   companionReportsReceived CompanionReport[] @relation("CompanionReported")
+  stopReports              StopReport[]
 
   @@map("users")
 }
@@ -92,6 +109,7 @@ model Group {
   members     GroupMember[]
   plans       Plan[]
   runs        AgentRun[]
+  sessions    PlanSession[]
 
   creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
@@ -124,13 +142,33 @@ model Plan {
   schedule              Json?
   /// The run that built this plan. Unique, so one run can never produce two plans.
   runId                 String?    @unique @map("run_id") @db.Uuid
+  /// [{ label: "m1", userId }]: starts as the run's memberMap, reconciled with the group's current
+  /// members on every read and stored by PUT and Save (plan-runs.md §2, red-team A07).
+  memberMap             Json       @default("[]") @map("member_map")
+  /// A manual plan's trip (dates, dayStart, dayEnd, start), read where an agent plan reads its
+  /// run's request (plan-runs.md §9). Null on agent plans.
+  request               Json?
+  /// The plan session it was planned in (D19, plan-sessions.md). Several plans may share one.
+  sessionId             String?    @map("session_id") @db.Uuid
   createdAt             DateTime   @default(now()) @map("created_at")
 
-  group   Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  creator User?     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
-  run     AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  /// Editing together (D17, plan-runs.md §3): 1 at creation, +1 on every write that answers 200;
+  /// PUT's If-Match is checked against it, and the write matches it so a stale edit is never stored.
+  version   Int      @default(1)
+  /// Whose write made this version, and when. Set explicitly (not @updatedAt): a cap change's
+  /// needsReview flag is not a new version.
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  group   Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator User?        @relation("PlanCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater User?        @relation("PlanUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+  run     AgentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
+  session PlanSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  reports StopReport[]
 
   @@index([groupId])
+  @@index([sessionId])
   @@map("plans")
 }
 
@@ -160,19 +198,49 @@ model AgentRun {
   startedAt    DateTime      @default(now()) @map("started_at")
 
   /// Tokens over every model call that answered, both stages (AgentUsage): the cost of a plan.
-  inputTokens       Int  @default(0) @map("input_tokens")
-  outputTokens      Int  @default(0) @map("output_tokens")
+  inputTokens       Int     @default(0) @map("input_tokens")
+  outputTokens      Int     @default(0) @map("output_tokens")
   /// [{ stage, problems }]: one entry per answer the checks refused, both stages, in order.
-  violationsBlocked Json @default("[]") @map("violations_blocked")
+  violationsBlocked Json    @default("[]") @map("violations_blocked")
+  /// The plan session the run was started in (D19, plan-sessions.md); one session may hold several.
+  sessionId         String? @map("session_id") @db.Uuid
 
   group   Group         @relation(fields: [groupId], references: [id], onDelete: Cascade)
   creator User          @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  session PlanSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   toolLog ToolCall[]
   prompts ModelPrompt[]
   plan    Plan?
+  reports StopReport[]
 
   @@index([groupId])
+  @@index([sessionId])
   @@map("agent_runs")
+}
+
+/// D19: the time a person takes to plan one trip, from opening the request page to the first Save
+/// (plan-sessions.md). Every time is the server's. Holds ids and counts only.
+model PlanSession {
+  id                String          @id @default(uuid()) @db.Uuid
+  groupId           String          @map("group_id") @db.Uuid
+  createdBy         String          @map("created_by") @db.Uuid
+  mode              PlanSessionMode
+  openedAt          DateTime        @map("opened_at")
+  /// Set once, by the first Save that turns one of its plans SAVED; null while open.
+  savedAt           DateTime?       @map("saved_at")
+  durationMs        Int?            @map("duration_ms")
+  /// PUTs that changed an agent-built draft (agent mode only).
+  editsBeforeSave   Int             @default(0) @map("edits_before_save")
+  /// Problems found by each check that refused (plan-sessions.md §3).
+  violationsBlocked Int             @default(0) @map("violations_blocked")
+
+  group   Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  creator User       @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  runs    AgentRun[]
+  plans   Plan[]
+
+  @@index([groupId])
+  @@map("plan_sessions")
 }
 
 /// One tool call exactly as the model made it, rejected calls included.
@@ -313,6 +381,35 @@ model UserBlock {
   @@id([userId, blockedId])
   @@index([blockedId])
   @@map("blocks")
+}
+
+/// A problem reported on one stop of a SAVED plan (reports.md). Names the stop as it was at report
+/// time (version, index, place, date), so a later edit never changes what was reported. Read by
+/// people only: never by the agent's tools, a prompt or a schedule.
+model StopReport {
+  id          String           @id @default(uuid()) @db.Uuid
+  planId      String           @map("plan_id") @db.Uuid
+  /// The plan's run when reported; null for a manual plan.
+  runId       String?          @map("run_id") @db.Uuid
+  /// Null only if the reporter's user row is gone.
+  reporterId  String?          @map("reporter_id") @db.Uuid
+  planVersion Int              @map("plan_version")
+  stopIndex   Int              @map("stop_index")
+  placeId     String           @map("place_id")
+  /// The stop's date, YYYY-MM-DD, as the schedule has it.
+  date        String
+  reason      StopReportReason
+  /// Never logged (reports.md §1).
+  note        String           @default("")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  plan     Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  run      AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  reporter User?     @relation(fields: [reporterId], references: [id], onDelete: SetNull)
+
+  @@index([planId, createdAt])
+  @@index([runId, createdAt])
+  @@map("stop_reports")
 }
 
 /// Report filed against a companion account.

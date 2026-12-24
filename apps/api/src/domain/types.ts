@@ -171,7 +171,8 @@ export const VIOLATION_RULES = [
   'rain',
   'missing-ticket',
   'no-item',
-  // Agent drafts only, never a Save rule: the user may edit the schedule by hand.
+  // Agent drafts only: the user may edit the schedule by hand. Save (and an edit of a SAVED plan)
+  // uses `no-stops` only for a schedule with no stop at all (plan-runs.md §7, red-team A08).
   'pin-missing',
   'removed-present',
   'no-stops',

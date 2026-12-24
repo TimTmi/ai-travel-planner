@@ -152,7 +152,11 @@ export class RecordingModel implements ModelClient {
     return this.inner.modelId;
   }
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+  async complete(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onData?: () => void,
+  ): Promise<ModelReply> {
     const started = this.clock.now();
     const record: ModelCallRecord = {
       stage: this.stage,
@@ -162,7 +166,7 @@ export class RecordingModel implements ModelClient {
     };
     this.calls.push(record);
     try {
-      const reply = await this.inner.complete(request, signal);
+      const reply = await this.inner.complete(request, signal, onData);
       record.finishReason = reply.finishReason;
       record.inputTokens = reply.usage.inputTokens;
       record.outputTokens = reply.usage.outputTokens;

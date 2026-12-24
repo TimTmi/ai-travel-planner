@@ -10,7 +10,8 @@ import { withLogContext, type LogFields } from './logger';
 // (RunTraceIdGenerator reads it from the log context). Every line logged inside carries runId,
 // groupId and traceId. Never a user id, a name or an email: not in a field, not in an attribute.
 
-export type RunStageName = 'propose' | 'build' | 'save';
+/** `report`: a stop of the run's plan reported (reports.md §1), a request of its own. */
+export type RunStageName = 'propose' | 'build' | 'save' | 'report';
 
 /**
  * The API's tracer, taken on each use: a tracer kept from before the provider is replaced (a test
