@@ -8,6 +8,8 @@ export const PROBLEM_DEFINITIONS = {
   'not-found': { status: 404, title: 'Not found' },
   'run-already-confirmed': { status: 409, title: 'Run already confirmed' },
   'plan-already-saved': { status: 409, title: 'Plan already saved' },
+  'version-mismatch': { status: 412, title: 'Plan changed since read' },
+  'precondition-required': { status: 428, title: 'Version required' },
   'check-in-required': { status: 409, title: 'Check-in required' },
   'post-not-pending': { status: 409, title: 'Post is not pending review' },
   'cap-above-group-total': { status: 422, title: 'Cap above group total' },
@@ -34,12 +36,16 @@ export interface ProblemDetails {
   detail: string;
   errors?: ProblemErrorItem[];
   groupTotalVnd?: number;
+  currentVersion?: number;
+  updatedByLabel?: string;
+  updatedAt?: string;
 }
 
-export interface ProblemExtensions {
-  errors?: ProblemErrorItem[];
-  groupTotalVnd?: number;
-}
+/** Members a problem may carry besides the standard five (plan-runs.md §1, spending-cap.md §3). */
+export type ProblemExtensions = Pick<
+  ProblemDetails,
+  'errors' | 'groupTotalVnd' | 'currentVersion' | 'updatedByLabel' | 'updatedAt'
+>;
 
 export class ProblemException extends Error {
   readonly slug: ProblemSlug;
@@ -58,10 +64,9 @@ export class ProblemException extends Error {
       title: definition.title,
       status: definition.status,
       detail,
-      ...(extensions?.errors !== undefined ? { errors: extensions.errors } : {}),
-      ...(extensions?.groupTotalVnd !== undefined
-        ? { groupTotalVnd: extensions.groupTotalVnd }
-        : {}),
+      ...Object.fromEntries(
+        Object.entries(extensions ?? {}).filter(([, value]) => value !== undefined),
+      ),
     };
   }
 }

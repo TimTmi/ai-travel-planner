@@ -19,9 +19,10 @@ import {
   type AgentTrace,
   type AgentUsage,
   type AgentWarning,
+  type ModelCallRecord,
   type ToolCallRecord,
 } from './agent-service';
-import { LIMITS, MODEL_CALL_MS, STOP_AT_MS } from './limits';
+import { LIMITS, MODEL_SILENCE_MS, STOP_AT_MS } from './limits';
 import { NO_TOOLS_LEFT, lastCallKept, repairNote } from './prompts';
 import type { RunClock } from './run-clock';
 import {
@@ -95,6 +96,7 @@ export class StageRun {
   private readonly records: ToolCallRecord[] = [];
   private readonly prompts: string[] = [];
   private readonly blocked: (string | Violation)[][] = [];
+  private readonly modelCalls: ModelCallRecord[] = [];
   private readonly modelTools: ModelTool[];
   private repairRounds = 0;
   /** The open repair round's span: the parent of the calls and the check made in it. */
@@ -145,6 +147,7 @@ export class StageRun {
       prompts: [...this.prompts],
       repairRounds: this.repairRounds,
       blocked: [...this.blocked],
+      modelCalls: [...this.modelCalls],
     };
   }
 
@@ -279,8 +282,9 @@ export class StageRun {
   }
 
   /**
-   * One model call, cut after MODEL_CALL_MS and sent again while the run has time: a stalled call
-   * would otherwise spend the run's time. The run's deadline cuts any of them as before.
+   * One model call, cut once it has sent nothing for MODEL_SILENCE_MS and sent again while the run
+   * has time: a stalled call would otherwise spend the run's time, while one still writing its
+   * reply goes on. The run's deadline cuts any of them as before.
    */
   private async complete(request: ModelRequest): Promise<ModelReply> {
     for (;;) {
@@ -289,34 +293,62 @@ export class StageRun {
       this.signal.addEventListener('abort', cut, { once: true });
       if (this.signal.aborted) cut();
       let stalled = false;
-      const cancel = this.deps.clock.setTimer(() => {
-        stalled = true;
-        cut();
-      }, MODEL_CALL_MS);
+      const started = this.deps.clock.now();
+      let firstData: number | undefined;
+      const silence = () =>
+        this.deps.clock.setTimer(() => {
+          stalled = true;
+          cut();
+        }, MODEL_SILENCE_MS);
+      let cancel = silence();
+      const onData = () => {
+        firstData ??= this.deps.clock.now() - started;
+        cancel();
+        cancel = silence();
+      };
       const span = tracer().startSpan(
         'model_call',
         { attributes: { stage: this.stage, 'model.id': this.deps.model.modelId } },
         this.parent(),
       );
       try {
-        const reply = await this.deps.model.complete(request, call.signal);
+        const reply = await this.deps.model.complete(request, call.signal, onData);
         endModelCall(span, 'ok', reply.usage);
+        this.recordCall(started, firstData, 'ok', reply);
         return reply;
       } catch (error) {
         const retry = stalled && !this.signal.aborted;
         const aborted = error instanceof ModelError && error.kind === 'aborted';
-        endModelCall(
-          span,
-          retry && aborted ? 'retry' : aborted ? 'timeout' : 'error',
-          undefined,
-          error,
-        );
+        const outcome = retry && aborted ? 'retry' : aborted ? 'timeout' : 'error';
+        endModelCall(span, outcome, undefined, error);
+        this.recordCall(started, firstData, outcome);
         if (!(retry && aborted)) throw error;
       } finally {
         cancel();
         this.signal.removeEventListener('abort', cut);
       }
     }
+  }
+
+  /** Records one model call for the run log, measured as its span is. */
+  private recordCall(
+    started: number,
+    firstData: number | undefined,
+    outcome: ModelCallOutcome,
+    reply?: ModelReply,
+  ): void {
+    this.modelCalls.push({
+      stage: this.stage,
+      round: this.start.repairRounds + this.repairRounds,
+      ms: Math.round(this.deps.clock.now() - started),
+      ...(firstData !== undefined && { firstDataMs: Math.round(firstData) }),
+      outcome,
+      ...(reply && {
+        inputTokens: reply.usage.inputTokens,
+        outputTokens: reply.usage.outputTokens,
+        toolCalls: reply.toolCalls.length,
+      }),
+    });
   }
 
   /**
@@ -410,7 +442,7 @@ export class StageRun {
 }
 
 /**
- * Ends a model call's span. `retry`: stalled past MODEL_CALL_MS and sent again; `timeout`: cut by
+ * Ends a model call's span. `retry`: silent for MODEL_SILENCE_MS and sent again; `timeout`: cut by
  * the run's deadline; `error`: the model service failed (its kind and status, never its detail).
  */
 function endModelCall(

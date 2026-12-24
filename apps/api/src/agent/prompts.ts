@@ -196,8 +196,21 @@ export const BUILD_SYSTEM = [
   JSON.stringify(SCHEDULE_EXAMPLE),
 ].join('\n');
 
+/**
+ * Stage 1's answer rule for this run's members, by label only. In PR #97's Eval, d08 left out
+ * every score for m5, and each of its 12 candidates was refused, so a whole repair round went on
+ * one label; o12 in the diagnostic run after it proposed 13 places (AI-LOG, PA#5 agent speed).
+ */
+export function scoresFor(request: Pick<PlanRequest, 'members'>): string {
+  const labels = request.members.map((m) => m.label);
+  return (
+    `Answer with ${MIN_CANDIDATES} to ${MAX_CANDIDATES} candidates. Every candidate has exactly ` +
+    `one score for each of ${labels.join(', ')}: ${labels.length} score${labels.length === 1 ? '' : 's'} a candidate, none left out.`
+  );
+}
+
 export function proposeOpening(request: PlanRequest): string {
-  const lines = [`The request:\n${JSON.stringify(requestForModel(request))}`];
+  const lines = [`The request:\n${JSON.stringify(requestForModel(request))}`, scoresFor(request)];
   const { start } = request;
   // Both frames refused in the A1 baseline named the start place (AI-LOG, PA#4 A1).
   if ('placeId' in start) {

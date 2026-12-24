@@ -65,7 +65,7 @@ function usage(over: Partial<AgentUsage>): AgentUsage {
 }
 
 function trace(over: Partial<AgentTrace>): AgentTrace {
-  return { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], ...over };
+  return { prompts: [], toolCalls: [], repairRounds: 0, blocked: [], modelCalls: [], ...over };
 }
 
 // Stage 1: two tool calls, one refused; one answer refused and repaired.
@@ -91,6 +91,7 @@ const STAGE1 = {
       },
     ],
     repairRounds: 1,
+    modelCalls: [],
     blocked: [['candidates: 7 places, expected 8 to 12']],
   }),
 };
@@ -234,6 +235,7 @@ describe('RunLogService on the database', () => {
           },
         ],
         repairRounds: 1,
+        modelCalls: [],
         blocked: [[MISSING_P128]],
       }),
       true,
@@ -357,6 +359,7 @@ describe('RunLogService on the database', () => {
           },
         ],
         repairRounds: 1,
+        modelCalls: [],
         blocked: [
           [`candidates.1: no place p${NUL}9`],
           [{ rule: 'closed', stopIndex: 0, detail: `p${NUL}9 is closed at 07:00` }],

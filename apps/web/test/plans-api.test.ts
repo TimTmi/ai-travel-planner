@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { ApiProblemError } from '../src/lib/api-client';
 import {
   confirmPlanRun,
+  createManualPlan,
   defaultWeekendDates,
-  editDraftPlan,
+  editPlan,
   formatPlanProblemMessage,
   formatViolationRuleVi,
   getPlanDetail,
   labelFromMemberMap,
   listGroupPlans,
+  openPlanSession,
   pickDefaultMenuItemId,
   savePlanApi,
   startPlanRun,
@@ -20,6 +22,7 @@ const BOB = '1f0e5b2a-6c4d-4e8f-9a1b-3c5d7e9f0a2b';
 const GROUP_ID = '0b6c3a2e-5d1f-4c8a-9e7b-2f4d6a8c0e13';
 const RUN_ID = 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const PLAN_ID = 'c4e8a1f0-3b7d-4a29-8f6e-5d1c9b2a7e40';
+const SESSION_ID = '5c1e9a7b-3d2f-4b8e-a6c0-9f1d3e5b7a24';
 
 describe('plans-api pure helpers', () => {
   it('maps memberMap labels to Bạn and Thành viên N without exposing UUIDs', () => {
@@ -138,6 +141,42 @@ describe('plans-api pure helpers', () => {
       validationErrors: [],
       retryable: false,
     });
+
+    // D17: another member's edit was stored first; the banner names who and when.
+    const conflictErr = new ApiProblemError({
+      type: 'https://ai-travel-planner.example/problems/version-mismatch',
+      title: 'Plan changed since read',
+      status: 412,
+      detail: 'The plan is at version 4; reload it and apply the change again.',
+      currentVersion: 4,
+      updatedByLabel: 'Lan',
+      updatedAt: '2026-12-24T07:02:11.000Z',
+    });
+    expect(formatPlanProblemMessage(conflictErr, 'Lỗi')).toEqual({
+      message: 'Lan đã thay đổi lịch trình này trước bạn. Thay đổi của bạn chưa được lưu.',
+      validationErrors: [],
+      retryable: false,
+      conflict: { currentVersion: 4, updatedByLabel: 'Lan', updatedAt: '2026-12-24T07:02:11.000Z' },
+    });
+  });
+});
+
+describe('editPlan', () => {
+  it('sends the version it read as a strong If-Match (plan-runs.md §6)', async () => {
+    let sent: Record<string, string> = {};
+    const mockFetch: typeof fetch = async (_input, init) => {
+      sent = (init?.headers ?? {}) as Record<string, string>;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    await editPlan('tok-1', PLAN_ID, { stops: [] }, 7, {
+      baseUrl: 'https://api.example.test',
+      fetchImpl: mockFetch,
+    });
+    expect(sent).toMatchObject({
+      Authorization: 'Bearer tok-1',
+      'Content-Type': 'application/json',
+      'If-Match': '"7"',
+    });
   });
 });
 
@@ -163,19 +202,56 @@ describe('plans-api HTTP wrappers', () => {
 
     const cfg = { baseUrl: 'https://api.example.test', fetchImpl: mockFetch };
 
+    await openPlanSession('tok-1', GROUP_ID, 'agent', cfg);
+    await createManualPlan(
+      'tok-1',
+      GROUP_ID,
+      {
+        dates: ['2026-12-12'],
+        dayStart: '08:00',
+        dayEnd: '21:00',
+        start: { placeId: 'p001' },
+        sessionId: SESSION_ID,
+      },
+      cfg,
+    );
     await startPlanRun(
       'tok-1',
       GROUP_ID,
-      { dates: ['2026-12-12'], dayStart: '08:00', dayEnd: '21:00', start: { placeId: 'p001' } },
+      {
+        dates: ['2026-12-12'],
+        dayStart: '08:00',
+        dayEnd: '21:00',
+        start: { placeId: 'p001' },
+        sessionId: SESSION_ID,
+      },
       cfg,
     );
     await confirmPlanRun('tok-1', RUN_ID, ['p001'], ['p002'], cfg);
-    await editDraftPlan('tok-1', PLAN_ID, { stops: [] }, cfg);
+    await editPlan('tok-1', PLAN_ID, { stops: [] }, 3, cfg);
     await savePlanApi('tok-1', PLAN_ID, cfg);
     await listGroupPlans('tok-1', GROUP_ID, cfg);
     await getPlanDetail('tok-1', PLAN_ID, cfg);
 
     expect(calls).toEqual([
+      {
+        url: `https://api.example.test/v1/groups/${GROUP_ID}/plan-sessions`,
+        method: 'POST',
+        auth: 'Bearer tok-1',
+        body: JSON.stringify({ mode: 'agent' }),
+      },
+      {
+        url: `https://api.example.test/v1/groups/${GROUP_ID}/plans`,
+        method: 'POST',
+        auth: 'Bearer tok-1',
+        body: JSON.stringify({
+          dates: ['2026-12-12'],
+          dayStart: '08:00',
+          dayEnd: '21:00',
+          start: { placeId: 'p001' },
+          sessionId: SESSION_ID,
+        }),
+      },
       {
         url: `https://api.example.test/v1/groups/${GROUP_ID}/plan-runs`,
         method: 'POST',
@@ -185,6 +261,7 @@ describe('plans-api HTTP wrappers', () => {
           dayStart: '08:00',
           dayEnd: '21:00',
           start: { placeId: 'p001' },
+          sessionId: SESSION_ID,
         }),
       },
       {

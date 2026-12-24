@@ -10,6 +10,7 @@ import {
   Copy,
   Crown,
   Gauge,
+  Hand,
   Link2,
   Lock,
   RefreshCw,
@@ -273,6 +274,13 @@ export default function GroupDetailPage() {
           >
             <Sparkles className="h-4 w-4 text-amber-300" aria-hidden="true" />
             <span>Lập lịch trình với AI</span>
+          </Link>
+          <Link
+            href={`/groups/${group.id}/plan/manual`}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#0D6E5B]/30 bg-white px-4 py-2.5 text-sm font-semibold text-[#095244] shadow-xs transition-all hover:-translate-y-0.5 hover:bg-[#E6F4F1]"
+          >
+            <Hand className="h-4 w-4" aria-hidden="true" />
+            <span>Lập thủ công</span>
           </Link>
         </div>
       </div>

@@ -40,6 +40,17 @@ export interface StartPlanRunRequest {
   dayStart: string;
   dayEnd: string;
   start: StartPoint;
+  /** The page's plan session (D19), so Save can close it with the server's times. */
+  sessionId?: string;
+}
+
+export type PlanSessionMode = 'agent' | 'manual';
+
+export interface PlanSession {
+  id: string;
+  groupId: string;
+  mode: PlanSessionMode;
+  openedAt: string;
 }
 
 export interface PlanRunProposal {
@@ -90,6 +101,12 @@ export interface PlanDetail {
   violations: PlanViolation[];
   warning: AgentWarning | null;
   createdAt: string;
+  /** Editing together (plan-runs.md §3): sent back in If-Match by the next edit. */
+  version: number;
+  updatedBy: string | null;
+  /** Who made this version, for "who changed it": a display name, "Bạn" or "Thành viên". */
+  updatedByLabel: string;
+  updatedAt: string;
 }
 
 export interface ConfirmRunResponse {
@@ -226,10 +243,18 @@ export function defaultWeekendDates(now: Date = new Date()): [string, string] {
   return [sat, sun];
 }
 
+/** Someone else's edit was stored first (412 version-mismatch, plan-runs.md §6). */
+export interface PlanConflict {
+  currentVersion: number;
+  updatedByLabel: string;
+  updatedAt: string;
+}
+
 export interface ParsedPlanError {
   message: string;
   validationErrors: PlanViolation[];
   retryable: boolean;
+  conflict?: PlanConflict;
 }
 
 export function formatPlanProblemMessage(error: unknown, fallback: string): ParsedPlanError {
@@ -256,9 +281,22 @@ export function formatPlanProblemMessage(error: unknown, fallback: string): Pars
           validationErrors: [],
           retryable: false,
         };
-      case 'plan-already-saved':
+      case 'version-mismatch': {
+        const label = error.problem.updatedByLabel ?? 'Một thành viên';
         return {
-          message: 'Lịch trình này đã được lưu và chia sẻ cho nhóm nên không thể chỉnh sửa nữa.',
+          message: `${label} đã thay đổi lịch trình này trước bạn. Thay đổi của bạn chưa được lưu.`,
+          validationErrors: [],
+          retryable: false,
+          conflict: {
+            currentVersion: error.problem.currentVersion ?? 0,
+            updatedByLabel: label,
+            updatedAt: error.problem.updatedAt ?? '',
+          },
+        };
+      }
+      case 'precondition-required':
+        return {
+          message: 'Trang này đã cũ. Hãy tải lại lịch trình rồi chỉnh sửa lại.',
           validationErrors: [],
           retryable: false,
         };
@@ -298,6 +336,36 @@ export function formatPlanProblemMessage(error: unknown, fallback: string): Pars
   };
 }
 
+/** Opens a plan session when a request page opens (docs/contract/plan-sessions.md §2). */
+export async function openPlanSession(
+  accessToken: string,
+  groupId: string,
+  mode: PlanSessionMode,
+  config?: PlansApiConfig,
+): Promise<PlanSession> {
+  return apiFetch<PlanSession>(`/v1/groups/${encodeURIComponent(groupId)}/plan-sessions`, {
+    method: 'POST',
+    accessToken,
+    body: { mode },
+    ...config,
+  });
+}
+
+/** Manual mode: an empty DRAFT for the trip, then PUT and Save (plan-runs.md §9). */
+export async function createManualPlan(
+  accessToken: string,
+  groupId: string,
+  body: Omit<StartPlanRunRequest, 'sessionId'> & { sessionId: string },
+  config?: PlansApiConfig,
+): Promise<PlanDetail> {
+  return apiFetch<PlanDetail>(`/v1/groups/${encodeURIComponent(groupId)}/plans`, {
+    method: 'POST',
+    accessToken,
+    body,
+    ...config,
+  });
+}
+
 export async function startPlanRun(
   accessToken: string,
   groupId: string,
@@ -327,15 +395,21 @@ export async function confirmPlanRun(
   });
 }
 
-export async function editDraftPlan(
+/**
+ * PUT /v1/plans/{planId} (plan-runs.md §6): a draft's preview, or a member's edit of a saved plan,
+ * sent with the version it was read at so a change made meanwhile answers 412, never overwritten.
+ */
+export async function editPlan(
   accessToken: string,
   planId: string,
   schedule: ScheduleJson,
+  version: number,
   config?: PlansApiConfig,
 ): Promise<PlanDetail> {
   return apiFetch<PlanDetail>(`/v1/plans/${encodeURIComponent(planId)}`, {
     method: 'PUT',
     accessToken,
+    headers: { 'If-Match': `"${version}"` },
     body: schedule,
     ...config,
   });

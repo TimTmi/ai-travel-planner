@@ -82,7 +82,7 @@ describe('API CORS', () => {
     await harness?.close();
   });
 
-  it('allows only the configured web origin and supports Authorization preflight', async () => {
+  it('allows only the configured web origin and supports Authorization and If-Match preflight', async () => {
     const allowed = await request(harness.app.getHttpServer())
       .get('/health')
       .set('Origin', 'https://web.example');
@@ -93,9 +93,16 @@ describe('API CORS', () => {
       .options('/health')
       .set('Origin', 'https://web.example')
       .set('Access-Control-Request-Method', 'PUT')
-      .set('Access-Control-Request-Headers', 'authorization,content-type');
+      .set('Access-Control-Request-Headers', 'authorization,content-type,if-match');
     expect(preflight.status).toBe(204);
     expect(preflight.headers['access-control-allow-origin']).toBe('https://web.example');
+    // An edit of a saved plan sends If-Match (plan-runs.md §6): the browser must be allowed to.
+    expect(
+      String(preflight.headers['access-control-allow-headers'])
+        .toLowerCase()
+        .split(',')
+        .map((h) => h.trim()),
+    ).toEqual(expect.arrayContaining(['authorization', 'content-type', 'if-match']));
 
     const blocked = await request(harness.app.getHttpServer())
       .get('/health')

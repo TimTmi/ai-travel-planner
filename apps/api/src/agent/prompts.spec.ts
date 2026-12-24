@@ -23,6 +23,7 @@ import {
   lastCallKept,
   buildOpening,
   proposeOpening,
+  scoresFor,
 } from './prompts';
 import { agentTools } from './tools';
 import { WEATHER_UNAVAILABLE } from './tools/read-weather';
@@ -272,6 +273,23 @@ describe('proposeOpening', () => {
   it('names the start place and keeps it out of the frame unless it is a candidate', () => {
     const lines = proposeOpening(request).split('\n');
     expect(lines.filter((l) => l.includes('p016') && l.includes('frame'))).toHaveLength(1);
+  });
+
+  it('names every member label of the run in the score rule, with the count of candidates', () => {
+    const members = (['m1', 'm2', 'm3', 'm4', 'm5'] as const).map((label) => ({
+      label,
+      capVnd: null,
+      interests: [],
+    }));
+    const lines = proposeOpening({ ...request, members }).split('\n');
+    const rule = lines.filter((l) => l.includes('score'));
+    expect(rule).toEqual([scoresFor({ members })]);
+    expect(rule[0]).toContain('each of m1, m2, m3, m4, m5: 5 scores');
+    expect(rule[0]).toContain(`${MIN_CANDIDATES} to ${MAX_CANDIDATES} candidates`);
+  });
+
+  it('names the one member of a run of one', () => {
+    expect(scoresFor(request)).toContain('each of m1: 1 score a candidate');
   });
 
   it('says nothing of a start that is a point, not a place', () => {

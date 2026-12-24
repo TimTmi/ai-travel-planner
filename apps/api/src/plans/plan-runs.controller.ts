@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SupabaseAuthGuard, type AuthenticatedUser } from '../auth/supabase-auth.guard';
 import { isUuid } from '../groups/spending-cap.service';
@@ -13,7 +13,18 @@ import {
   type PlanRunProposalResponse,
 } from './plan-runs.service';
 
-function requireCallerUuid(caller: AuthenticatedUser): string {
+/** The part of the response a handler sets a header on (no import from the transitive 'express'). */
+interface HeaderResponse {
+  setHeader(name: string, value: string): unknown;
+}
+
+/** plan-runs.md §3: a single plan's version as a strong ETag, the value If-Match sends back. */
+function withETag(res: HeaderResponse, plan: PlanDetailResponse): PlanDetailResponse {
+  res.setHeader('ETag', `"${plan.version}"`);
+  return plan;
+}
+
+export function requireCallerUuid(caller: AuthenticatedUser): string {
   const callerId = caller.id.toLowerCase();
   if (!isUuid(callerId)) {
     throw new ProblemException('unauthenticated', 'The access token subject is invalid.');
@@ -62,20 +73,24 @@ export class PlanRunsController {
     return this.planRuns.confirmRun(run, callerId, pins, removals);
   }
 
+  // §6: 401 → 404 → 428/412 → invalid-json → validation. The version is checked after ownership
+  // and before the body is read.
   @Put('plans/:planId')
-  async editDraft(
+  async editPlan(
     @Param('planId') rawPlanId: string,
     @CurrentUser() caller: AuthenticatedUser,
-    @Req() req: JsonBodyRequest,
+    @Req() req: JsonBodyRequest & { headers: { 'if-match'?: string } },
+    @Res({ passthrough: true }) res: HeaderResponse,
   ): Promise<PlanDetailResponse> {
     const callerId = requireCallerUuid(caller);
-    const plan = await this.planRuns.loadPlanForMutation(rawPlanId.toLowerCase(), callerId, true);
+    const plan = await this.planRuns.loadPlanForMutation(rawPlanId.toLowerCase(), callerId, 'edit');
+    const expectedVersion = this.planRuns.requireVersion(plan, req.headers['if-match']);
 
     const body = await readJsonBody(req);
     const allowedLabels = new Set<string>(plan.memberMap.map((m) => m.label));
     const schedule = validateManualScheduleBody(body, allowedLabels);
 
-    return this.planRuns.editDraftPlan(plan, schedule);
+    return withETag(res, await this.planRuns.editPlan(plan, schedule, expectedVersion));
   }
 
   @Post('plans/:planId/save')
@@ -83,9 +98,26 @@ export class PlanRunsController {
   async savePlan(
     @Param('planId') rawPlanId: string,
     @CurrentUser() caller: AuthenticatedUser,
+    @Res({ passthrough: true }) res: HeaderResponse,
   ): Promise<PlanDetailResponse> {
     const callerId = requireCallerUuid(caller);
-    return this.planRuns.savePlan(rawPlanId.toLowerCase(), callerId);
+    return withETag(res, await this.planRuns.savePlan(rawPlanId.toLowerCase(), callerId));
+  }
+
+  @Post('groups/:groupId/plans')
+  async createManualPlan(
+    @Param('groupId') rawGroupId: string,
+    @CurrentUser() caller: AuthenticatedUser,
+    @Req() req: JsonBodyRequest,
+  ): Promise<PlanDetailResponse> {
+    const callerId = requireCallerUuid(caller);
+    const groupId = rawGroupId.toLowerCase();
+    if (!(await this.planRuns.verifyGroupMembership(groupId, callerId))) {
+      throw new ProblemException('not-found', 'The requested resource was not found.');
+    }
+
+    const body = await readJsonBody(req);
+    return this.planRuns.createManualPlan(groupId, callerId, body);
   }
 
   @Get('groups/:groupId/plans')
@@ -102,8 +134,9 @@ export class PlanRunsController {
   async getPlan(
     @Param('planId') rawPlanId: string,
     @CurrentUser() caller: AuthenticatedUser,
+    @Res({ passthrough: true }) res: HeaderResponse,
   ): Promise<PlanDetailResponse> {
     const callerId = requireCallerUuid(caller);
-    return this.planRuns.getPlan(rawPlanId.toLowerCase(), callerId);
+    return withETag(res, await this.planRuns.getPlan(rawPlanId.toLowerCase(), callerId));
   }
 }

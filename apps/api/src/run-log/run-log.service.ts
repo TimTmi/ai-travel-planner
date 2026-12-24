@@ -29,6 +29,8 @@ export interface NewRun {
   /** Members as labels only. Stored as the model sees it: any other field is dropped. */
   request: PlanRequest;
   memberMap: MemberMapEntry[];
+  /** The plan session the run was started in (D19), if any. Never reaches the model. */
+  sessionId?: string | null;
 }
 
 /**
@@ -50,6 +52,7 @@ export class RunLogService {
         createdBy: run.createdBy,
         request: json(requestForModel(run.request)),
         memberMap: json(run.memberMap.map(({ label, userId }) => ({ label, userId }))),
+        sessionId: run.sessionId ?? null,
       },
       select: { id: true },
     });

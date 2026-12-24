@@ -13,6 +13,10 @@ export interface ProblemDetails {
   detail: string;
   errors?: ProblemErrorItem[];
   groupTotalVnd?: number;
+  /** On version-mismatch (plan-runs.md §1): the plan's version now, and who wrote it, when. */
+  currentVersion?: number;
+  updatedByLabel?: string;
+  updatedAt?: string;
 }
 
 export class ApiProblemError extends Error {
@@ -29,6 +33,8 @@ export interface ApiFetchOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   accessToken?: string | null;
+  /** Extra request headers, such as If-Match. */
+  headers?: Record<string, string>;
   baseUrl?: string;
   fetchImpl?: typeof fetch;
 }
@@ -60,6 +66,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
 
   const headers: Record<string, string> = {
     Accept: 'application/json, application/problem+json',
+    ...options.headers,
   };
 
   if (options.accessToken) {

@@ -17,6 +17,8 @@ import { PlacesController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlanRunsController } from './plans/plan-runs.controller';
 import { PlanRunsService } from './plans/plan-runs.service';
+import { PlanSessionsController } from './plans/plan-sessions.controller';
+import { PlanSessionsService } from './plans/plan-sessions.service';
 import { PostsController } from './posts/posts.controller';
 import { PostsService } from './posts/posts.service';
 import { PrismaService } from './prisma.service';
@@ -38,6 +40,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     ProfileController,
     PlacesController,
     PlanRunsController,
+    PlanSessionsController,
     PostsController,
     YourPlacesController,
     CompanionsController,
@@ -56,6 +59,7 @@ import { YourPlacesService } from './your-places/your-places.service';
     ProfileService,
     PlacesService,
     PlanRunsService,
+    PlanSessionsService,
     PostsService,
     YourPlacesService,
     CompanionMatcherService,
