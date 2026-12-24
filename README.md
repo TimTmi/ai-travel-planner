@@ -119,11 +119,12 @@ The rules our coding assistants follow, including the allowed / ask-first / neve
 
 ## Course submissions
 
-| Checkpoint | File                                                                                                                                                     |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PA#2       | [`PA2.md`](PA2.md)                                                                                                                                       |
-| PA#3       | [`PA3.md`](PA3.md)                                                                                                                                       |
-| PA#4       | [`PA4.md`](PA4.md), [`docs/red-team/23127228-23127395.md`](docs/red-team/23127228-23127395.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md) |
+| Checkpoint | File                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PA#2       | [`PA2.md`](PA2.md)                                                                                                                                                                                                                 |
+| PA#3       | [`PA3.md`](PA3.md)                                                                                                                                                                                                                 |
+| PA#4       | [`PA4.md`](PA4.md), [`docs/red-team/23127228-23127395.md`](docs/red-team/23127228-23127395.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md)                                                                           |
+| PA#5       | [`PA5.md`](PA5.md), [`SELF_ASSESSMENT_REPORT.md`](SELF_ASSESSMENT_REPORT.md), [`docs/manual-vs-agent.md`](docs/manual-vs-agent.md), [`docs/postmortem/2026-12-12-open-meteo-429.md`](docs/postmortem/2026-12-12-open-meteo-429.md) |
 
 ## Product-owner decisions
 
