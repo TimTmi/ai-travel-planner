@@ -19,6 +19,7 @@ import {
   type AgentTrace,
   type AgentUsage,
   type AgentWarning,
+  type ModelCallRecord,
   type ToolCallRecord,
 } from './agent-service';
 import { LIMITS, MODEL_CALL_MS, STOP_AT_MS } from './limits';
@@ -95,6 +96,7 @@ export class StageRun {
   private readonly records: ToolCallRecord[] = [];
   private readonly prompts: string[] = [];
   private readonly blocked: (string | Violation)[][] = [];
+  private readonly modelCalls: ModelCallRecord[] = [];
   private readonly modelTools: ModelTool[];
   private repairRounds = 0;
   /** The open repair round's span: the parent of the calls and the check made in it. */
@@ -145,6 +147,7 @@ export class StageRun {
       prompts: [...this.prompts],
       repairRounds: this.repairRounds,
       blocked: [...this.blocked],
+      modelCalls: [...this.modelCalls],
     };
   }
 
@@ -289,6 +292,7 @@ export class StageRun {
       this.signal.addEventListener('abort', cut, { once: true });
       if (this.signal.aborted) cut();
       let stalled = false;
+      const started = this.deps.clock.now();
       const cancel = this.deps.clock.setTimer(() => {
         stalled = true;
         cut();
@@ -301,22 +305,35 @@ export class StageRun {
       try {
         const reply = await this.deps.model.complete(request, call.signal);
         endModelCall(span, 'ok', reply.usage);
+        this.recordCall(started, 'ok', reply);
         return reply;
       } catch (error) {
         const retry = stalled && !this.signal.aborted;
         const aborted = error instanceof ModelError && error.kind === 'aborted';
-        endModelCall(
-          span,
-          retry && aborted ? 'retry' : aborted ? 'timeout' : 'error',
-          undefined,
-          error,
-        );
+        const outcome = retry && aborted ? 'retry' : aborted ? 'timeout' : 'error';
+        endModelCall(span, outcome, undefined, error);
+        this.recordCall(started, outcome);
         if (!(retry && aborted)) throw error;
       } finally {
         cancel();
         this.signal.removeEventListener('abort', cut);
       }
     }
+  }
+
+  /** Records one model call for the run log, measured as its span is. */
+  private recordCall(started: number, outcome: ModelCallOutcome, reply?: ModelReply): void {
+    this.modelCalls.push({
+      stage: this.stage,
+      round: this.start.repairRounds + this.repairRounds,
+      ms: Math.round(this.deps.clock.now() - started),
+      outcome,
+      ...(reply && {
+        inputTokens: reply.usage.inputTokens,
+        outputTokens: reply.usage.outputTokens,
+        toolCalls: reply.toolCalls.length,
+      }),
+    });
   }
 
   /**

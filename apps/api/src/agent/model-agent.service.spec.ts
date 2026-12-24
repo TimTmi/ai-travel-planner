@@ -1083,6 +1083,88 @@ describe('a stalled model call: cut at 30 s and asked again, within the run’s 
   });
 });
 
+describe('model calls: each one timed for the run log, never its text', () => {
+  /** A reply that takes `ms` of the run's clock. */
+  const after =
+    (clock: FakeClock, ms: number, reply: ModelReply): FakeModelEntry =>
+    () => {
+      clock.advance(ms);
+      return reply;
+    };
+
+  it('stage 1: how long each call took, its tokens, its tool calls and its repair round', async () => {
+    const clock = new FakeClock();
+    const { service } = setup(
+      [
+        after(clock, 2_000, toolCalls(look(), look('p002'))),
+        after(clock, 7_000, answer(proposalJson(PLACES.slice(0, 7)))),
+        after(clock, 9_000, answer(proposalJson(), { inputTokens: 300, outputTokens: 40 })),
+      ],
+      { clock },
+    );
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 2_000, outcome: 'ok', ...TOKENS, toolCalls: 2 },
+      { stage: 'propose', round: 0, ms: 7_000, outcome: 'ok', ...TOKENS, toolCalls: 0 },
+      {
+        stage: 'propose',
+        round: 1,
+        ms: 9_000,
+        outcome: 'ok',
+        inputTokens: 300,
+        outputTokens: 40,
+        toolCalls: 0,
+      },
+    ]);
+  });
+
+  it('a call cut at 30 s and sent again is two records, the cut one with no tokens', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 30_000), answer(proposalJson())], { clock });
+
+    const result = await service.propose(SESSION, REQUEST);
+
+    expect(result.trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 30_000, outcome: 'retry' },
+      { stage: 'propose', round: 0, ms: 0, outcome: 'ok', ...TOKENS, toolCalls: 0 },
+    ]);
+  });
+
+  it('stage 2: a call cut by the run’s deadline, in the round the run had reached', async () => {
+    const clock = new FakeClock();
+    const { service } = setup([hangAndAdvance(clock, 8_000)], { clock });
+
+    const draft = await service.build(
+      SESSION,
+      buildInput({}, { elapsedMs: 80_000, repairRounds: 1 }),
+    );
+
+    expect(draft.warning?.limit).toBe('time');
+    expect(draft.trace.modelCalls).toEqual([
+      { stage: 'build', round: 1, ms: 8_000, outcome: 'timeout' },
+    ]);
+  });
+
+  it('keeps the call that failed on the failure’s trace', async () => {
+    const clock = new FakeClock();
+    const failed = () => {
+      clock.advance(1_500);
+      throw new ModelError('http', 'HTTP 500', { status: 500 });
+    };
+    const { service } = setup([toolCalls(look()), failed], { clock });
+
+    const error = await service.propose(SESSION, REQUEST).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AgentFailure);
+    expect((error as AgentFailure).trace.modelCalls).toEqual([
+      { stage: 'propose', round: 0, ms: 0, outcome: 'ok', ...TOKENS, toolCalls: 1 },
+      { stage: 'propose', round: 0, ms: 1_500, outcome: 'error' },
+    ]);
+  });
+});
+
 describe('records: every tool call as the model made it', () => {
   it('keeps the raw arguments and the rejected calls, each with its error', async () => {
     const failing = defineTool({
@@ -1487,7 +1569,13 @@ describe('AgentFailure: the model service failing is not a limit', () => {
       expect(f.cause).toBe(cause);
       expect(f.retryable).toBe(retryable);
       expect(f.usage).toEqual(stage1);
-      expect(f.trace).toEqual({ prompts: [], toolCalls: [], repairRounds: 0, blocked: [] });
+      expect(f.trace).toEqual({
+        prompts: [],
+        toolCalls: [],
+        repairRounds: 0,
+        blocked: [],
+        modelCalls: [],
+      });
       expect(f.message).toBe('The weather service failed during build');
       expect(model.requests).toHaveLength(0);
       expect(hourly).toHaveBeenCalledTimes(1);
